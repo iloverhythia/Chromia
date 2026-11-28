@@ -19,6 +19,11 @@ extends Reference
 #   Prestige 5 / 50 / 500 / 5,000   the steps between: copper with rivets and
 #              a turquoise gem, rose gold with a ring of petals, emerald with
 #              laurels, amethyst with a crown of crystals
+#   Prestige 50,000   Eclipse: a black sun, an obsidian band between gold
+#              rims in a flickering corona, embers, five gems, an eclipse on top
+#   Prestige 100,000   Chromia, the last: the logo's colours all round, a
+#              turning crown of points, little notes circling, six gems and
+#              the Chromia note on top
 #   Prestige 67   "six seven": a 6 and a 7 weighed up and down either side,
 #              little sixes and sevens going round, two eyes on top that look
 #              from one to the other
@@ -95,6 +100,8 @@ static func draw(ci: CanvasItem, c: Vector2, r: float, fr: Dictionary, t: float 
 		"prestige500": _prestige_mid(ci, c, r, t, 2)
 		"prestige5000": _prestige_mid(ci, c, r, t, 3)
 		"prestige67": _sixseven(ci, c, r, t)
+		"prestige50000": _eclipse(ci, c, r, t)
+		"prestige100000": _chromia(ci, c, r, t)
 		_: _ring_style(ci, c, r, fr, t)
 
 # ------------------------------------------------------------------ helpers
@@ -798,6 +805,110 @@ static func _prestige_mid(ci: CanvasItem, c: Vector2, r: float, t: float, k: int
 		var gs: float = r * (0.115 if mid else 0.085)
 		ci.draw_circle(gp, gs * 1.25, _with_a(m[2].darkened(0.5), 0.95))
 		_gem(ci, gp, gs, MID_GEM[k])
+
+# ------------------------------------------------------------------ prestige 50,000: Eclipse
+# a black sun: an obsidian band between gold rims, a corona of rays flickering
+# out all round it, embers twinkling, five sun-gold gems along the bottom
+const ECLIPSE_GOLD := [Color("#fff1c9"), Color("#ffb43c"), Color("#a1480f"), Color("#ffd88a"), Color("#e07a1e"), Color("#fff8e6")]
+const ECLIPSE_DARK := [Color("#1a1008"), Color("#050302"), Color("#2b1a0c"), Color("#0a0604")]
+const ECLIPSE_RAYS := 30
+
+static func _eclipse(ci: CanvasItem, c: Vector2, r: float, t: float):
+	var m: Array = ECLIPSE_GOLD
+	var spin: float = t * 0.05
+	_glow(ci, c, r * 1.1, r * 0.55, m, 0.45 + 0.1 * sin(t * 1.3), spin)
+	# the corona: rays of every length, each flickering on its own
+	for i in ECLIPSE_RAYS:
+		var a: float = i * TAU / ECLIPSE_RAYS + t * 0.03
+		var flick: float = 0.5 + 0.5 * sin(t * 1.7 + i * 2.39)
+		var lng: float = (0.1 if i % 2 == 0 else 0.06) + 0.12 * flick
+		var w: float = 0.05 if i % 2 == 0 else 0.035
+		var col := _conic(m, a / TAU + spin)
+		ci.draw_polygon(PoolVector2Array([_pt(c, r * 1.15, a - w), _pt(c, r * (1.17 + lng), a), _pt(c, r * 1.15, a + w)]),
+			PoolColorArray([_with_a(col, 0.9), _with_a(col.lightened(0.6), 0.0), _with_a(col, 0.9)]))
+	_band(ci, c, r * 0.99, r * 1.12, ECLIPSE_DARK, spin, [0.0, 0.25, 0.1])
+	_band(ci, c, r * 1.12, r * 1.165, [m[1].lightened(0.35), m[1], m[0], m[4]], -spin * 2.0, [0.2, 0.45, -0.1])
+	_band(ci, c, r * 0.965, r * 0.995, [m[1], m[4], m[0]], spin * 2.0, [0.0, 0.3, 0.0], 0.9)
+	# the light catching the rim, going round
+	var sweep: float = fposmod(t * 0.35, TAU)
+	_band(ci, c, r * 1.12, r * 1.165, [Color(1, 1, 1, 1)], 0.0, [0.4, 0.6, 0.4], 0.8, sweep - 0.35, sweep + 0.35)
+	# embers
+	for s in SPARKS:
+		var k: float = max(0.0, sin(t * 2.4 + float(s[1])))
+		_twinkle(ci, _pt(c, r * (1.33 + 0.05 * sin(float(s[1]) * 3.0)), deg2rad(float(s[0]))), r * 0.14 * float(s[2]), _conic(m, float(s[0]) / 360.0), k)
+	# five gems along the bottom
+	for i in 5:
+		var a: float = PI / 2.0 + (i - 2) * 0.3
+		var gp := _pt(c, r * 1.065, a)
+		var gs: float = r * (0.115 if i == 2 else 0.085)
+		ci.draw_circle(gp, gs * 1.25, _with_a(Color("#050302"), 0.95))
+		_gem(ci, gp, gs, Color("#ff9a2e") if i != 2 else Color("#ffe27a"))
+	# on top: the eclipsed sun, a black disc in a ring of fire
+	var sp := _pt(c, r * 1.32, -PI / 2.0)
+	var pulse: float = 0.9 + 0.1 * sin(t * 2.0)
+	ci.draw_circle(sp, r * 0.2 * pulse, _with_a(m[1], 0.35))
+	ci.draw_circle(sp, r * 0.15 * pulse, m[0])
+	ci.draw_circle(sp, r * 0.125, Color("#050302"))
+	ci.draw_circle(sp + Vector2(r * 0.03, -r * 0.03), r * 0.03, _with_a(m[5], 0.8))
+
+# ------------------------------------------------------------------ prestige 100,000: Chromia
+# the last one: the logo's colours all the way round, two glows turning against
+# each other, a crown of points, little Chromia notes going round, six gems,
+# and the Chromia note itself on top
+const CHROMIA_RAINBOW := [Color("#8fb6ff"), Color("#b98cf5"), Color("#f587b4"), Color("#f7a08c"), Color("#e6dc7e"), Color("#b4f07a")]
+
+# the Chromia note: a tilted rounded square
+static func _note_pts(p: Vector2, s: float, tilt: float) -> PoolVector2Array:
+	var pts := PoolVector2Array()
+	var rr: float = s * 0.42
+	var corners := [Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1)]
+	for k in 4:
+		var cc: Vector2 = corners[k] * (s - rr)
+		for j in 5:
+			var a: float = -PI / 2.0 + k * PI / 2.0 + j * (PI / 2.0) / 4.0
+			pts.append(p + (cc + Vector2(cos(a), sin(a)) * rr).rotated(tilt))
+	return pts
+
+static func _chromia(ci: CanvasItem, c: Vector2, r: float, t: float):
+	var m: Array = CHROMIA_RAINBOW
+	var spin: float = t * 0.12
+	_glow(ci, c, r * 1.08, r * 0.5, m, 0.45, spin)
+	_glow(ci, c, r * 1.12, r * 0.6, m, 0.3 + 0.12 * sin(t * 2.0), -spin)
+	# a crown of points, long and short, turning
+	for i in 32:
+		var a: float = i * TAU / 32.0 + t * 0.08
+		var lng: float = [1.0, 0.45, 0.7, 0.45][i % 4]
+		var col := _conic(m, a / TAU + spin)
+		ci.draw_polygon(PoolVector2Array([_pt(c, r * 1.15, a - 0.06), _pt(c, r * (1.17 + 0.17 * lng), a), _pt(c, r * 1.15, a + 0.06)]),
+			PoolColorArray([col.darkened(0.1), col.lightened(0.6), col.darkened(0.1)]))
+	_band(ci, c, r * 0.99, r * 1.12, m, spin, [-0.25, 0.25, 0.3])
+	_band(ci, c, r * 1.135, r * 1.165, [Color(1, 1, 1), m[1].lightened(0.5), Color(1, 1, 1), m[4].lightened(0.5)], -spin, [0.2, 0.4, 0.0])
+	_band(ci, c, r * 0.965, r * 0.995, m, -spin, [0.0, 0.4, 0.0], 0.9)
+	# little notes going round outside
+	for i in 6:
+		var a: float = t * 0.25 + i * TAU / 6.0
+		var p := _pt(c, r * 1.42, a)
+		var col: Color = m[i]
+		var s: float = r * 0.07 * (0.85 + 0.15 * sin(t * 3.0 + i))
+		ci.draw_colored_polygon(_note_pts(p, s * 1.6, -0.47 + t * 0.6), _with_a(col, 0.25))
+		_gpoly(ci, _note_pts(p, s, -0.47 + t * 0.6), col.lightened(0.5), col, col.darkened(0.4), 1.0)
+	for s2 in SPARKS:
+		var k: float = max(0.0, sin(t * 2.2 + float(s2[1])))
+		_twinkle(ci, _pt(c, r * (1.3 + 0.05 * sin(float(s2[1]) * 3.0)), deg2rad(float(s2[0]))), r * 0.15 * float(s2[2]), _conic(m, float(s2[0]) / 360.0 + spin), k)
+	# six gems along the bottom, one of each colour
+	for i in 6:
+		var a: float = PI / 2.0 + (i - 2.5) * 0.27
+		var gp := _pt(c, r * 1.065, a)
+		var gs: float = r * (0.1 if i == 2 or i == 3 else 0.08)
+		ci.draw_circle(gp, gs * 1.25, _with_a(Color("#120c1c"), 0.95))
+		_gem(ci, gp, gs, m[i])
+	# the Chromia note on top, glowing in every colour
+	var np := _pt(c, r * 1.34, -PI / 2.0)
+	var pulse: float = 0.9 + 0.1 * sin(t * 2.5)
+	var gc := _conic(m, spin * 2.0)
+	ci.draw_colored_polygon(_note_pts(np, r * 0.27 * pulse, -0.47), _with_a(gc, 0.3))
+	_gpoly(ci, _note_pts(np, r * 0.19 * pulse, -0.47), Color(1, 1, 1), gc.lightened(0.3), gc.darkened(0.3), max(1.0, r * 0.02))
+	_gpoly(ci, _note_pts(np, r * 0.1 * pulse, -0.47), gc.lightened(0.7), gc, Color(0, 0, 0, 0), 1.0)
 
 # ------------------------------------------------------------------ prestige 67
 # "Six seven": a 6 on the left and a 7 on the right, one going up as the other

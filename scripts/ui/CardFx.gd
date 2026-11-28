@@ -15,11 +15,15 @@ extends Control
 #   guard    Moderator: rings spreading out, a light sweeping round the border
 #   shine1-5 Prestige: a metal sheen with more glints and border lights each
 #            step; the fifth in every colour
+#   eclipse  Prestige 50,000: a black sun with a turning corona, embers rising,
+#            gold lights round the border
+#   prism    Prestige 100,000: rays of every colour fanning up from the bottom,
+#            Chromia notes drifting up, a rainbow sheen and lights
 # With no fx (or one this game doesn't know) it draws nothing and doesn't run.
 
 const FD := preload("res://scripts/ui/FrameDraw.gd")
 const HEARTS := 9
-const KNOWN := ["hearts", "royal", "code", "bars", "stars", "plus", "bubbles", "guard", "shine1", "shine2", "shine3", "shine4", "shine5"]
+const KNOWN := ["hearts", "royal", "code", "bars", "stars", "plus", "bubbles", "guard", "shine1", "shine2", "shine3", "shine4", "shine5", "eclipse", "prism"]
 const GOLD := Color("#ffd76a")
 
 var fx := ""
@@ -100,6 +104,10 @@ func _draw():
 		"guard":
 			_rings(self, rect, t, color)
 			_lights(self, rect, t, inset, [color.lightened(0.45)], 1, 0.22)
+		"eclipse":
+			_eclipse(self, rect, t, inset)
+		"prism":
+			_prism(self, rect, t, inset)
 		_:
 			var step := int(fx.substr(5)) if fx.begins_with("shine") else 1
 			_shine(self, rect, t, inset, color, step)
@@ -373,3 +381,54 @@ static func _shine(ci: CanvasItem, rect: Rect2, t: float, inset: float, col: Col
 			_lights(ci, rect, t, inset, [c1], step - 2, 0.1 + 0.02 * step)
 		if step >= 4:
 			_sparks(ci, rect, t, 5, c1, true)
+
+# Prestige 50,000: the eclipse (FrameDraw's Eclipse frame on a card)
+static func _eclipse(ci: CanvasItem, rect: Rect2, t: float, inset: float):
+	var gold := Color("#ffb43c")
+	var m: float = min(rect.size.x, rect.size.y)
+	_glow_bottom(ci, rect, Color("#e07a1e"), 0.12 + 0.04 * sin(t * 1.3))
+	var c := rect.position + Vector2(rect.size.x * 0.82, rect.size.y * 0.3)
+	var rad: float = m * 0.2
+	# the corona
+	for i in 24:
+		var a: float = i * TAU / 24.0 + t * 0.12
+		var lng: float = rad * (0.5 + 0.6 * (0.5 + 0.5 * sin(t * 1.7 + i * 2.39))) * (1.0 if i % 2 == 0 else 0.6)
+		var w: float = 0.09 if i % 2 == 0 else 0.06
+		ci.draw_polygon(PoolVector2Array([c + Vector2(cos(a - w), sin(a - w)) * rad, c + Vector2(cos(a), sin(a)) * (rad + lng), c + Vector2(cos(a + w), sin(a + w)) * rad]),
+			PoolColorArray([Color(gold.r, gold.g, gold.b, 0.55), Color(1, 0.95, 0.8, 0.0), Color(gold.r, gold.g, gold.b, 0.55)]))
+	for k in 4:
+		ci.draw_circle(c, rad * (1.0 + 0.12 * k), Color(gold.r, gold.g, gold.b, 0.12 - 0.025 * k))
+	ci.draw_circle(c, rad * 1.04, Color("#fff1c9"))
+	ci.draw_circle(c, rad, Color("#050302"))
+	_sparks(ci, rect, t, 10, gold, true)
+	_twinkles(ci, rect, t, 4, Color("#fff1c9"))
+	_lights(ci, rect, t, inset, [Color("#ffd88a"), Color("#ff9a2e")], 2, 0.14)
+
+# Prestige 100,000: the prism (FrameDraw's Chromia frame on a card)
+static func _prism(ci: CanvasItem, rect: Rect2, t: float, inset: float):
+	var cols: Array = FD.CHROMIA_RAINBOW
+	var w := rect.size.x
+	var h := rect.size.y
+	var m: float = min(w, h)
+	var base := rect.position + Vector2(w * 0.5, h * 1.05)
+	# rays of every colour fanning up, swaying
+	for i in cols.size():
+		var a: float = -PI / 2.0 + (i - 2.5) * 0.28 + sin(t * 0.5 + i) * 0.05
+		var col: Color = cols[i]
+		var far: float = h * 1.3
+		ci.draw_polygon(PoolVector2Array([base, base + Vector2(cos(a - 0.09), sin(a - 0.09)) * far, base + Vector2(cos(a + 0.09), sin(a + 0.09)) * far]),
+			PoolColorArray([Color(col.r, col.g, col.b, 0.28 + 0.08 * sin(t * 1.5 + i)), Color(col.r, col.g, col.b, 0.0), Color(col.r, col.g, col.b, 0.0)]))
+	# Chromia notes drifting up and turning
+	for i in 8:
+		var period: float = 5.0 + 3.0 * _h(i, 81)
+		var u: float = fposmod(t / period + _h(i, 82), 1.0)
+		var s: float = m * (0.04 + 0.035 * _h(i, 83))
+		var x: float = rect.position.x + w * (0.06 + 0.88 * _h(i, 84)) + sin(t * 0.8 + i) * w * 0.02
+		var y: float = rect.end.y + s - (h + 2.0 * s) * u
+		var a2: float = smoothstep(0.0, 0.15, u) * (1.0 - smoothstep(0.6, 1.0, u)) * 0.85
+		if a2 > 0.02:
+			var col2: Color = cols[i % cols.size()]
+			ci.draw_colored_polygon(FD._note_pts(Vector2(x, y), s, -0.47 + t * (0.4 + 0.4 * _h(i, 85))), Color(col2.r, col2.g, col2.b, a2))
+	_sheen(ci, rect, t, Color.from_hsv(fposmod(t * 0.08, 1.0), 0.45, 1.0), 4.5)
+	_twinkles(ci, rect, t, 6, Color(1, 1, 1))
+	_lights(ci, rect, t, inset, cols, 4, 0.16)

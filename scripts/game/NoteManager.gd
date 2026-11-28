@@ -805,6 +805,21 @@ func spawn_notes(note_array: Array, in_order: bool = false):
 		_tracker.set_process(false)
 		_tracker = null
 
+	# the parts of the song you could skip (level XP leaves them out, skipped or
+	# not: Savia.record_play_stats). The same rule as the skip button: a gap of
+	# over 5 s before a note can be skipped up to 1 s + 1 s x speed before it.
+	var gaps := []
+	var gap_from: float = -100000.0
+	for n in note_array:
+		var at: float = float(n[2])
+		if at - gap_from > 5000:
+			var gap_to: float = at - 1000.0 - 1000.0 * speed_multi
+			if gap_to > max(gap_from, 0.0):
+				gaps.append([max(gap_from, 0.0), gap_to])
+		gap_from = at
+	Rhythia.song_skippable = gaps
+	Rhythia.song_note_total = notes.size()
+
 	notes_loaded = true
 	_coop_setup()
 	_coop_replay_setup()
@@ -1090,6 +1105,8 @@ func _count_skipped(from_ms: float, to_ms: float):
 
 func _ready():
 	Rhythia.song_skipped_ms = 0.0
+	Rhythia.song_skippable = []
+	Rhythia.song_note_total = 0
 	Rhythia.start_log("note spawner")
 	load("res://scripts/game/PlayTracker.gd").attach(self)
 	_tracker = get_node_or_null("PlayTracker")

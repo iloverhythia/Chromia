@@ -91,10 +91,10 @@ func _refresh():
 	if store.level >= store.max_level():
 		hint_tooltip = "Level %d (max). %s\n%s" % [store.level, "You can Prestige now!" if store.can_prestige() else "Max prestige reached.", badge_line]
 	elif store.endless():
-		hint_tooltip = "Level %s — %s | %s to level %s\nPrestige 10,000 is the last one: from here your level has no end.\nTotal earned: %s\n%s" % [
+		hint_tooltip = "Level %s — %s | %s to level %s\nPrestige 100,000 is the last one: from here your level has no end.\nTotal earned: %s\n%s" % [
 			Globals.comma_sep(store.level), Globals.comma_sep(store.cur_exp), Globals.comma_sep(store.required()), Globals.comma_sep(store.level + 1), Globals.comma_sep(store.total_exp), badge_line]
 	else:
-		hint_tooltip = "Level %d — %d | %d to level %d\nEarn experience by playing any map, even failing.\nReach level 100 to Prestige (there are 10,000, each with its own badge).\nTotal earned: %s\n%s" % [
+		hint_tooltip = "Level %d — %d | %d to level %d\nEarn experience by playing any map with 20 or more notes, even failing (more at higher speeds and with hard mods; parts you can skip don't count).\nReach level 100 to Prestige (there are 100,000, each with its own badge).\nTotal earned: %s\n%s" % [
 			store.level, store.cur_exp, store.required(), store.level + 1, Globals.comma_sep(store.total_exp), badge_line]
 	badge.update()
 	set_process(true)
@@ -131,7 +131,7 @@ func _on_prestige():
 	if store.do_prestige():
 		var note: String = "You're now Prestige %s, with a new badge." % Globals.comma_sep(store.prestige)
 		if store.prestige >= PlayerLevel.MAX_PRESTIGE:
-			note = "Prestige 10,000: the last one. Your level has no end from here."
+			note = "Prestige 100,000: the last one. Your level has no end from here."
 		elif store.prestige <= PlayerLevel.COST_PRESTIGES:
 			note += " Every level costs 20% more experience."
 		Globals.notify(Globals.NOTIFY_INFO, note, "Prestige!")

@@ -290,6 +290,8 @@ func _restore_keybind(action: String, config: ConfigFile):
 var jp: int = 0
 var sp: int = 0
 var song_skipped_ms: float = 0.0 # (this song's time jumped over by skips: not time played)
+var song_skippable: Array = [] # [from, to] (song ms): the parts that could be skipped (NoteManager; no level XP for them)
+var song_note_total: int = 0 # this song's notes (NoteManager): under XP_MIN_NOTES gives no level XP
 # trophies: the ranked maps you're #1 on (the server's /savia-player-xp; scripts/ui/Trophy.gd)
 signal trophies_changed
 var trophies: int = 0
@@ -479,6 +481,53 @@ func current_speed_multiplier() -> float:
 
 func current_xp_speed_multiplier() -> float:
 	return pow(current_speed_multiplier(), 2)
+
+# Level XP (PlayerLevel.gd) from the mods that make a map harder: each adds
+# its share on top (x1 + the sum). The easier ones (No Fail, Extra Energy ...)
+# add nothing.
+const XP_MIN_NOTES = 20 # a map with fewer notes gives no level XP
+func xp_mod_bonuses() -> Array:
+	var b := []
+	if mod_harderrock:
+		b.append(["Harder Rock", 0.25])
+	elif mod_hardrock:
+		b.append(["Hard Rock", 0.12])
+	if mod_hard_mode:
+		b.append(["Hard Mode", 0.15])
+	if mod_sudden_death:
+		b.append(["Sudden Death", 0.12])
+	if mod_no_regen:
+		b.append(["No Regen", 0.06])
+	if mod_ghost:
+		b.append(["Ghost", 0.18])
+	elif half_ghost:
+		b.append(["Half Ghost", 0.08])
+	if mod_nearsighted:
+		b.append(["Nearsighted", 0.12])
+	if mod_true_flashlight:
+		b.append(["True Flashlight", 0.22])
+	elif mod_flashlight:
+		b.append(["Flashlight", 0.12])
+	if mod_chaos:
+		b.append(["Chaos", 0.12])
+	if mod_earthquake:
+		b.append(["Earthquake", 0.06])
+	if mod_360:
+		b.append(["360", 0.06])
+	return b
+
+func xp_mod_multiplier() -> float:
+	var m := 1.0
+	for e in xp_mod_bonuses():
+		m += float(e[1])
+	return m
+
+# how much of [from_ms, to_ms] (song ms) could be skipped
+func skippable_in(from_ms: float, to_ms: float) -> float:
+	var t := 0.0
+	for g in song_skippable:
+		t += max(0.0, min(to_ms, float(g[1])) - max(from_ms, float(g[0])))
+	return t
 
 func _get_active_mods_dict() -> Dictionary:
 	return {
@@ -4692,7 +4741,14 @@ func record_play_stats():
 		st.map_last = {}
 	st.map_last[id] = now # (the map list's "recently played" sort)
 	_save_lifetime_stats()
-	_award_level_exp(play_ms)
+	# level XP: only the parts that can't be skipped (whether you skipped them or not),
+	# and none for a map with under XP_MIN_NOTES notes
+	var xp_ms := 0
+	if song_note_total >= XP_MIN_NOTES:
+		var played: float = max(0.0, song_end_position - start_offset)
+		var skippable: float = max(skippable_in(start_offset, song_end_position), song_skipped_ms)
+		xp_ms = int(max(0.0, played - skippable) / max(Globals.speed_multi[mod_speed_level], 0.01))
+	_award_level_exp(xp_ms)
 
 # Your level (PlayerLevel.gd) for the website (profile, leaderboards) and
 # your other devices: sent when it changes, once a little after the game
@@ -4764,6 +4820,11 @@ func _award_level_exp(play_ms: int):
 	var gained: int = store.exp_for_play(play_ms / 1000.0, stars, acc, song_end_type == Globals.END_PASS)
 	if gained <= 0:
 		return
+	# faster songs and harder mods give more (speed: x speed², like ranked XP)
+	var boost: float = current_xp_speed_multiplier() * xp_mod_multiplier()
+	gained = int(round(gained * boost))
+	if gained <= 0:
+		return
 	if xp_boost_on():
 		gained *= XP_BOOST
 	var res: Dictionary = store.add_exp(gained)
@@ -4775,7 +4836,7 @@ func _award_level_exp(play_ms: int):
 			txt += "\nYou can Prestige in the Profile tab."
 		Globals.notify(Globals.NOTIFY_INFO, txt, "Level up! (+%d EXP)" % gained)
 	else:
-		Globals.notify(Globals.NOTIFY_INFO, "%d / %d to level %d" % [store.cur_exp, store.required(), store.level + 1], "+%d EXP" % gained, 3)
+		Globals.notify(Globals.NOTIFY_INFO, "%d / %d to level %d" % [store.cur_exp, store.required(), store.level + 1], ("+%d EXP" % gained) + ((" (x%.2f speed & mods)" % boost) if abs(boost - 1.0) > 0.001 else ""), 3)
 
 # Summary of personal bests across all maps (from user://chromia/bests).
 # The stats page's records summary. It reads every personal-best file, which
