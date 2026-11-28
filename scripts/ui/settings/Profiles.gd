@@ -17,7 +17,7 @@ func import_profile():
 	Globals.file_sel.open_file(
 		self,
 		"_on_content_files_selected",
-		PoolStringArray(["*.json, *.txt, *.obj, *.mtl, *.glb ; (profile, colorset, mesh)"]),
+		PoolStringArray(["*.json, *.txt, *.obj, *.mtl, *.glb ; (profile, colorset, mesh, text map)"]),
 		false,
 		"user://"
 	)
@@ -71,7 +71,15 @@ func _on_content_files_selected(files: PoolStringArray):
 			"json":
 				_import_profile_file(path)
 			"txt":
-				_import_colorset_file(path)
+				var TxtMaps = load("res://scripts/content/TxtMapImport.gd")
+				if TxtMaps.is_map_file(path):
+					# a text map, not a colorset: made into a .sspm (its song by name, or picked)
+					TxtMaps.import_maps(get_tree(), [path], [])
+					var list = Rhythia.menu_node("Main/Maps/MapRegistry/S/VBoxContainer")
+					if list:
+						list.refresh_songs()
+				else:
+					_import_colorset_file(path)
 			"obj", "mtl", "glb":
 				pass
 			_:
