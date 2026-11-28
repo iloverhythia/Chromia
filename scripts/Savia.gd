@@ -2197,6 +2197,9 @@ func _on_heartbeat():
 # Safe from any thread.
 # flush: handed to the system at once, so the line is there after a crash
 # (false: with the next line that is).
+var _trail_vram := "-"
+var _trail_vram_at := -100000
+var _trail_main_id: int = OS.get_thread_caller_id() # (Savia is made on the main thread)
 func trail(msg: String, flush: bool = true):
 	if _trail_file == null or _session_closed:
 		return
@@ -2208,7 +2211,16 @@ func trail(msg: String, flush: bool = true):
 	_trail_lines += 1
 	# (the video memory reading waits for the render thread: not during a
 	# song, where it made the next frame late too, worst in VR)
-	var vram: String = "-" if in_map else str(int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576))
+	# (asking for it waits for the graphics thread: on the main thread at most every 5 s, and never
+	# from a background thread, as the star rater's lines are, which could hold the main thread up
+	# behind the trail's lock)
+	var vram: String = "-"
+	if not in_map:
+		var now := OS.get_ticks_msec()
+		if (_trail_main_id < 0 or OS.get_thread_caller_id() == _trail_main_id) and now - _trail_vram_at >= 5000:
+			_trail_vram_at = now
+			_trail_vram = str(int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576))
+		vram = _trail_vram
 	_trail_file.store_line("[%7.1fs | objs %d | vram %s MB] %s" % [
 		OS.get_ticks_msec() / 1000.0,
 		Performance.get_monitor(Performance.OBJECT_COUNT),
