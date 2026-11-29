@@ -304,8 +304,28 @@ func update_timer(ms: float, canSkip: bool = false):
 		if Rhythia.queue_active and ms >= last_ms + max($Spawn.hit_window, Rhythia.lead_in_ms):
 			get_node("Spawn/Music").stop()
 			end(Globals.END_PASS)
-		elif not Rhythia.queue_active and not get_node("Spawn/Music").playing:
+		elif not Rhythia.queue_active and (not get_node("Spawn/Music").playing or _song_over(ms)):
 			end(Globals.END_PASS)
+
+# after the last note, the pass waits for the song to finish. Not when making a
+# video (Save video): 2 seconds after the last note is the end of it, not the
+# song's whole outro. And not past the song's end: when the sound didn't play
+# (a browser that hadn't let it start, a sound device gone), the music never
+# stopped "playing", and the video went on until you held give up.
+const VIDEO_TAIL_MS := 2000.0
+func _song_over(ms: float) -> bool:
+	if Rhythia.render_fps > 0 or _web_recording():
+		if ms >= last_ms + $Spawn.hit_window + VIDEO_TAIL_MS:
+			return true
+	var m = get_node("Spawn/Music")
+	if m.stream == null:
+		return true
+	var length: float = float(m.stream.get_length()) * 1000.0
+	return length > 0.0 and ms + Rhythia.music_offset >= length + 500.0
+
+func _web_recording() -> bool:
+	var wr = get_node_or_null("/root/WebReplay")
+	return wr != null and bool(wr.get("recording"))
 
 
 var loaded = false
