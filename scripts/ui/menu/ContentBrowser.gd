@@ -21,6 +21,7 @@ const PICK := {"map": "*.sspm ; Maps (.sspm)", "colorset": "*.txt ; Colorsets (.
 const LIMITS := {"map": "30 MB", "colorset": "64 KB", "mesh": "6 MB", "profile": "12 MB", "cursor": "2 MB", "hitsound": "2 MB", "skin": "30 MB", "hand": "16 KB"}
 const NOUN := {"map": "map", "colorset": "colorset", "mesh": "note mesh", "profile": "settings profile", "cursor": "cursor", "hitsound": "hit sound", "skin": "skin", "hand": "VR hand"}
 const SORTS := [["new", "Newest"], ["popular", "Most downloaded"], ["name", "Name"]]
+const DAILY_SORTS := [["new", "Newest first"], ["old", "Oldest first"]] # (Daily maps: in the order they were picked)
 const DOWNLOAD_DIR := "user://content_downloads"
 
 const TEXT := Color(0.898039, 0.94902, 1, 1)
@@ -35,7 +36,7 @@ const CARD_W := 250
 const HEAD_H := 104
 
 var kind := "map"
-var source := "rhythia" # Maps tab: "rhythia" (rhythia.com), "players" or "github"
+var source := "rhythia" # Maps tab: "rhythia" (rhythia.com), "players", "daily" (every Map of the Day) or "github"
 var page := 1
 var pages := 1
 var sort_idx := 0
@@ -157,7 +158,7 @@ func _build():
 	src_box.add_constant_override("separation", 4)
 	top.add_child(src_box)
 	src_box.add_child(_label("Maps from", f_reg, DIM))
-	for s in [["rhythia", "rhythia.com"], ["players", "Chromia players"], ["github", "GitHub"]]:
+	for s in [["rhythia", "rhythia.com"], ["players", "Chromia players"], ["daily", "Daily maps"], ["github", "GitHub"]]:
 		var b := _button(s[1], "_on_source", [s[0]], true)
 		src_box.add_child(b)
 		src_buttons[s[0]] = b
@@ -279,7 +280,8 @@ func _show_tab(k: String):
 	src_box.visible = k == "map"
 	for s in src_buttons:
 		src_buttons[s].pressed = s == source
-	var players := k != "map" or source == "players"
+	var daily := k == "map" and source == "daily"
+	var players := k != "map" or source == "players" or daily
 	var github := k == "map" and source == "github"
 	rhythia_page.visible = not players and not github
 	community.visible = players
@@ -287,6 +289,10 @@ func _show_tab(k: String):
 	if github:
 		github_page.opened()
 	if players:
+		_set_sorts(daily)
+		mine_box.visible = not daily
+		upload_btn.visible = not daily
+		search.placeholder_text = "Search maps and mappers" if daily else "Search names and players"
 		share_btn.visible = k != "map"
 		share_btn.hint_tooltip = "Upload the %s you use now" % NOUN[k]
 		upload_btn.hint_tooltip = "Upload a %s file (%s at most)" % [NOUN[k], LIMITS[k]]
@@ -296,6 +302,21 @@ func _show_tab(k: String):
 func _on_source(s: String):
 	source = s
 	_show_tab("map")
+
+func _daily() -> bool:
+	return kind == "map" and source == "daily"
+
+# the order picker: Daily maps has its own (newest or oldest first)
+var _sorts_daily = null
+func _set_sorts(daily: bool):
+	if _sorts_daily == daily:
+		return
+	_sorts_daily = daily
+	sort_pick.clear()
+	for s in (DAILY_SORTS if daily else SORTS):
+		sort_pick.add_item(s[1])
+	sort_idx = 0
+	sort_pick.select(0)
 
 func _on_search(_t := ""):
 	page = 1
@@ -325,10 +346,13 @@ func _load():
 	for c in grid.get_children():
 		c.queue_free()
 	info.text = "Loading..."
-	var url := "%s?kind=%s&sort=%s&page=%d&client_id=%s" % [API, kind, SORTS[sort_idx][0], page, _client_id().http_escape()]
+	var sorts: Array = DAILY_SORTS if _daily() else SORTS
+	var url := "%s?kind=%s&sort=%s&page=%d&client_id=%s" % [API, kind, sorts[int(clamp(sort_idx, 0, sorts.size() - 1))][0], page, _client_id().http_escape()]
+	if _daily():
+		url += "&daily=1"
 	if search.text.strip_edges() != "":
 		url += "&q=" + search.text.strip_edges().http_escape()
-	if mine_box.pressed:
+	if mine_box.pressed and not _daily():
 		url += "&mine=1"
 	var r := HTTPRequest.new()
 	r.timeout = 20
@@ -358,7 +382,9 @@ func _on_list(result: int, code: int, _h, body: PoolByteArray, r: HTTPRequest, q
 	next_btn.disabled = page >= pages
 	var items: Array = d.get("items", [])
 	var total := int(d.get("total", items.size()))
-	if items.empty():
+	if _daily():
+		info.text = "No Map of the Day yet." if items.empty() else "Every Map of the Day so far (%d), in the order they were picked." % total
+	elif items.empty():
 		info.text = ("You haven't uploaded any %ss yet." % NOUN[kind]) if mine_box.pressed else ("No %ss here yet. Be the first: upload one (%s at most)." % [NOUN[kind], LIMITS[kind]])
 	else:
 		info.text = "%d %s%s. Uploads: %s at most each." % [total, NOUN[kind], "" if total == 1 else "s", LIMITS[kind]]
@@ -389,11 +415,20 @@ func _card(it: Dictionary) -> Control:
 	name_l.clip_text = true
 	name_l.hint_tooltip = name_l.text
 	v.add_child(name_l)
+	if bool(it.get("daily", false)):
+		# (Daily maps: which one it was and its day)
+		var done := int(it.get("completions", 0))
+		var dl_day := _label("Map of the Day #%d · %s" % [int(it.get("daily_n", 0)), Globals.s(it.get("day", ""))], f_bold, Color(1, 0.86, 0.3))
+		dl_day.hint_tooltip = "%d player%s passed it on its day" % [done, "" if done == 1 else "s"]
+		v.add_child(dl_day)
 	var by := _label("by %s" % Globals.s(it.get("by_name", "?")), f_small, LILAC)
 	by.clip_text = true
+	by.visible = Globals.s(it.get("by_name", "")) != ""
 	v.add_child(by)
 	var dl := int(it.get("downloads", 0))
-	if bool(it.get("server", false)):
+	if bool(it.get("gone", false)):
+		v.add_child(_label("No longer on the server", f_small, DIM))
+	elif bool(it.get("server", false)):
 		# (a map on the Chromia server: no download count)
 		var notes := int(it.get("note_count", 0))
 		v.add_child(_label("%s%s%s" % ["Ranked · " if bool(it.get("ranked", false)) else "On the server · ", ("%d notes · " % notes) if notes > 0 else "", _size_text(int(it.get("size", 0)))], f_small, ACCENT if bool(it.get("ranked", false)) else DIM))
@@ -406,6 +441,7 @@ func _card(it: Dictionary) -> Control:
 	var get_btn := _button(verb, "_on_get", [it])
 	get_btn.size_flags_horizontal = SIZE_EXPAND_FILL
 	get_btn.name = "Get"
+	get_btn.disabled = bool(it.get("gone", false))
 	row.add_child(get_btn)
 	if String(it.get("kind", kind)) == "hitsound":
 		row.add_child(_button("Play", "_on_play", [it]))
