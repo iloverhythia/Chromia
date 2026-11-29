@@ -855,8 +855,8 @@ const XP_REJECT_REASONS := {
 
 const UNRANKED_MAP_URL = "https://chromia.lol/savia-unranked-map"
 func _send_unranked_map(song_id: String):
-	var song = registry_song.get_item(song_id) if registry_song != null else null
-	if song == null or String(song.get("filePath")) == "":
+	var song = registry_song.get_item(song_id) if registry_song != null and registry_song.idx_id.has(song_id) else null
+	if not (song is Object) or String(song.get("filePath")) == "": # (get_item gives false for a map that isn't there)
 		return
 	var f := File.new()
 	if f.open(String(song.filePath), File.READ) != OK:

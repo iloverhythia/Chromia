@@ -152,11 +152,17 @@ func end(end_type: int):
 		Rhythia.replay.end_recording()
 		Rhythia.trail("song end: replay saved")
 
-	# (Reverse: never ranked. No Fail and Visual Map Mode: not sent at all, not even as unranked)
-	if end_type == Globals.END_PASS and not Rhythia.replaying and Rhythia.selected_song != null and not Rhythia.mod_reverse and not Rhythia.mod_nofail and not Rhythia.visual_mode:
+	# (Reverse: never ranked. No Fail and Visual Map Mode: not sent at all, not even as unranked.
+	# A playtest from an outside editor (SSQE's Playtest: the game opened with
+	# --txt / --map, single map mode) isn't a pass either: its map is a temporary
+	# file the server can't have, and sending it crashed the game on the menu)
+	var playtest: bool = Rhythia.single_map_mode
+	if playtest and end_type == Globals.END_PASS:
+		Rhythia.trail("song end: playtest, not sent")
+	if end_type == Globals.END_PASS and not playtest and not Rhythia.replaying and Rhythia.selected_song != null and not Rhythia.mod_reverse and not Rhythia.mod_nofail and not Rhythia.visual_mode:
 		Rhythia.report_map_completion(String(Rhythia.selected_song.id))
 		Rhythia.award_offline_rp()
-	elif end_type == Globals.END_FAIL and not Rhythia.replaying and Rhythia.selected_song != null and not Rhythia.mod_reverse and not Rhythia.mod_nofail and not Rhythia.visual_mode and Rhythia.song_end_length > 0:
+	elif end_type == Globals.END_FAIL and not playtest and not Rhythia.replaying and Rhythia.selected_song != null and not Rhythia.mod_reverse and not Rhythia.mod_nofail and not Rhythia.visual_mode and Rhythia.song_end_length > 0:
 		# how far you got, for the Discord defeats feed (the server posts a new best on a hard map)
 		Rhythia.report_progress(String(Rhythia.selected_song.id), Rhythia.song_end_position / Rhythia.song_end_length)
 

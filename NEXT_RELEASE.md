@@ -17,3 +17,4 @@ in scripts/Savia.gd and empties this list.
 - Prestige now goes up to 100,000 (your level only stops having a top at prestige 100,000 now). Every 10,000 prestiges add a gem to a halo round your badge.
 - New cards and frames: Prestige 50,000 "Eclipse" (a black sun in a flickering gold corona) and Prestige 100,000 "Chromia" (the logo's colours, little notes circling and the Chromia note on top), each with its own moving card effect.
 - Map list: Filters > Show > embossed stays on after you play a map (it turned itself off when you came back to the list)
+- Playtesting from SSQE (its Playtest button opening Chromia) no longer crashes the game after you pass the map. Playtests aren't sent to the server any more either (they showed up on your profile as unranked passes of a map called __smm)
