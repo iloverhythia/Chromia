@@ -33,3 +33,4 @@ in scripts/Savia.gd and empties this list.
 - Map list: after folding away the Difficulties column (and starting the game that way), the Filters page shows all its filters and sorts again instead of only some of them (and no longer shows the old "stars" / "most played" boxes under Order).
 - VR: the Hands window opens without the long freeze the first time: the hand pictures are made one after another once it shows, instead of all at once.
 - VR: the Spectate window (everyone online) is lighter to draw: its text no longer gets the menu background's black outline (each outlined line was drawn twice), and opening it no longer puts you in the chat box with the keyboard popping up over the window. Tap the chat box to type.
+- Rankers: the Rank Map button now shows on a map's screen straight away (sometimes it only appeared after opening Settings and going back)

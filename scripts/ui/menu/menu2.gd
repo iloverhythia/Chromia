@@ -1702,6 +1702,8 @@ func _place_rank_button():
 	ranker_toggle_button.rect_min_size = Vector2(0, 28)
 	ranker_toggle_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	ranker_toggle_button.size_flags_horizontal = 0
+	if row != null and ranker_toggle_button.get_parent() == row:
+		row.call_deferred("queue_sort")
 	_update_rank_button()
 
 # ---- MOTD: today's Map of the Day (admins: the game has the admin key).
@@ -1785,8 +1787,18 @@ func _update_rank_button():
 	if ranker_toggle_button == null or not _panels_embedded:
 		return
 	var show: bool = _map_screen_open()
+	var row = get_node_or_null("Main/Maps/MapRegistry/T")
+	if show and row != null and ranker_toggle_button.get_parent() != row:
+		# (not in the top bar yet: the server said you're a ranker before the
+		# map list was there, so it stayed where it was made, out of sight)
+		_place_rank_button()
+		return
 	if ranker_toggle_button.visible != show:
 		ranker_toggle_button.visible = show
+		# (the bar lays it out again: it could stay "shown" with no room in the
+		# bar, out of sight until Settings and back hid and showed it again)
+		if show and row != null:
+			row.call_deferred("queue_sort")
 	if not show and ranker_panel != null:
 		ranker_panel.visible = false
 
