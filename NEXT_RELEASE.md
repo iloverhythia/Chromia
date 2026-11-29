@@ -16,3 +16,4 @@ in scripts/Savia.gd and empties this list.
 - Level XP is boosted by the song speed (x speed squared, like ranked XP: 1.5x speed gives 2.25x) and by mods that make a map harder: Harder Rock +25%, Hard Rock +12%, Hard Mode +15%, Sudden Death +12%, No Regen +6%, Ghost +18% (Half Ghost +8%), Nearsighted +12%, True Flashlight +22% (Flashlight +12%), Chaos +12%, Earthquake +6%, 360 +6%. The XP popup shows the boost.
 - Prestige now goes up to 100,000 (your level only stops having a top at prestige 100,000 now). Every 10,000 prestiges add a gem to a halo round your badge.
 - New cards and frames: Prestige 50,000 "Eclipse" (a black sun in a flickering gold corona) and Prestige 100,000 "Chromia" (the logo's colours, little notes circling and the Chromia note on top), each with its own moving card effect.
+- Map list: Filters > Show > embossed stays on after you play a map (it turned itself off when you came back to the list)

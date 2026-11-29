@@ -615,6 +615,7 @@ func reset_filters():
 	update_search_flip_name(false)
 	update_search_xponly(false)
 	update_search_embossed(false)
+	Rhythia.last_search_embossed_only = false
 	update_search_unranked(false)
 	Rhythia.last_search_completed = 0
 	update_search_completed(0)

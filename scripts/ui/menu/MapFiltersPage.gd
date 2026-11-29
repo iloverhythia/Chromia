@@ -143,10 +143,12 @@ func _build():
 	emb.name = "EmbossedOnly"
 	emb.text = "embossed"
 	emb.group = null
-	emb.pressed = false
+	emb.pressed = bool(Rhythia.get("last_search_embossed_only"))
 	emb.hint_tooltip = "only show maps by Embossed"
 	emb.connect("toggled", self, "_on_embossed")
 	box.add_child(emb)
+	if emb.pressed:
+		call_deferred("_on_embossed", true)
 	var ml = load("res://scripts/ui/menu/MapListOf.gd").find(filters)
 	# only the maps that aren't ranked, right under "ranked" (one or the other)
 	var unr: CheckBox = tmpl.duplicate(0)
@@ -288,6 +290,7 @@ func _on_ranked_toggled(on: bool, unr: CheckBox):
 		unr.pressed = false
 
 func _on_embossed(on: bool):
+	Rhythia.last_search_embossed_only = on
 	var list = load("res://scripts/ui/menu/MapListOf.gd").find(filters)
 	if list != null and list.has_method("update_search_embossed"):
 		list.update_search_embossed(on)
