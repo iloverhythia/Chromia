@@ -18,3 +18,4 @@ in scripts/Savia.gd and empties this list.
 - New cards and frames: Prestige 50,000 "Eclipse" (a black sun in a flickering gold corona) and Prestige 100,000 "Chromia" (the logo's colours, little notes circling and the Chromia note on top), each with its own moving card effect.
 - Map list: Filters > Show > embossed stays on after you play a map (it turned itself off when you came back to the list)
 - Playtesting from SSQE (its Playtest button opening Chromia) no longer crashes the game after you pass the map. Playtests aren't sent to the server any more either (they showed up on your profile as unranked passes of a map called __smm)
+- Map editor: no more tiny pops in the song. The editor's volume goes up to twice full volume, which made loud songs clip; the song and hit sounds now go through a limiter (as loud, without clipping). Coming back from a playtest at another speed with Retain Pitch on also no longer leaves the song pitch-shifted in the editor

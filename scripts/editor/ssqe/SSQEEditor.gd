@@ -117,6 +117,12 @@ func _exit_tree():
 		pause_music()
 
 func _setup_audio():
+	# (a playtest at another speed with Retain Pitch leaves its pitch shift on
+	# the game's Music bus, which the editor's song goes through: the menu takes
+	# it off, but a playtest comes straight back here)
+	var game_music := AudioServer.get_bus_index("Music")
+	while game_music != -1 and AudioServer.get_bus_effect_count(game_music) > 0:
+		AudioServer.remove_bus_effect(game_music, 0)
 	_music_bus = AudioServer.get_bus_index("EditorMusic")
 	if _music_bus == -1:
 		AudioServer.add_bus()
@@ -131,12 +137,26 @@ func _setup_audio():
 		var mono := AudioEffectStereoEnhance.new()
 		mono.pan_pullout = 0.0
 		AudioServer.add_bus_effect(_music_bus, mono)
+	# The volume sliders go up to twice full volume (as SSQE+'s): a loud song
+	# then went past the top and clipped, heard as tiny pops. A limiter keeps
+	# the peaks just under it, so loud is still loud but never clips.
+	if AudioServer.get_bus_effect_count(_music_bus) < 3:
+		AudioServer.add_bus_effect(_music_bus, _limiter())
+	# hit sounds and the metronome (also up to twice full, and several at once
+	# on dense notes): their own bus with a limiter, then the game's hit sound bus
+	var sfx_bus := AudioServer.get_bus_index("EditorSfx")
+	if sfx_bus == -1:
+		AudioServer.add_bus()
+		sfx_bus = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(sfx_bus, "EditorSfx")
+		AudioServer.set_bus_send(sfx_bus, "HitSound" if AudioServer.get_bus_index("HitSound") != -1 else "Master")
+		AudioServer.add_bus_effect(sfx_bus, _limiter())
 	music = AudioStreamPlayer.new()
 	music.bus = "EditorMusic"
 	add_child(music)
 	for i in range(8):
 		var h := AudioStreamPlayer.new()
-		h.bus = "HitSound" if AudioServer.get_bus_index("HitSound") != -1 else "Master"
+		h.bus = "EditorSfx"
 		h.stream = Rhythia.hit_snd
 		add_child(h)
 		hit_players.append(h)
@@ -145,6 +165,12 @@ func _setup_audio():
 	metro.stream = _make_click()
 	add_child(metro)
 	update_volume()
+
+static func _limiter() -> AudioEffectLimiter:
+	var l := AudioEffectLimiter.new()
+	l.threshold_db = -1.0
+	l.ceiling_db = -0.3
+	return l
 
 static func _make_click() -> AudioStreamSample:
 	var rate := 44100
