@@ -24,3 +24,9 @@ in scripts/Savia.gd and empties this list.
 - Menu Customizer: with button roundness at 0, the Favorite button (and other buttons while held down or switched on) is square too instead of staying round.
 - Settings on a computer: pin a setting by resting the mouse on it and pressing P (press P again to unpin) instead of a Pin button popping up next to every setting. The key can be changed or turned off in Settings > Keybinds (pin_setting). VR and phones keep the Pin button.
 - VR: the game's log now notes what each click on the menu screen landed on, to track down buttons that can't be clicked in the headset.
+- Menu Customizer: "Contour lines" is now called "Waves" and is the menu background for everyone again (pick "Off" in Menu Customizer > Background for the 3D background). The other pattern called Waves is now "Ripples".
+- Menu Customizer: new "Void" background: the plain black the menu had at the start of the game.
+- Settings > Replays & Misc > Experimental: the "Wave Menu" switch is gone (the Menu Customizer's background picks it now). "Wave Menu: use colorset colors" is now "Menu background: use colorset colors".
+- Menu Customizer: a new "Settings menu" part with the Settings page's own colours: background, group boxes, their borders, group titles, text, switches / sliders / the page you're on, number and text boxes, and the pages list. Without them it follows your other colours as before.
+- Menu Customizer: scroll bar colour, and the colour of tips (the text that shows when you rest on something) and their text.
+- Mesh Builder: the sliders' fill and dot follow your Menu Customizer button colours.

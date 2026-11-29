@@ -54,7 +54,9 @@ var _cs_colors: Array = []
 var _cs_phase: float = 0.0
 
 const MenuStyle = preload("res://scripts/ui/menu/MenuStyle.gd")
-const PATTERN_IDS := {"grid": 0, "dots": 1, "waves": 2, "hex": 3, "stripes": 4, "stars": 5, "solid": 6}
+const PATTERN_IDS := {"grid": 0, "dots": 1, "waves": 2, "hex": 3, "stripes": 4, "stars": 5, "solid": 6, "void": 6}
+# Void: the menu's colour from the start of the game, plain black (a plain colour, never yours)
+const VOID_COLOR := Color(0.0156863, 0.0156863, 0.0156863)
 var _pattern := ""
 var _mat_contour: ShaderMaterial
 var _mat_pattern: ShaderMaterial
@@ -146,6 +148,10 @@ func _apply_colors(_v = null):
 	var mat: ShaderMaterial = _cur_mat
 	if mat == null: return
 	_cs_colors = []
+	if _pattern == "void":
+		for k in ["c_bg", "c_line", "c_accent"]:
+			mat.set_shader_param(k, VOID_COLOR)
+		return
 	if _pattern != "contour":
 		var pc := _pattern_colors()
 		mat.set_shader_param("c_bg", pc[0])

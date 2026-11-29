@@ -128,20 +128,25 @@ func _grabber_tex(col: Color) -> ImageTexture:
 	return t
 
 func _style_slider(s: HSlider) -> void:
+	# (the fill and the dot in your Menu Customizer button colours: its
+	# button / hover colour, the game's lilac without a look of your own)
+	var MS = load("res://scripts/ui/menu/MenuStyle.gd")
+	var main: Color = MS.get_value("btn_bg")
+	var hover: Color = MS.get_value("btn_hover")
 	var track = _flat(Color(0.16, 0.15, 0.2, 1), 3)
 	track.content_margin_top = 3
 	track.content_margin_bottom = 3
-	var fill = _flat(LILAC, 3)
+	var fill = _flat(main, 3)
 	fill.content_margin_top = 3
 	fill.content_margin_bottom = 3
-	var fill_h = _flat(LILAC_HOVER, 3)
+	var fill_h = _flat(hover, 3)
 	fill_h.content_margin_top = 3
 	fill_h.content_margin_bottom = 3
 	s.add_stylebox_override("slider", track)
 	s.add_stylebox_override("grabber_area", fill)
 	s.add_stylebox_override("grabber_area_highlight", fill_h)
-	s.add_icon_override("grabber", _grabber_tex(LILAC))
-	s.add_icon_override("grabber_highlight", _grabber_tex(LILAC_HOVER))
+	s.add_icon_override("grabber", _grabber_tex(main))
+	s.add_icon_override("grabber_highlight", _grabber_tex(hover))
 	s.add_icon_override("grabber_disabled", _grabber_tex(DIM))
 
 # ---------------------------------------------------------------------- build

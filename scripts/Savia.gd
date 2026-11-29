@@ -5661,7 +5661,9 @@ func load_saved_settings(saveFile: String = Globals.p("user://settings.json")):
 		# The Wave Menu became the default (oct31-2026): turned on once for
 		# everyone (its own colours, not the colorset's); after that it's
 		# whatever you pick
-		if data.has("wave_menu") and data.has("wave_menu_default_v1"):
+		# (and once more when its Experimental switch went away, nov29-2026: the
+		# Waves are on by default; Menu Customizer > Off turns the background off)
+		if data.has("wave_menu") and data.has("wave_menu_default_v2"):
 			self.wave_menu = bool(data.wave_menu)
 		else:
 			self.wave_menu = true
@@ -6544,6 +6546,7 @@ func _write_settings_file(saveFile: String):
 			wave_menu_colorset = wave_menu_colorset,
 			xp_boost = xp_boost,
 			wave_menu_default_v1 = true, # (the Wave Menu default was applied: your choice from now on)
+			wave_menu_default_v2 = true,
 			ignore_controller_detection = ignore_controller_detection,
 			expand_hud_onhr = expand_hud_onhr,
 			last_search_incl_online = last_search_incl_online,

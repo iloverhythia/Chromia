@@ -25,10 +25,10 @@ const FILE := "user://menu_style.json"
 const THEME := "res://uitheme.tres"
 
 # the patterns, in the order the customizer lists them
-const PATTERNS := ["contour", "grid", "dots", "waves", "hex", "stripes", "stars", "solid", "off"]
+const PATTERNS := ["contour", "grid", "dots", "waves", "hex", "stripes", "stars", "solid", "void", "off"]
 const PATTERN_NAMES := {
-	"contour": "Contour lines", "grid": "Grid", "dots": "Dots", "waves": "Waves", "hex": "Hexagons",
-	"stripes": "Stripes", "stars": "Starfield", "solid": "Plain color", "off": "Off (the 3D background)",
+	"contour": "Waves", "grid": "Grid", "dots": "Dots", "waves": "Ripples", "hex": "Hexagons",
+	"stripes": "Stripes", "stars": "Starfield", "solid": "Plain color", "void": "Void (the original black)", "off": "Off (the 3D background)",
 }
 # the pattern colours when you haven't picked any: background, lines, accent
 const PATTERN_COLORS := [Color(0.07, 0.03, 0.08), Color(0.46, 0.2, 0.42), Color(1.0, 0.45, 0.62)]
@@ -50,6 +50,19 @@ const KEYS := {
 	"sidebar_icon": Color(1, 1, 1),
 	"menu_tint": Color(0.0156863, 0.0156863, 0.0156863, 0.392157),
 	"accent": Color(1, 0.756863, 0.960784),
+	# the Settings page (SettingsNewUI.gd): its own colours, over the ones above
+	"set_bg": Color(0.035, 0.03, 0.05, 0.86),
+	"set_group": Color(1, 1, 1, 0.025),
+	"set_group_border": Color(1, 1, 1, 0.06),
+	"set_heading": Color(0.96, 0.6, 0.78),
+	"set_text": Color(0.898039, 0.94902, 1, 1),
+	"set_control": Color(0.764706, 0.65098, 0.8),
+	"set_field": Color(0.13, 0.125, 0.165, 1),
+	"set_category": Color(0.11, 0.1, 0.145, 1),
+	# everywhere: scroll bars and the tips that show when you rest on something
+	"scroll": Color(0.6, 0.55, 0.66, 0.8),
+	"tooltip_bg": Color(0.08, 0.07, 0.1, 0.95),
+	"tooltip_text": Color(0.898039, 0.94902, 1, 1),
 }
 
 # The map screen's parts (the nodes under Main/Maps that move together) and
@@ -384,8 +397,43 @@ static func apply_theme():
 			elif (type == "LineEdit" or type == "TextEdit") and n == "font_color" and s.has("field_text"):
 				c = get_value("field_text")
 			theme.set_color(n, type, c)
+	_extra_theme(theme, o, s)
 	theme.set_block_signals(false)
 	theme.emit_changed()
+
+# scroll bars and tips: set when you picked a colour, else the theme's own (or none)
+static func _extra_theme(theme: Theme, o: Dictionary, s: Dictionary):
+	for type in ["VScrollBar", "HScrollBar"]:
+		for n in ["grabber", "grabber_highlight", "grabber_pressed"]:
+			if s.has("scroll"):
+				var c: Color = get_value("scroll")
+				var sb := StyleBoxFlat.new()
+				sb.bg_color = c if n == "grabber" else c.lightened(0.25)
+				_radius(sb, 4)
+				theme.set_stylebox(n, type, sb)
+			elif o.has("%s/sb/%s" % [type, n]):
+				theme.set_stylebox(n, type, o["%s/sb/%s" % [type, n]])
+			elif theme.has_stylebox(n, type):
+				theme.clear_stylebox(n, type)
+	if s.has("tooltip_bg"):
+		var tb := StyleBoxFlat.new()
+		tb.bg_color = get_value("tooltip_bg")
+		_radius(tb, int(min(int(get_value("btn_radius")), 8)) if s.has("btn_radius") else 4)
+		tb.content_margin_left = 8
+		tb.content_margin_right = 8
+		tb.content_margin_top = 4
+		tb.content_margin_bottom = 4
+		theme.set_stylebox("panel", "TooltipPanel", tb)
+	elif o.has("TooltipPanel/sb/panel"):
+		theme.set_stylebox("panel", "TooltipPanel", o["TooltipPanel/sb/panel"])
+	elif theme.has_stylebox("panel", "TooltipPanel"):
+		theme.clear_stylebox("panel", "TooltipPanel")
+	if s.has("tooltip_text"):
+		theme.set_color("font_color", "TooltipLabel", get_value("tooltip_text"))
+	elif o.has("TooltipLabel/c/font_color"):
+		theme.set_color("font_color", "TooltipLabel", o["TooltipLabel/c/font_color"])
+	elif theme.has_color("font_color", "TooltipLabel"):
+		theme.clear_color("font_color", "TooltipLabel")
 
 # The lists that dropdowns open (PopupMenu), on the pages in the old look:
 # with button colours of your own they follow them. The list is a dark shade

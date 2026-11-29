@@ -22,6 +22,10 @@ func _ready():
 	if target == "absolute_mode":
 		call_deferred("_add_new_absolute")
 	if target == "wave_menu":
+		# (no Wave Menu switch any more: Settings > Menu Customizer > Background
+		# picks the pattern, or Off. The box stays hidden: the options below are
+		# added beside it)
+		visible = false
 		call_deferred("_add_xp_boost_toggle")
 		call_deferred("_add_map_grid")
 		call_deferred("_add_show_map_rp")
