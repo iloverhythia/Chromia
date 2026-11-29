@@ -126,7 +126,7 @@ func _build():
 	top.add_child(close)
 
 	box.add_child(_heading("View", title, true))
-	var gv: CheckBox = tmpl.duplicate(0)
+	var gv: CheckBox = _copy(tmpl)
 	gv.name = "GridView"
 	gv.text = "grid"
 	gv.group = null
@@ -139,7 +139,7 @@ func _build():
 	for n in ["Broken", "Online", "XPOnly"]:
 		_move(n, box)
 	# only Embossed's maps (sorted as usual)
-	var emb: CheckBox = tmpl.duplicate(0)
+	var emb: CheckBox = _copy(tmpl)
 	emb.name = "EmbossedOnly"
 	emb.text = "embossed"
 	emb.group = null
@@ -151,7 +151,7 @@ func _build():
 		call_deferred("_on_embossed", true)
 	var ml = load("res://scripts/ui/menu/MapListOf.gd").find(filters)
 	# only the maps that aren't ranked, right under "ranked" (one or the other)
-	var unr: CheckBox = tmpl.duplicate(0)
+	var unr: CheckBox = _copy(tmpl)
 	unr.name = "UnrankedOnly"
 	unr.text = "unranked"
 	unr.group = null
@@ -168,14 +168,14 @@ func _build():
 	if unr.pressed:
 		call_deferred("_on_unranked", true, unr)
 	# only the maps you have passed, or only the ones you haven't (one or the other)
-	var done: CheckBox = tmpl.duplicate(0)
+	var done: CheckBox = _copy(tmpl)
 	done.name = "CompletedOnly"
 	done.text = "completed"
 	done.group = null
 	done.pressed = int(Rhythia.get("last_search_completed")) == 1
 	done.hint_tooltip = "only show maps you have passed (with any mods or speed)"
 	box.add_child(done)
-	var undone: CheckBox = tmpl.duplicate(0)
+	var undone: CheckBox = _copy(tmpl)
 	undone.name = "UncompletedOnly"
 	undone.text = "uncompleted"
 	undone.group = null
@@ -194,7 +194,7 @@ func _build():
 	box.add_child(_heading("Sort by", title, true))
 	var cur := _current_key()
 	for s in SORTS:
-		var cb: CheckBox = tmpl.duplicate(0)
+		var cb: CheckBox = _copy(tmpl)
 		cb.name = "Sort_" + (s[0] if s[0] != "" else "difficulty")
 		cb.text = s[1]
 		cb.group = _group
@@ -222,9 +222,19 @@ func _build():
 		var fh := _heading("Folders", title, true)
 		box.add_child(fh)
 		_move("FolderFilters", box)
+		if ff.has_method("_rebuild"):
+			ff._rebuild() # (it shows itself when there are folders, also if it was folded away)
 		fh.visible = ff.visible
 		ff.connect("visibility_changed", self, "_folders_seen", [ff, fh])
 	_update_button()
+
+# a checkbox like the template, shown (the template may be hidden: with the
+# Difficulties column folded away at the start, FiltersCollapse.gd hid it
+# before this page was built, and every copy of it was hidden too)
+func _copy(tmpl: CheckBox) -> CheckBox:
+	var c: CheckBox = tmpl.duplicate(0)
+	c.visible = true
+	return c
 
 func _folders_seen(ff: Control, fh: Control):
 	fh.visible = ff.visible
@@ -247,6 +257,8 @@ func _move(n: String, to: Control) -> Control:
 		return null
 	filters.remove_child(c)
 	to.add_child(c)
+	if c is CheckBox:
+		c.visible = true # (FiltersCollapse may have hidden it in the column)
 	if c is CheckBox:
 		c.clip_text = false
 	return c

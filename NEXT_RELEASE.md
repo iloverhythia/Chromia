@@ -30,3 +30,4 @@ in scripts/Savia.gd and empties this list.
 - Menu Customizer: a new "Settings menu" part with the Settings page's own colours: background, group boxes, their borders, group titles, text, switches / sliders / the page you're on, number and text boxes, and the pages list. Without them it follows your other colours as before.
 - Menu Customizer: scroll bar colour, and the colour of tips (the text that shows when you rest on something) and their text.
 - Mesh Builder: the sliders' fill and dot follow your Menu Customizer button colours.
+- Map list: after folding away the Difficulties column (and starting the game that way), the Filters page shows all its filters and sorts again instead of only some of them (and no longer shows the old "stars" / "most played" boxes under Order).

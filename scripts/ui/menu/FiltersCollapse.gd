@@ -50,7 +50,9 @@ func _set_collapsed(on: bool):
 				_hidden.append(c)
 	else:
 		for c in _hidden:
-			if is_instance_valid(c):
+			# (only what is still in the column: the Filters page takes some of
+			# them for itself, e.g. the old sort boxes it keeps hidden)
+			if is_instance_valid(c) and c.get_parent() == filters:
 				c.visible = true
 		_hidden.clear()
 		# folder filters decide their own visibility (only when folders exist)
