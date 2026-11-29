@@ -141,6 +141,10 @@ func _label(text: String, font: Font, color = null) -> Label:
 	l.add_font_override("font", font)
 	l.add_color_override("font_color", color)
 	l.mouse_filter = MOUSE_FILTER_IGNORE
+	# (no black outline from the wave background, WaveMenuBG.gd: the window has
+	# its own dark background, and an outlined label is drawn twice; with
+	# dozens of cards that was hundreds of extra draws a frame, heavy in VR)
+	l.set_meta("no_outline", true)
 	return l
 
 func _style_button(b: Button, accent: bool = false):
@@ -998,8 +1002,9 @@ func open():
 		if not _lm.online_players.empty():
 			_held_list = [_lm.online_players, _lm.my_player_number]
 	_update_info()
-	# ready to type in the chat (not on phones: it would pop the keyboard up)
-	if chat_input.editable and chat_input.is_visible_in_tree() and not Rhythia.device("mobile"):
+	# ready to type in the chat (not on phones or in VR: it would pop the
+	# keyboard up over the window, and in VR keep it drawn the whole time)
+	if chat_input.editable and chat_input.is_visible_in_tree() and not Rhythia.device("mobile") and not Rhythia.vr:
 		chat_input.call_deferred("grab_focus")
 	yield(get_tree(), "idle_frame")
 	if _open:
@@ -1876,7 +1881,7 @@ func open_dm(number: int):
 	_dm_with = number
 	if _open:
 		_fill_chat()
-		if chat_input.editable and not Rhythia.device("mobile"):
+		if chat_input.editable and not Rhythia.device("mobile") and not Rhythia.vr:
 			chat_input.call_deferred("grab_focus")
 	else:
 		open()
