@@ -21,3 +21,6 @@ in scripts/Savia.gd and empties this list.
 - Map editor: no more tiny pops in the song. The editor's volume goes up to twice full volume, which made loud songs clip; the song and hit sounds now go through a limiter (as loud, without clipping). Coming back from a playtest at another speed with Retain Pitch on also no longer leaves the song pitch-shifted in the editor
 - Content Browser > Maps: a Daily maps button lists every Map of the Day so far in order (newest or oldest first), each with its number and day, ready to download
 - Save video: the video ends 2 seconds after the map's last note instead of running on through the rest of the song (and sometimes never stopping until you held give up)
+- Menu Customizer: with button roundness at 0, the Favorite button (and other buttons while held down or switched on) is square too instead of staying round.
+- Settings on a computer: pin a setting by resting the mouse on it and pressing P (press P again to unpin) instead of a Pin button popping up next to every setting. The key can be changed or turned off in Settings > Keybinds (pin_setting). VR and phones keep the Pin button.
+- VR: the game's log now notes what each click on the menu screen landed on, to track down buttons that can't be clicked in the headset.

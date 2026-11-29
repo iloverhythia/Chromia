@@ -229,7 +229,7 @@ func _on_move_progress(text: String):
 
 # Settings > Keybinds: the actions you can rebind, and turn off (one by one,
 # or all at once): an action that's off has no keys or buttons at all.
-const KEYBIND_ACTIONS = ["pause", "give_up", "retry", "fullscreen", "ui_quicksettings", "fps", "volumeslider", "toggle_profile", "quit_game"]
+const KEYBIND_ACTIONS = ["pause", "give_up", "retry", "fullscreen", "ui_quicksettings", "fps", "volumeslider", "toggle_profile", "quit_game", "pin_setting"]
 
 func load_keybinds():
 	var config = ConfigFile.new()

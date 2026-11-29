@@ -278,7 +278,10 @@ func _rebuild():
 		box.remove_child(c)
 		c.queue_free()
 	box.add_child(_lbl("Pinned settings", PINK))
-	box.add_child(_lbl("The settings you use most, together here. To pin one, rest the pointer on any setting on any page and press the \"Pin\" button that shows next to it. What you change here changes the real setting.", DIM, true))
+	var how := "rest the pointer on any setting on any page and press the \"Pin\" button that shows next to it"
+	if _key_pins():
+		how = "rest the mouse on any setting on any page and press %s (Settings > Keybinds > pin_setting); press it again to unpin" % _pin_key_text()
+	box.add_child(_lbl("The settings you use most, together here. To pin one, %s. What you change here changes the real setting." % how, DIM, true))
 	if pins.empty():
 		box.add_child(_lbl("Nothing is pinned yet.", TEXT))
 		return
@@ -577,6 +580,9 @@ func _process(delta: float):
 		_hover = null
 		return
 	_hover = e
+	if _key_pins():
+		_pin_btn.visible = false # (on a computer a key pins: _unhandled_key_input)
+		return
 	var r: Rect2 = _row_rect(e[3])
 	_pin_btn.text = "Unpin" if is_pinned(e) else "Pin"
 	_pin_btn.hint_tooltip = ("Take \"%s\" off the Pinned page" if is_pinned(e) else "Put \"%s\" on the Pinned page of Settings") % e[0]
@@ -586,6 +592,29 @@ func _process(delta: float):
 	_pin_btn.rect_global_position = Vector2(x, r.position.y + (r.size.y - _pin_btn.rect_size.y) * 0.5)
 	_pin_btn.visible = area.has_point(_pin_btn.rect_global_position + _pin_btn.rect_size * 0.5)
 	_pin_btn.raise()
+
+# On a computer the setting under the mouse is pinned with a key (pin_setting,
+# P unless rebound in Settings > Keybinds) instead of a Pin button showing
+# beside every setting; in VR and on phones the button stays.
+func _key_pins() -> bool:
+	return not Rhythia.vr and not Rhythia.device("mobile")
+
+func _pin_key_text() -> String:
+	for ev in InputMap.get_action_list("pin_setting") if InputMap.has_action("pin_setting") else []:
+		if ev is InputEventKey:
+			return OS.get_scancode_string(ev.scancode)
+	return "the pin key"
+
+func _unhandled_key_input(event: InputEventKey):
+	if not _key_pins() or not event.pressed or event.echo or not event.is_action("pin_setting"):
+		return
+	if settings == null or not settings.is_visible_in_tree() or _hover == null or not is_instance_valid(_hover[3]):
+		return
+	var f = get_focus_owner()
+	if f is LineEdit or f is TextEdit:
+		return # (typing a "p")
+	toggle_pin(_hover)
+	get_tree().set_input_as_handled()
 
 func _on_pin_here():
 	if _hover != null and is_instance_valid(_hover[3]):

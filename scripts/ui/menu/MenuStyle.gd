@@ -303,7 +303,10 @@ static func styled(orig: StyleBoxFlat, button: bool, style_name: String) -> Styl
 		sb.border_color = get_value("focus")
 	else:
 		sb.border_color = bg_color(orig.border_color)
-	if (btn or (button and style_name == "focus")) and s.has("btn_radius"):
+	# (every state of a button gets your roundness, not only the ones in the
+	# button colours: a pressed toggle like Favorite has its own colour and
+	# stayed round with roundness 0)
+	if (btn or (button and style_name in ["focus", "pressed", "hover_pressed", "hover", "disabled"])) and s.has("btn_radius"):
 		_radius(sb, int(get_value("btn_radius")))
 	if btn and s.has("btn_border_w") and int(get_value("btn_border_w")) > 0:
 		var bc: Color = get_value("btn_border")
@@ -418,7 +421,7 @@ static func _popup_look(theme: Theme, orig, what: String, n: String, s: Dictiona
 
 # --- controls with their own colours (set in a scene or by code) -----------------
 
-const SB_NAMES := ["normal", "hover", "pressed", "disabled", "focus", "panel", "bg", "fg", "tab_fg", "tab_bg", "read_only", "grabber_area", "slider"]
+const SB_NAMES := ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus", "panel", "bg", "fg", "tab_fg", "tab_bg", "read_only", "grabber_area", "slider"]
 const COLOR_NAMES := ["font_color", "font_color_hover", "font_color_pressed", "font_color_focus", "font_color_disabled"]
 
 # (each override's original is kept with the one put on, so a control that
@@ -434,7 +437,10 @@ static func restyle_control(c: Control):
 		var o = null
 		if c.has_meta(mk) and c.get_meta(mk)[1] == cur:
 			o = c.get_meta(mk)[0]
-		elif cur is StyleBoxFlat and active and (is_button_color(cur.bg_color) or bg_color(cur.bg_color) != cur.bg_color or bg_color(cur.border_color) != cur.border_color):
+		elif cur is StyleBoxFlat and active and (is_button_color(cur.bg_color) or bg_color(cur.bg_color) != cur.bg_color or bg_color(cur.border_color) != cur.border_color
+				or (button and n in ["pressed", "hover_pressed"] and data().style.has("btn_radius"))):
+			# (a button's pressed look in a colour of its own, e.g. Favorite's
+			# cyan when favorited, keeps its colour and takes your roundness)
 			# (only the ones in the menu's colours: everything else keeps its own look)
 			o = cur
 		if o == null:

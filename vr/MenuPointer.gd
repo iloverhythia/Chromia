@@ -457,7 +457,40 @@ func _send_left(pressed: bool, pos: Vector2):
 		# (crash reports: a crash inside the click's own code stops before this
 		# line; one while drawing what it changed stops before "frame drawn")
 		Rhythia.trail("VR click handled")
+		Rhythia.trail("VR click lands on: %s" % _control_at(pos))
 		Rhythia.trail_frames(2)
+
+# (crash reports / session logs: the control a click at p lands on, the one
+# drawn on top that takes the mouse; to find what's in the way when a button
+# can't be clicked in VR)
+func _control_at(p: Vector2) -> String:
+	var best = null
+	var best_key := -1.0
+	var stack := [[viewport, 0]]
+	var order := 0
+	while not stack.empty():
+		var it = stack.pop_back()
+		var n: Node = it[0]
+		var layer: int = it[1]
+		if n is CanvasLayer:
+			if not n.visible if n.get("visible") != null else false:
+				continue
+			layer = n.layer
+		if n is CanvasItem and not n.visible:
+			continue
+		order += 1
+		if n is Control and n.mouse_filter != Control.MOUSE_FILTER_IGNORE and n.get_global_rect().has_point(p):
+			var key: float = layer * 1e7 + order
+			if key > best_key:
+				best_key = key
+				best = n
+		var kids := n.get_children()
+		for i in range(kids.size() - 1, -1, -1):
+			stack.append([kids[i], layer])
+	if best == null:
+		return "nothing"
+	var path := String(viewport.get_path_to(best))
+	return "%s (%s) %s" % [path.right(max(0, path.length() - 140)), best.get_class(), str(best.get("text")).left(30) if best.get("text") != null else ""]
 
 # crash reports: what each click lands on (a pressed button takes the focus
 # before its own code runs)
