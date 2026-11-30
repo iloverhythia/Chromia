@@ -401,7 +401,8 @@ func set_card(id: String):
 	_ensure_connected_then_send({"type": "set_card", "id": id, "client_id": Rhythia.cid})
 
 # --- the casino window (scripts/ui/CasinoWindow.gd): the Discord casino's chips and
-# games (savia_web casino.js gameApi). op: state, daily, bet, play, step, give, top, help
+# games (savia_web casino.js gameApi). op: state, daily, bet, play, step, give, top, help,
+# profile, achievements, badge, items, buy, use, weekly, cashback, duels, duel, duel_answer, duel_pick
 func casino_send(op: String, payload: Dictionary = {}):
 	var m := {"type": "casino", "op": op, "client_id": Rhythia.cid}
 	for k in payload:
@@ -2534,6 +2535,9 @@ func _handle_message(msg: Dictionary):
 		"public_lobbies":
 			emit_signal("public_lobbies_received", msg.get("lobbies", []))
 		"casino":
+			# (a duel challenge while the casino isn't open: said, so it is seen)
+			if Globals.s(msg.get("op", "")) == "nudge" and Globals.s(msg.get("note", "")) != "" and get_tree().root.find_node("CasinoLayer", true, false) == null:
+				Globals.notify(Globals.NOTIFY_INFO, Globals.s(msg.note).substr(0, 200) + " (/casino in the chat)", "Casino", 8)
 			emit_signal("casino_update", msg)
 		"cards":
 			var cl = msg.get("cards", [])
