@@ -26,7 +26,7 @@ const RATES := [60.0, 90.0, 120.0, 144.0, 240.0] # what screens deliver
 
 var span_usec := 30000.0 # the longer stretch the speed is measured over
 var w_step := 0.25 # how much of the speed is the newest step's
-var lead_tau := 0.06 # s: how quickly the lead grows when the finger speeds up (0: at once)
+var lead_tau := 0.03 # s: how quickly the lead grows when the finger speeds up (0: at once; was 0.06, which felt like a delay at the start of every movement)
 var lead_tau_down := 0.02 # s: ...and how quickly it shrinks when the finger slows (so the cursor doesn't run on past where the finger stops)
 var vel := Vector2.ZERO # px/s
 var interval := 1.0 / 60.0 # s between touch samples, as measured

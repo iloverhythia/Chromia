@@ -4617,7 +4617,8 @@ var mobile_tuned_v3: bool = false # (120 Hz was turned on once for this player)
 var mobile_old_cursor: bool = false # phones: the cursor's prediction as it was before TouchPredictor.gd
 # No Touch Delay: how far ahead of your finger the cursor is placed, in ms
 # (0 = off). Also fills the gaps between touch samples so motion stays smooth.
-var mobile_predict_ms: float = 18.0
+var mobile_predict_ms: float = 30.0
+var mobile_tuned_v4: bool = false # (the old 18 ms prediction default moved to 30 ms once)
 # its look (shape, colours, trail...), only the changed keys of TouchIndicator.DEFAULTS
 var touch_style: Dictionary = {}
 func _set_menu_music(v: bool):
@@ -5764,6 +5765,14 @@ func load_saved_settings(saveFile: String = Globals.p("user://settings.json")):
 			mobile_old_cursor = bool(data.mobile_old_cursor)
 		if data.has("mobile_predict_ms"):
 			mobile_predict_ms = clamp(float(data.mobile_predict_ms), 0.0, 45.0)
+		# (the default went from 18 to 30 ms, nov30-2026: further ahead of the
+		# finger, which the touch screen's own delay needs; once, and only for
+		# those still on the old default)
+		mobile_tuned_v4 = bool(data.get("mobile_tuned_v4", false))
+		if not mobile_tuned_v4:
+			mobile_tuned_v4 = true
+			if abs(mobile_predict_ms - 18.0) < 0.5:
+				mobile_predict_ms = 30.0
 		if data.has("touch_style") and data.touch_style is Dictionary:
 			touch_style = data.touch_style
 		if data.has("vr_grip_rot") and data.vr_grip_rot is Array and data.vr_grip_rot.size() == 3:
@@ -6576,6 +6585,7 @@ func _write_settings_file(saveFile: String):
 			mobile_high_hz = mobile_high_hz,
 			mobile_tuned_v2 = mobile_tuned_v2,
 			mobile_tuned_v3 = mobile_tuned_v3,
+			mobile_tuned_v4 = mobile_tuned_v4,
 			mobile_old_cursor = mobile_old_cursor,
 			mobile_predict_ms = mobile_predict_ms,
 			touch_style = touch_style,
