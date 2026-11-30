@@ -38,3 +38,4 @@ in scripts/Savia.gd and empties this list.
 - Map leaderboards: very old passes no longer show something like "[50, es]" as their time
 - Rhythia Nightly not opening because of some of your maps: Chromia now repairs those map files by itself when it starts (their notes, song and cover aren't touched). Start Chromia once, then Nightly
 - Rhythia Nightly's folder (SoundSpacePlus) is cleaned up by itself, once: everything that only Chromia uses is moved out of it (kept in Chromia's folder, chromia/old_folder), including Chromia's saved map list, which Nightly mistook for its own. Your maps, replays, bests and settings stay where Nightly has them, and Chromia doesn't put its own files there any more
+- Settings profiles made in Rhythia Nightly are back where Nightly finds them (directly in SoundSpacePlus): Chromia had moved them into a folder Nightly doesn't look in

@@ -14,12 +14,16 @@ extends Reference
 # replays, bests, colorsets, meshes, settings, favorites, sounds and pictures
 # are where Nightly has them and stay. (The map files themselves: MapRepair.gd.)
 # Something in use (Nightly or an older Chromia open) is tried again next start.
+#
+# Nightly's settings profiles are "Name.settings.json" in SoundSpacePlus itself.
+# Chromia moved them into a "profiles" folder there, where Nightly doesn't look:
+# they're copied back to where Nightly has them (Chromia has its own copies).
 
 const DataFolder = preload("res://scripts/DataFolder.gd")
 const OLD_NAME := "SoundSpacePlus"
 const MARKER := "user://chromia/old_folder_clean.json"
 const KEEP_DIR := "user://chromia/old_folder"
-const VERSION := 1
+const VERSION := 2 # (1: test-nov30-793, without the settings profiles)
 const TRIES := 5
 
 const FOLDERS := [
@@ -63,6 +67,13 @@ static func run():
 			if bool(p.result.get("done", false)):
 				return
 			tries = int(p.result.get("tries", 0))
+		elif p.error == OK and p.result is Dictionary and int(p.result.get("v", 0)) == 1 and bool(p.result.get("done", false)):
+			_profiles(own.plus_file(KEEP_DIR.trim_prefix("user://")).plus_file("profiles"), old)
+			p.result["v"] = VERSION
+			if f.open(MARKER, File.WRITE) == OK:
+				f.store_string(JSON.print(p.result))
+				f.close()
+			return
 	var keep: String = own.plus_file(KEEP_DIR.trim_prefix("user://"))
 	d.make_dir_recursive(keep)
 	var moved_in := _moved_in_at(own)
@@ -70,6 +81,7 @@ static func run():
 		if moved_in > 0 and d.dir_exists(old.plus_file(name)):
 			_copy_newer(old.plus_file(name), own.plus_file(name), moved_in)
 	_language(old, keep)
+	_profiles(old.plus_file("profiles"), old)
 	var moved := []
 	var stuck := []
 	for name in _ours(old):
@@ -133,31 +145,59 @@ static func _copy_newer(from: String, to: String, since: int):
 		name = d.get_next()
 	d.list_dir_end()
 
-# Nightly's settings, saved by Chromia with its fifth language: English again
-# (that one line; the file as it was is kept)
-static func _language(old: String, keep: String):
-	var path: String = old.plus_file("settings.json")
-	var f := File.new()
-	if not f.file_exists(path) or f.open(path, File.READ) != OK:
-		return
-	var text: String = f.get_as_text()
-	f.close()
+# settings saved by Chromia with its fifth language, as Nightly can use them:
+# English again (that one line). -> the text, "" when it needs no change
+static func _with_language(text: String) -> String:
 	var p = JSON.parse(text)
 	if p.error != OK or not (p.result is Dictionary) or not (typeof(p.result.get("language")) in [TYPE_REAL, TYPE_INT]):
-		return
+		return ""
 	if int(p.result.language) >= 0 and int(p.result.language) < LANGUAGES:
-		return
+		return ""
 	var re := RegEx.new()
 	re.compile("(\"language\"[ \t]*:[ \t]*)-?[0-9.]+")
 	var fixed: String = re.sub(text, "${1}0")
 	var q = JSON.parse(fixed)
 	if q.error != OK or not (q.result is Dictionary) or q.result.size() != p.result.size() or int(q.result.get("language", -1)) != 0:
-		return
-	if Directory.new().copy(path, keep.plus_file("settings.json")) != OK:
-		return
+		return ""
+	return fixed
+
+static func _read(path: String) -> String:
+	var f := File.new()
+	if not f.file_exists(path) or f.open(path, File.READ) != OK:
+		return ""
+	var text: String = f.get_as_text()
+	f.close()
+	return text
+
+static func _write(path: String, text: String):
+	var f := File.new()
 	if f.open(path, File.WRITE) == OK:
-		f.store_string(fixed)
+		f.store_string(text)
 		f.close()
+
+# Nightly's settings (the file as it was is kept)
+static func _language(old: String, keep: String):
+	var path: String = old.plus_file("settings.json")
+	var fixed: String = _with_language(_read(path))
+	if fixed != "" and Directory.new().copy(path, keep.plus_file("settings.json")) == OK:
+		_write(path, fixed)
+
+# Nightly's settings profiles back where it has them (never over one that's there)
+static func _profiles(from: String, old: String):
+	var d := Directory.new()
+	if d.open(from) != OK:
+		return
+	d.list_dir_begin(true, false)
+	var name := d.get_next()
+	while name != "":
+		if not d.current_is_dir() and name.ends_with(".settings.json") and not _there(old.plus_file(name)):
+			var fixed: String = _with_language(_read(from.plus_file(name)))
+			if fixed != "":
+				_write(old.plus_file(name), fixed)
+			else:
+				d.copy(from.plus_file(name), old.plus_file(name))
+		name = d.get_next()
+	d.list_dir_end()
 
 static func _there(path: String) -> bool:
 	return Directory.new().dir_exists(path) or File.new().file_exists(path)
