@@ -36,3 +36,5 @@ in scripts/Savia.gd and empties this list.
 - Rankers: the Rank Map button now shows on a map's screen straight away (sometimes it only appeared after opening Settings and going back)
 - Video links, Game view: a 9:16 video of a VR play is drawn closer, with the grid and panels filling the picture (it was tiny and could sit off to a side)
 - Map leaderboards: very old passes no longer show something like "[50, es]" as their time
+- Rhythia Nightly not opening because of some of your maps: Chromia now repairs those map files by itself when it starts (their notes, song and cover aren't touched). Start Chromia once, then Nightly
+- Rhythia Nightly's folder (SoundSpacePlus) is cleaned up by itself, once: everything that only Chromia uses is moved out of it (kept in Chromia's folder, chromia/old_folder), including Chromia's saved map list, which Nightly mistook for its own. Your maps, replays, bests and settings stay where Nightly has them, and Chromia doesn't put its own files there any more

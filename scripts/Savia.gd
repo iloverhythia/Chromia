@@ -6175,7 +6175,6 @@ func get_startup_settings_path() -> String:
 # The update channel belongs to this device, not to a settings profile: kept
 # in user://update_channel.json too (Online.gd reads it before anything loads).
 func save_update_channel():
-	# (both data folders: Online.shared_write)
 	var d := {"update_channel": update_channel, "tester_channel": tester_channel, "tried_test_builds": tried_test_builds or update_channel == "test"}
 	var st: int = load("res://scripts/Online.gd").site_tester()
 	if st != -1:
@@ -7874,7 +7873,9 @@ func do_init(_ud = null):
 			file.close()
 		if not dir.dir_exists(Globals.p("user://replays")): dir.make_dir(Globals.p("user://replays"))
 		_move_to_chromia_folder(dir)
+		load("res://scripts/OldFolderClean.gd").run() # (Chromia's own files out of Rhythia Nightly's folder)
 		load("res://scripts/OldFolderBests.gd").start(self) # (bests in the old shared folder, readable by older clients again)
+		load("res://scripts/MapRepair.gd").start(self) # (maps that stopped Rhythia Nightly from opening)
 		if not dir.dir_exists(user_best_dir):
 			convert_pb_format = true
 			dir.make_dir_recursive(user_best_dir)

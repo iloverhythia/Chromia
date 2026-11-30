@@ -642,20 +642,12 @@ static func wanted_channel() -> String:
 # game starts from (the active profile, else settings.json).
 const CHANNEL_FILE := "user://update_channel.json"
 
-# Update state shared by both data folders (computers): test builds use their
-# own folder (Chromia, DataFolder.gd) while older and stable builds still use
-# SoundSpacePlus. Each kept its own channel and "just updated from" note, so a
-# build in one folder could update to a build in the other, which didn't know
-# and updated straight back (stable <-> test, over and over). Now these files
-# are written to both folders and read from whichever was written last.
+# Update state (the channel, "just updated from"). It was written to both data
+# folders while some builds still used SoundSpacePlus; every build has Chromia's
+# own folder now (DataFolder.gd), and SoundSpacePlus is Rhythia Nightly's: nothing
+# of Chromia's is written there (OldFolderClean.gd).
 static func shared_paths(rel: String) -> Array:
-	var out := [Globals.p("user://" + rel)]
-	if OS.has_feature("Windows") or OS.has_feature("X11") or OS.has_feature("OSX"):
-		var ud: String = OS.get_user_data_dir()
-		var other: String = ud.get_base_dir().plus_file("Chromia" if ud.get_file() == "SoundSpacePlus" else "SoundSpacePlus")
-		if ud.get_file() != other.get_file() and Directory.new().dir_exists(other):
-			out.append(other.plus_file(rel))
-	return out
+	return [Globals.p("user://" + rel)]
 
 # the newest copy's path ("" when there's none)
 static func shared_read_path(rel: String) -> String:
