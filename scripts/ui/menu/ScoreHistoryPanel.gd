@@ -972,7 +972,9 @@ func _make_board_row(e: Dictionary, show_fc: bool, me: int) -> Control:
 	extra.append("Full combo" if misses == 0 else "%d miss%s" % [misses, "" if misses == 1 else "es"])
 	if abs(spd - 1.0) > 0.001:
 		extra.append(_speed_str(spd))
-	var when := int(float(e.get("ts", 0)) / 1000.0)
+	# (null for the oldest passes: not known when. float(null) failed, and the row showed "[50, es]")
+	var ts_v = e.get("ts")
+	var when := int(float(ts_v) / 1000.0) if typeof(ts_v) in [TYPE_REAL, TYPE_INT] else 0
 	if when > 0:
 		extra.append(_ago(when))
 	var l3 := _label(extra.join(" · "), _f_small, C_DIM)

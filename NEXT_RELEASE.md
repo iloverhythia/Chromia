@@ -35,3 +35,4 @@ in scripts/Savia.gd and empties this list.
 - VR: the Spectate window (everyone online) is lighter to draw: its text no longer gets the menu background's black outline (each outlined line was drawn twice), and opening it no longer puts you in the chat box with the keyboard popping up over the window. Tap the chat box to type.
 - Rankers: the Rank Map button now shows on a map's screen straight away (sometimes it only appeared after opening Settings and going back)
 - Video links, Game view: a 9:16 video of a VR play is drawn closer, with the grid and panels filling the picture (it was tiny and could sit off to a side)
+- Map leaderboards: very old passes no longer show something like "[50, es]" as their time
