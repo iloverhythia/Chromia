@@ -24,7 +24,9 @@ extends Node
 #   60 Hz
 # The first that gives its rate is kept, and remembered for this device for a
 # week (a day for 60: user://phone_hz.json), so the next starts only check it
-# still holds. Turning 120 Hz off and on starts over. Until a way has passed,
+# still holds (and when it's due to be checked again, it's used meanwhile).
+# 120 passes at 92% of 120 frames a second, or at 88 and up (more than 80
+# could give: a busy menu isn't the stuck-at-60 it's checked for). Turning 120 Hz off and on starts over. Until a way has passed,
 # songs run at 80 (never on a 120 that hasn't been seen to work). Low Power
 # Mode ends the tries (nothing is remembered: it's looked at again next start).
 #
@@ -44,6 +46,7 @@ const KEEP_S := 7 * 86400
 const KEEP_60_S := 86400
 const SAFE := [80, 0] # asked for while nothing has passed yet
 const ASK_S := 15.0
+const BETTER_THAN_80 := 88.0 # frames a second at "120" that beat what 80 gives
 # (the ways of showing frames, best chance first, by the helper that has them)
 const WAYS_4 := [4, 5, 3, 1, 2]
 const WAYS_3 := [1, 2]
@@ -86,6 +89,10 @@ static func st() -> Dictionary:
 			Directory.new().remove(TRY_FILE)
 		s.saved = saved
 		if _fresh(saved, false):
+			s.ask = [int(saved.rate), int(saved.get("present", 0))]
+		elif saved.has("rate") and int(saved.rate) > 80 and String(saved.get("model", "")) == OS.get_model_name():
+			# (a rate that held here before but is due to be checked again: kept
+			# while the check runs, instead of 80, which felt like a step back)
 			s.ask = [int(saved.rate), int(saved.get("present", 0))]
 	return Engine.get_meta("phone_hz")
 
@@ -273,7 +280,10 @@ func _process(delta: float):
 		var b := _value(load("res://scripts/IosNative.gd").tune(0, -1.0), "buffers")
 		if b != "":
 			_log += " [buffers %s]" % b
-	if int(cur[0]) <= 60 or fps >= float(cur[0]) * PASS_SHARE:
+	# (120 also passes when it gives clearly more than 80 could: the failure
+	# it's checked for is a phone stuck at 60 when asked for 120; a busy menu
+	# at 100 is still better than 80, and a song is lighter than the menu)
+	if int(cur[0]) <= 60 or fps >= float(cur[0]) * PASS_SHARE or (int(cur[0]) >= 120 and fps >= BETTER_THAN_80):
 		if int(cur[1]) > 0 and int(st().saved.get("seen", 0)) != int(cur[1]):
 			_ask(fps)
 			return
