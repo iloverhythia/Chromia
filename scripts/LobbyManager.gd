@@ -33,6 +33,7 @@ signal map_publish_complete(song_id)
 signal ranked_maps_received(song_ids)
 signal motd_changed() # Map of the Day: motd_song_id, motd_name, motd_completed, motd_count
 signal admin_motd_result(ok, reason)
+signal motd_list_received(op, ok, error, song_name, list) # the list of Maps of the Day to come (MotdList.gd)
 # the Spectate tab
 signal online_players_received(list, you)
 signal cards_received(cards, chosen) # (Inventory & Misc > Cards: scripts/ui/CardsMenu.gd)
@@ -535,6 +536,16 @@ func admin_set_motd(song_id: String, song_name: String, xp: int, content_hash: S
 	var m := {"type": "admin_set_motd", "admin_key": _admin_key, "song_id": song_id, "song_name": song_name.substr(0, 200), "content_hash": content_hash}
 	if xp > 0:
 		m["xp"] = xp
+	_ensure_connected_then_send(m)
+
+# staff with the ranking permission: the list of maps of the day to come. {}
+# asks for it; a change: {op = "add" / "remove" / "move" / "sort", ...}. The
+# answer (motd_list_received) has the list as it is then.
+func motd_list_op(change: Dictionary):
+	if not has_perm("ranking"):
+		return
+	var m := change.duplicate()
+	m["type"] = "admin_motd_list"
 	_ensure_connected_then_send(m)
 
 func is_motd(song_id: String) -> bool:
@@ -2628,6 +2639,8 @@ func _handle_message(msg: Dictionary):
 			emit_signal("motd_changed")
 		"admin_motd_ok":
 			emit_signal("admin_motd_result", true, "")
+		"admin_motd_list":
+			emit_signal("motd_list_received", Globals.s(msg.get("op", "")), bool(msg.get("ok", false)), Globals.s(msg.get("error", "")), Globals.s(msg.get("song_name", "")), msg.list if msg.get("list") is Array else [])
 		"admin_motd_denied":
 			emit_signal("admin_motd_result", false, Globals.s(msg.get("reason", "")))
 		"unpublished_ranked_maps":

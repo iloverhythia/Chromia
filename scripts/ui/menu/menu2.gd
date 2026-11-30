@@ -1710,8 +1710,57 @@ func _place_rank_button():
 # Next to Rank Map, while a map's screen is open. Ranks the map too (with the
 # Rank panel's XP, or the server's suggestion) when it isn't ranked yet.
 var motd_button: Button = null
+var motd_list_button: Button = null # (the list of the ones to come: MotdList.gd)
+func _update_motd_list_button(lm):
+	var show: bool = lm != null and lm.has_perm("ranking")
+	if motd_list_button == null:
+		var row = get_node_or_null("Main/Maps/MapRegistry/T") if show else null
+		if row == null:
+			return
+		motd_list_button = Button.new()
+		motd_list_button.name = "MotdListButton"
+		motd_list_button.text = "MOTD list"
+		motd_list_button.hint_tooltip = "The Maps of the Day to come: add this map, put them in order, remove one"
+		motd_list_button.rect_min_size = Vector2(0, 28)
+		motd_list_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		motd_list_button.size_flags_horizontal = 0
+		motd_list_button.focus_mode = Control.FOCUS_NONE
+		var like = row.get_node_or_null("Random")
+		if like != null:
+			motd_list_button.theme = like.theme
+		motd_list_button.add_color_override("font_color", Color(1, 0.9, 0.05))
+		motd_list_button.add_color_override("font_color_hover", Color(1, 0.95, 0.4))
+		motd_list_button.connect("pressed", self, "_on_motd_list_pressed")
+		row.add_child(motd_list_button)
+		var search = row.get_node_or_null("Search")
+		if search != null:
+			row.move_child(motd_list_button, search.get_index())
+		lm.connect("motd_list_received", self, "_on_motd_list")
+		row.call_deferred("queue_sort")
+	if motd_list_button.visible != show:
+		motd_list_button.visible = show
+
+func _on_motd_list_pressed():
+	preload("res://scripts/ui/MotdList.gd").open_on(motd_list_button, funcref(self, "_motd_list_add"))
+
+func _motd_list_add():
+	var lm = _get_lobby_manager()
+	if lm == null or Rhythia.selected_song == null:
+		return
+	var m := {op = "add", song_id = String(Rhythia.selected_song.id), song_name = _get_selected_song_name().substr(0, 200), content_hash = Rhythia.selected_song.compute_chart_hash()}
+	var xp := _motd_xp()
+	if xp > 0:
+		m["xp"] = xp
+	lm.motd_list_op(m)
+	lm.publish_map_to_server(String(Rhythia.selected_song.id)) # (everyone can then download it)
+
+func _on_motd_list(op: String, ok: bool, error: String, song_name: String, _list: Array):
+	if op == "add":
+		Globals.notify(Globals.NOTIFY_SUCCEED if ok else Globals.NOTIFY_WARN, "%s is on the Map of the Day list." % song_name if ok else error, "Map of the Day list")
+
 func _update_motd_button():
 	var lm = _get_lobby_manager()
+	_update_motd_list_button(lm)
 	var show: bool = lm != null and lm.has_admin_key() and _map_screen_open()
 	if motd_button == null:
 		if not show:
@@ -1752,6 +1801,12 @@ func _on_motd_pressed():
 	var lm = _get_lobby_manager()
 	if lm == null or Rhythia.selected_song == null:
 		return
+	var xp := _motd_xp()
+	lm.admin_set_motd(String(Rhythia.selected_song.id), _get_selected_song_name(), xp, Rhythia.selected_song.compute_chart_hash())
+	lm.publish_map_to_server(String(Rhythia.selected_song.id)) # (everyone can then download it)
+	Globals.notify(Globals.NOTIFY_INFO, "Making %s the Map of the Day..." % _get_selected_song_name(), "Map of the Day")
+
+func _motd_xp() -> int:
 	var xp: int = int(ranker_xp_input.value) if ranker_xp_input != null else 0
 	if xp <= 0:
 		# (not ranked yet and no XP set: the server's suggestion, from this
@@ -1761,9 +1816,7 @@ func _on_motd_pressed():
 		if int(song.note_count) > 0 and secs > 0:
 			var nps: float = float(song.note_count) / secs
 			xp = int(clamp(round(0.32 * pow(nps, 1.8) * pow(secs, 0.3)), 1, 10000))
-	lm.admin_set_motd(String(Rhythia.selected_song.id), _get_selected_song_name(), xp, Rhythia.selected_song.compute_chart_hash())
-	lm.publish_map_to_server(String(Rhythia.selected_song.id)) # (everyone can then download it)
-	Globals.notify(Globals.NOTIFY_INFO, "Making %s the Map of the Day..." % _get_selected_song_name(), "Map of the Day")
+	return xp
 
 func _on_motd_result(ok: bool, reason: String):
 	if ok:
