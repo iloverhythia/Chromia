@@ -112,8 +112,7 @@ static func _moved_in_at(own: String) -> int:
 	var f := File.new()
 	if f.open(own.plus_file(DataFolder.MARKER), File.READ) != OK:
 		return 0
-	var lines: PoolStringArray = f.get_as_text().split("
-")
+	var lines: PoolStringArray = f.get_as_text().split("\n")
 	f.close()
 	return int(lines[1]) if lines.size() > 1 else 0
 
@@ -149,7 +148,7 @@ static func _language(old: String, keep: String):
 	if int(p.result.language) >= 0 and int(p.result.language) < LANGUAGES:
 		return
 	var re := RegEx.new()
-	re.compile("(\"language\"\s*:\s*)-?[0-9.]+")
+	re.compile("(\"language\"[ \t]*:[ \t]*)-?[0-9.]+")
 	var fixed: String = re.sub(text, "${1}0")
 	var q = JSON.parse(fixed)
 	if q.error != OK or not (q.result is Dictionary) or q.result.size() != p.result.size() or int(q.result.get("language", -1)) != 0:
