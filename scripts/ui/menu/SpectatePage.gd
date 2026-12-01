@@ -1310,7 +1310,21 @@ func _build_card(c: Dictionary):
 	var card: PanelContainer = c.card
 	var box := Control.new()
 	box.mouse_filter = MOUSE_FILTER_IGNORE
-	card.add_child(box)
+	# In VR the parts of a card that hold still (its texts, tags, picture and
+	# heart) are one picture, made again when one of them changes (Baked.gd):
+	# a card is then four things for the headset to draw instead of fifteen,
+	# and the window is drawn again many times a second. What moves by itself
+	# stays outside the picture: the card's own background and effect under
+	# it, the frame round the profile picture over it.
+	var live: Control = box
+	var baked = null
+	var follow := [] # [what is in the picture, what is kept over it]
+	if Rhythia.vr:
+		live = Control.new()
+		live.mouse_filter = MOUSE_FILTER_IGNORE
+		card.add_child(live)
+	else:
+		card.add_child(box)
 	# their card's own picture (profile > Cards, an admin's upload), behind
 	# everything, dimmed so the text reads
 	var bgimg := TextureRect.new()
@@ -1325,7 +1339,7 @@ func _build_card(c: Dictionary):
 	bgimg.mouse_filter = MOUSE_FILTER_IGNORE
 	bgimg.modulate = Color(0.62, 0.62, 0.62)
 	bgimg.visible = false
-	box.add_child(bgimg)
+	live.add_child(bgimg)
 	# a moving card (Supporter's hearts: CardFx.gd), over the picture, under
 	# the text; it reaches the card's edge so its lights run along the border
 	var cfx = load("res://scripts/ui/CardFx.gd").new()
@@ -1337,7 +1351,14 @@ func _build_card(c: Dictionary):
 	cfx.margin_bottom = 8 * _k
 	cfx.inset = 1.0
 	cfx.visible = false
-	box.add_child(cfx)
+	live.add_child(cfx)
+	if live != box:
+		baked = load("res://scripts/ui/Baked.gd").new()
+		baked.anchor_right = 1.0
+		baked.anchor_bottom = 1.0
+		baked.gap_ms = 100 # (a moving profile picture: ten pictures a second)
+		live.add_child(baked)
+		baked.set_content(box)
 	var v := VBoxContainer.new()
 	v.anchor_right = 1.0
 	v.anchor_bottom = 1.0
@@ -1378,7 +1399,15 @@ func _build_card(c: Dictionary):
 	av.add_child(pic)
 	# their frame round the picture (profile > Frames)
 	var fv = load("res://scripts/ui/FrameView.gd").new()
-	av.add_child(fv)
+	if baked != null:
+		# (over the picture of the card, kept where the profile picture is in it)
+		var fvh := Control.new()
+		fvh.mouse_filter = MOUSE_FILTER_IGNORE
+		live.add_child(fvh)
+		fvh.add_child(fv)
+		follow.append([av, fvh])
+	else:
+		av.add_child(fv)
 	var name_l = _label("", font_name, TEXT)
 	name_l.align = Label.ALIGN_CENTER
 	name_l.clip_text = true
@@ -1391,12 +1420,28 @@ func _build_card(c: Dictionary):
 	var prog_l = _label(" ", font_tiny, DIM)
 	prog_l.align = Label.ALIGN_CENTER
 	prog_l.clip_text = true
-	v.add_child(prog_l)
 	var bar := ColorRect.new()
 	bar.rect_min_size = Vector2(0, 3) * _k
 	bar.color = Color(1, 1, 1, 0)
 	bar.mouse_filter = MOUSE_FILTER_IGNORE
-	v.add_child(bar)
+	if baked != null:
+		# (these two change every second while someone plays: they stay out
+		# of the card's picture, over the room left for them in it)
+		for part in [prog_l, bar]:
+			var slot := Control.new()
+			slot.rect_min_size = Vector2(0, max(part.get_combined_minimum_size().y, part.rect_min_size.y))
+			slot.mouse_filter = MOUSE_FILTER_IGNORE
+			v.add_child(slot)
+			var hold := Control.new()
+			hold.mouse_filter = MOUSE_FILTER_IGNORE
+			live.add_child(hold)
+			part.anchor_right = 1.0
+			part.anchor_bottom = 1.0
+			hold.add_child(part)
+			follow.append([slot, hold])
+	else:
+		v.add_child(prog_l)
+		v.add_child(bar)
 	var bar_fill := ColorRect.new()
 	bar_fill.anchor_bottom = 1.0
 	bar_fill.color = PLAYING
@@ -1471,7 +1516,12 @@ func _build_card(c: Dictionary):
 	alt.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	alt.mouse_filter = MOUSE_FILTER_IGNORE
 	alt.visible = false
-	box.add_child(alt)
+	live.add_child(alt)
+
+	if not follow.empty():
+		v.connect("sort_children", self, "_card_follows", [follow], CONNECT_DEFERRED)
+		box.connect("resized", self, "_card_follows", [follow], CONNECT_DEFERRED)
+		call_deferred("_card_follows", follow)
 
 	var refs := {"box": box, "bgimg": bgimg, "cfx": cfx, "fv": fv, "dots": dots, "alt": alt, "circle": circle, "initial": initial, "pic": pic, "name": name_l, "tag": tag,
 		"status": status_l, "prog_l": prog_l, "bar": bar, "bar_fill": bar_fill, "heart": heart, "rank": rank_l, "device": device, "watching": watching}
@@ -1480,6 +1530,18 @@ func _build_card(c: Dictionary):
 	c.built = true
 
 # a card's picture (FrameImages.gd keeps it; it may still be coming)
+# (VR: the parts of a card that are kept over its picture stay where the room left for them in it is)
+func _card_follows(pairs: Array):
+	for pr in pairs:
+		var inside: Control = pr[0]
+		var over: Control = pr[1]
+		if not is_instance_valid(inside) or not is_instance_valid(over) or not inside.is_inside_tree():
+			continue
+		var r := inside.get_global_rect() # (inside the card's picture: from the card's own corner)
+		if over.rect_position != r.position or over.rect_size != r.size:
+			over.rect_position = r.position
+			over.rect_size = r.size
+
 func _card_img(c: Dictionary):
 	var fi = load("res://scripts/ui/FrameImages.gd").instance()
 	if not fi.is_connected("loaded", self, "_on_art_loaded"):

@@ -42,7 +42,11 @@ func _process(delta):
 	if not is_visible_in_tree() or not _on_screen():
 		return # (scrolled out of a list or off screen: not drawn, not kept moving)
 	if _direct():
-		# (drawn here: about 30 times a second while it's on screen)
+		# (drawn here: about 30 times a second while it's on screen; on a
+		# Quest it holds still, see FrameCache.still)
+		if FrameCache.still():
+			set_process(false)
+			return
 		if _acc >= 0.033:
 			_acc = 0.0
 			update()
