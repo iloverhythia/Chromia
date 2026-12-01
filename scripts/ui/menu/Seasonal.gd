@@ -29,6 +29,9 @@ static func season() -> String:
 		return "halloween"
 	if int(d.month) == 12 and int(d.day) <= 26:
 		return "christmas"
+	# (test builds: from 28 November)
+	if int(d.month) == 11 and int(d.day) >= 28 and load("res://scripts/BuildChannel.gd").CHANNEL == "test":
+		return "christmas"
 	return ""
 
 static func halloween() -> bool:
