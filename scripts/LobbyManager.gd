@@ -555,6 +555,7 @@ func motd_list_op(change: Dictionary):
 # song_name, done, unlocks_at}], done, complete, can_pick. Empty until the server says.
 var advent: Dictionary = {}
 var _advent_days: Dictionary = {} # an open day's map (the server's key) -> its day
+var _advent_told := false
 
 func get_advent():
 	_ensure_connected_then_send({"type": "get_advent", "client_id": Rhythia.cid})
@@ -2700,6 +2701,11 @@ func _handle_message(msg: Dictionary):
 				Rhythia.emit_signal("wave_menu_changed", Rhythia.wave_menu)
 				get_tree().call_group("menu_song", "_season_changed")
 			emit_signal("advent_changed")
+			# (the test server, told once to whoever can switch its pretending: where the switch is)
+			if bool(msg.get("test", false)) and bool(msg.get("can_pick", false)) and not _advent_told:
+				_advent_told = true
+				var td: int = int(msg.get("test_day", 0))
+				Globals.notify(Globals.NOTIFY_INFO, "Test server: %s. The green Christmas button beside the map search opens the calendar; the pretend switch is its bottom row." % (("pretending it's %d December" % td) if td > 0 else "pretending is off"), "Christmas (test)")
 		"advent_pick":
 			emit_signal("advent_pick_result", bool(msg.get("ok", false)), Globals.s(msg.get("error", "")), Globals.s(msg.get("song_name", "")))
 		"admin_motd_ok":

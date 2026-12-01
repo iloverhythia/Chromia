@@ -1780,8 +1780,16 @@ func _update_advent_button(lm):
 		var like = row.get_node_or_null("Random")
 		if like != null:
 			advent_button.theme = like.theme
-		advent_button.add_color_override("font_color", Color(1.0, 0.45, 0.45))
-		advent_button.add_color_override("font_color_hover", Color(0.5, 1.0, 0.6))
+		# (its own look, so it can't be missed among the grey buttons: dark green, a red edge)
+		var OS_ = preload("res://scripts/ui/menu/OnlineStyle.gd")
+		var box = OS_.flat(Color(0.05, 0.36, 0.2), 4, Color(0.89, 0.19, 0.25), 2, 10, 2)
+		var box_hover = OS_.flat(Color(0.08, 0.46, 0.26), 4, Color(1.0, 0.4, 0.45), 2, 10, 2)
+		advent_button.add_stylebox_override("normal", box)
+		advent_button.add_stylebox_override("hover", box_hover)
+		advent_button.add_stylebox_override("pressed", box_hover)
+		advent_button.add_stylebox_override("focus", StyleBoxEmpty.new())
+		for cname in ["font_color", "font_color_hover", "font_color_pressed"]:
+			advent_button.add_color_override(cname, Color(1, 1, 1))
 		advent_button.connect("pressed", self, "_on_advent_pressed")
 		row.add_child(advent_button)
 		var search = row.get_node_or_null("Search")
