@@ -124,6 +124,15 @@ func _set_mobile_high_hz(v: bool):
 		load("res://scripts/HighHzCheck.gd").forget()
 		call_deferred("apply_mobile_tuning")
 
+func _set_mobile_force_120(v: bool):
+	mobile_force_120 = v
+	if is_inside_tree():
+		if v and not mobile_high_hz:
+			mobile_high_hz = true # (forcing 120 means 120 Hz is on)
+		# (switched by hand: started over, now without the fall to 80)
+		load("res://scripts/HighHzCheck.gd").forget()
+		call_deferred("apply_mobile_tuning")
+
 # 120 Hz on: which rate does this phone really give? (scripts/HighHzCheck.gd)
 func _start_high_hz_check():
 	var HC = load("res://scripts/HighHzCheck.gd")
@@ -4623,6 +4632,8 @@ var ss_progress_y: float = 0.0   # Sound Space Mode: song progress bar moved up 
 var ss_progress_w: float = 100.0 # Sound Space Mode: song progress bar width, %
 var mobile_no_delay: bool = false setget _set_mobile_no_delay
 var mobile_high_hz: bool = false setget _set_mobile_high_hz
+# iPhone / iPad: 120 Hz without the check that can settle on 80 (scripts/HighHzCheck.gd)
+var mobile_force_120: bool = false setget _set_mobile_force_120
 var mobile_tuned_v2: bool = false # (No Touch Delay was turned on once for this player)
 var mobile_tuned_v3: bool = false # (120 Hz was turned on once for this player)
 var mobile_old_cursor: bool = false # phones: the cursor's prediction as it was before TouchPredictor.gd
@@ -5771,6 +5782,8 @@ func load_saved_settings(saveFile: String = Globals.p("user://settings.json")):
 			mobile_no_delay = bool(data.mobile_no_delay)
 		if data.has("mobile_high_hz"):
 			mobile_high_hz = bool(data.mobile_high_hz)
+		if data.has("mobile_force_120"):
+			mobile_force_120 = bool(data.mobile_force_120)
 		if data.has("mobile_tuned_v2"):
 			mobile_tuned_v2 = bool(data.mobile_tuned_v2)
 		if data.has("mobile_tuned_v3"):
@@ -6598,6 +6611,7 @@ func _write_settings_file(saveFile: String):
 			ss_progress_w = ss_progress_w,
 			mobile_no_delay = mobile_no_delay,
 			mobile_high_hz = mobile_high_hz,
+			mobile_force_120 = mobile_force_120,
 			mobile_tuned_v2 = mobile_tuned_v2,
 			mobile_tuned_v3 = mobile_tuned_v3,
 			mobile_tuned_v4 = mobile_tuned_v4,

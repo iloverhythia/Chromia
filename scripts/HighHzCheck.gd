@@ -30,6 +30,11 @@ extends Node
 # songs run at 80 (never on a 120 that hasn't been seen to work). Low Power
 # Mode ends the tries (nothing is remembered: it's looked at again next start).
 #
+# Force 120 Hz (Settings, under 120 Hz): for a device this settles on 80 although 120 would
+# do. Then only the 120 ways are tried, none has to reach a number of frames, and it never
+# falls to 80 or 60: the first way whose picture looks right is kept. A song before that
+# runs at 120 the engine's way.
+#
 # Another way of showing frames could show them wrongly (black, upside down,
 # flickering) and still count 120, so the first time one passes the player is
 # asked whether the picture looks right. No answer in ASK_S (a black screen
@@ -66,6 +71,13 @@ var _away := false
 var _log := ""
 var _report := ""
 
+static func forced() -> bool:
+	return bool(Rhythia.get("mobile_force_120"))
+
+# asked for while nothing has passed yet
+static func _safe() -> Array:
+	return [120, 0] if forced() else SAFE.duplicate()
+
 # --- what to ask the phone for (also read by Savia.apply_mobile_tuning) ---
 static func st() -> Dictionary:
 	if not Engine.has_meta("phone_hz"):
@@ -94,11 +106,16 @@ static func st() -> Dictionary:
 			# (a rate that held here before but is due to be checked again: kept
 			# while the check runs, instead of 80, which felt like a step back)
 			s.ask = [int(saved.rate), int(saved.get("present", 0))]
+		if forced() and int(s.ask[0]) < 120:
+			s.ask = [120, 0]
 	return Engine.get_meta("phone_hz")
 
 # [frames a second, way of showing frames] to ask the helper for with 120 Hz on
 static func ask() -> Array:
-	return st().ask
+	var a: Array = st().ask
+	if forced() and int(a[0]) < 120:
+		return [120, 0] # (Force 120 Hz: never under it, also before anything has been tried)
+	return a
 
 static func note() -> String:
 	return String(st().note)
@@ -133,7 +150,7 @@ static func forget():
 	saved.erase("told")
 	saved.erase("seen") # (the picture is asked about again)
 	_write(saved)
-	s.ask = SAFE.duplicate()
+	s.ask = _safe()
 	s.done = false
 	s.note = ""
 	Directory.new().remove(TRY_FILE)
@@ -182,8 +199,13 @@ func _ready():
 		for mode in (WAYS_4 if level >= 4 else WAYS_3):
 			if int(bad.get(str(mode), 0)) < 2:
 				ladder.append([120, mode])
-	ladder.append([80, 0])
-	ladder.append([60, 0])
+	if forced():
+		# (the other ways first, the engine's own last: asked for 120 that one can show 60)
+		ladder.pop_front()
+		ladder.append([120, 0])
+	else:
+		ladder.append([80, 0])
+		ladder.append([60, 0])
 	# (a remembered way: only that one and what's under it)
 	var from := 0
 	if _fresh(s.saved, true):
@@ -234,7 +256,7 @@ func _set_ask(a: Array, trying: bool):
 func _process(delta: float):
 	if not wanted():
 		if not bool(st().done) and _applied:
-			_set_ask(SAFE, false)
+			_set_ask(_safe(), false)
 		queue_free()
 		return
 	if _state == 2:
@@ -246,7 +268,7 @@ func _process(delta: float):
 		# (only a calm stretch of the menu says anything; a song meanwhile runs on the safe rate)
 		if _applied and not _away:
 			_away = true
-			_set_ask(SAFE, false)
+			_set_ask(_safe(), false)
 		_applied = false
 		_state = 0
 		_t = min(_t, 0.0)
@@ -283,7 +305,7 @@ func _process(delta: float):
 	# (120 also passes when it gives clearly more than 80 could: the failure
 	# it's checked for is a phone stuck at 60 when asked for 120; a busy menu
 	# at 100 is still better than 80, and a song is lighter than the menu)
-	if int(cur[0]) <= 60 or fps >= float(cur[0]) * PASS_SHARE or (int(cur[0]) >= 120 and fps >= BETTER_THAN_80):
+	if forced() or int(cur[0]) <= 60 or fps >= float(cur[0]) * PASS_SHARE or (int(cur[0]) >= 120 and fps >= BETTER_THAN_80):
 		if int(cur[1]) > 0 and int(st().saved.get("seen", 0)) != int(cur[1]):
 			_ask(fps)
 			return
