@@ -5,8 +5,12 @@ extends Control
 # season is over (or the setting is turned off).
 #   Halloween (31 October): the Wave Menu turns orange / purple / green
 #     (WaveMenuBG.gd) and bats and embers drift over the menu.
-#   Christmas (1 to 26 December): the Wave Menu turns red / green / gold,
-#     snow falls over the menu and a string of lights twinkles along the top.
+#   Christmas (all of December): the menu's background becomes a winter night
+#     (WaveMenuBG.gd: stars, northern lights, a moon, snowy mountains) with a
+#     cabin, a decorated tree, a snowman and Santa's sleigh in front of it
+#     (ChristmasScene.gd); snow falls over the menu and a string of lights
+#     twinkles along the top. The lights and the northern lights pulse with
+#     the menu's music.
 # To see one on another day, start the game with --season=christmas (or
 # --season=halloween).
 
@@ -16,6 +20,12 @@ const BATS := 7
 const EMBERS := 36
 const FLAKES := 90
 const BULBS := [Color(1.0, 0.22, 0.22), Color(0.25, 0.9, 0.35), Color(1.0, 0.8, 0.25), Color(0.35, 0.6, 1.0), Color(1.0, 0.45, 0.85)]
+
+# the music's pulse, 0..1 (the Christmas menu listens to the Music bus: the lights and the
+# northern lights brighten with it). Kept here so the background's shader can read it.
+const _BEAT := [0.0]
+static func get_beat() -> float:
+	return _BEAT[0]
 
 # "halloween", "christmas" or ""
 static func season() -> String:
@@ -27,7 +37,7 @@ static func season() -> String:
 	var d := OS.get_date()
 	if int(d.month) == 10 and int(d.day) == 31:
 		return "halloween"
-	if int(d.month) == 12 and int(d.day) <= 26:
+	if int(d.month) == 12:
 		return "christmas"
 	# (test builds: from 28 November)
 	if int(d.month) == 11 and int(d.day) >= 28 and load("res://scripts/BuildChannel.gd").CHANNEL == "test":
@@ -46,6 +56,13 @@ static func install(menu: Node):
 	var s = load("res://scripts/ui/menu/Seasonal.gd").new()
 	s.name = "Seasonal"
 	menu.add_child(s)
+	if christmas() and not menu.has_node("ChristmasScene"):
+		# the scenery: just in front of the background, behind everything else
+		var scene = load("res://scripts/ui/menu/ChristmasScene.gd").new()
+		scene.name = "ChristmasScene"
+		menu.add_child(scene)
+		var bg = menu.get_node_or_null("WaveBG")
+		menu.move_child(scene, bg.get_index() + 1 if bg != null else 0)
 
 var _season := ""
 var _bats := []    # [pos, velocity, size, flap phase]
@@ -53,6 +70,11 @@ var _embers := []  # [pos, speed, size, sway phase, life]
 var _flakes := []  # [pos, fall speed, size, sway phase, star shaped]
 var _t := 0.0
 var _rng := RandomNumberGenerator.new()
+# listening to the menu's music (Christmas)
+var _spectrum: AudioEffectSpectrumAnalyzer = null
+var _spectrum_now = null
+var _loudness := 0.0
+var _listen_check := 0.0
 
 func _ready():
 	mouse_filter = MOUSE_FILTER_IGNORE
@@ -67,11 +89,60 @@ func _ready():
 	else:
 		for i in range(FLAKES):
 			_flakes.append(_new_flake(true))
+		_listen()
 	Rhythia.connect("wave_menu_changed", self, "_on_setting")
 
 func _on_setting(_v = null):
 	if season() != _season:
 		queue_free()
+
+# The music's pulse: a listener on the Music bus for as long as this menu is up (taken off
+# again in _exit_tree). It only measures; the sound is not changed.
+func _listen():
+	var bus := AudioServer.get_bus_index("Music")
+	if bus < 0 or Rhythia.vr:
+		return
+	if _spectrum == null:
+		_spectrum = AudioEffectSpectrumAnalyzer.new()
+		_spectrum.buffer_length = 0.1
+		_spectrum.fft_size = AudioEffectSpectrumAnalyzer.FFT_SIZE_512
+	# (the menu sets its sound buses up again as it opens, which drops the listener: _hear looks
+	# every couple of seconds and comes back here when it is gone)
+	for i in range(AudioServer.get_bus_effect_count(bus)):
+		if AudioServer.get_bus_effect(bus, i) == _spectrum:
+			_spectrum_now = AudioServer.get_bus_effect_instance(bus, i)
+			return
+	AudioServer.add_bus_effect(bus, _spectrum)
+	_spectrum_now = AudioServer.get_bus_effect_instance(bus, AudioServer.get_bus_effect_count(bus) - 1)
+
+func _exit_tree():
+	_BEAT[0] = 0.0
+	if _spectrum == null:
+		return
+	var bus := AudioServer.get_bus_index("Music")
+	if bus >= 0:
+		for i in range(AudioServer.get_bus_effect_count(bus)):
+			if AudioServer.get_bus_effect(bus, i) == _spectrum:
+				AudioServer.remove_bus_effect(bus, i)
+				break
+	_spectrum = null
+	_spectrum_now = null
+
+# the bass against its own recent level: a kick stands out, a steady hum doesn't
+func _hear(delta: float):
+	if _spectrum == null:
+		return
+	_listen_check += delta
+	if _listen_check > 2.0:
+		_listen_check = 0.0
+		_listen()
+	if _spectrum_now == null:
+		return
+	var m: Vector2 = _spectrum_now.get_magnitude_for_frequency_range(30.0, 180.0)
+	var e: float = clamp((linear2db(max(m.x, m.y) + 0.00001) + 60.0) / 50.0, 0.0, 1.0)
+	_loudness = lerp(_loudness, e, min(1.0, delta * 1.5))
+	var pulse: float = clamp((e - _loudness) * 4.5 + e * 0.2, 0.0, 1.0)
+	_BEAT[0] = max(pulse, _BEAT[0] - delta * 2.5)
 
 func _new_flake(anywhere: bool) -> Array:
 	var sz: Vector2 = get_viewport_rect().size
@@ -98,6 +169,7 @@ func _process(delta):
 	if not is_visible_in_tree():
 		return
 	_t += delta
+	_hear(delta)
 	var sz: Vector2 = get_viewport_rect().size
 	for i in range(_bats.size()):
 		var b: Array = _bats[i]
@@ -203,7 +275,7 @@ func _draw_lights(sz: Vector2):
 		var u := fmod(x, span) / span
 		var at := Vector2(x, top + sag * 4.0 * u * (1.0 - u))
 		var c: Color = BULBS[i % BULBS.size()]
-		var tw: float = 0.55 + 0.45 * sin(_t * (1.3 + fmod(i * 0.37, 1.1)) + i * 1.9)
+		var tw: float = clamp(0.55 + 0.45 * sin(_t * (1.3 + fmod(i * 0.37, 1.1)) + i * 1.9) + _BEAT[0] * 0.6, 0.0, 1.0)
 		var bulb := at + Vector2(0, 9)
 		draw_rect(Rect2(at + Vector2(-2.5, 1), Vector2(5, 4)), Color(0.15, 0.2, 0.15))
 		draw_circle(bulb, 13.0, Color(c.r, c.g, c.b, 0.12 * tw))

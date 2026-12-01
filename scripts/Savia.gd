@@ -4163,7 +4163,7 @@ func _set_wave_menu(v: bool):
 	wave_menu = v
 	emit_signal("wave_menu_changed", v)
 # Wave Menu option: colour the waves with the selected colorset.
-# Seasonal themes (scripts/ui/menu/Seasonal.gd): Halloween on 31 October, Christmas 1 to 26 December
+# Seasonal themes (scripts/ui/menu/Seasonal.gd): Halloween on 31 October, Christmas all of December
 var seasonal_themes: bool = true setget _set_seasonal_themes
 func _set_seasonal_themes(v: bool):
 	seasonal_themes = v
@@ -5609,7 +5609,10 @@ func load_saved_settings(saveFile: String = Globals.p("user://settings.json")):
 		if data.has("cursor_face_velocity"):
 			cursor_face_velocity = data.cursor_face_velocity
 		if data.has("seasonal_themes"):
-			self.seasonal_themes = bool(data.seasonal_themes)
+			# (December 2026: the Christmas menu starts on for everyone, also for those who had
+			# Seasonal Themes off; turning it off after that is kept, "seasonal_dec26" marks it)
+			var december_first: bool = int(OS.get_date().month) == 12 and not data.has("seasonal_dec26")
+			self.seasonal_themes = true if december_first else bool(data.seasonal_themes)
 		if data.has("cursor_glow"):
 			cursor_glow = bool(data.cursor_glow)
 		if data.has("cursor_glow_size"):
@@ -6447,6 +6450,7 @@ func _write_settings_file(saveFile: String):
 			cursor_face_velocity = cursor_face_velocity,
 			cursor_glow = cursor_glow,
 			seasonal_themes = seasonal_themes,
+			seasonal_dec26 = true,
 			cursor_glow_size = cursor_glow_size,
 			cursor_glow_strength = cursor_glow_strength,
 			cursor_glow_pulse = cursor_glow_pulse,

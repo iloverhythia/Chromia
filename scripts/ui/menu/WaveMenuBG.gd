@@ -60,6 +60,12 @@ const VOID_COLOR := Color(0.0156863, 0.0156863, 0.0156863)
 var _pattern := ""
 var _mat_contour: ShaderMaterial
 var _mat_pattern: ShaderMaterial
+# Christmas (Seasonal.gd): a winter night instead of the pattern, whatever the
+# pattern is and also when it is "Off" (winter_night.shader; ChristmasScene.gd
+# draws the hills, trees and cabin over it). Seasonal Themes off: the usual one.
+var _mat_winter: ShaderMaterial
+var _winter := false
+var _look := Vector2()
 
 # VR: the pattern is drawn into a half-size picture at most every other frame
 # and shown stretched behind the menu, instead of over the whole menu screen
@@ -71,6 +77,12 @@ var _cur_mat: ShaderMaterial
 var _lr_vp: Viewport = null
 var _lr_rect: ColorRect = null
 var _lr_frame := 0
+var _lr_full := false   # the viewport at the screen's own size (the winter night on a computer)
+var _lr_wait := 0.0
+var _frame_time := 0.0  # the menu's recent time per frame, and for how long it has been watched
+var _watched := 0.0
+var _lr_slow := false   # (it stays so: going back and forth would show)
+const WINTER_FPS := 30.0
 
 func _set_mat(m: ShaderMaterial):
 	_cur_mat = m
@@ -109,13 +121,28 @@ func _make_lowres():
 func _lowres_size():
 	if _lr_vp == null:
 		return
-	var sz := (rect_size * 0.5).floor()
+	var sz := (rect_size * (1.0 if _lr_full else 0.5)).floor()
 	sz = Vector2(max(sz.x, 16), max(sz.y, 16))
 	_lr_vp.size = sz
 	_lr_rect.rect_size = sz
 
 # the material for the picked pattern
 func _use_pattern():
+	_winter = preload("res://scripts/ui/menu/Seasonal.gd").christmas()
+	if _winter:
+		_pattern = "winter"
+		if _mat_winter == null:
+			_mat_winter = ShaderMaterial.new()
+			_mat_winter.shader = load("res://assets/shaders/winter_night.shader")
+			_mat_winter.set_shader_param("detail", 0.0 if (Rhythia.vr or Rhythia.device("mobile")) else 1.0)
+		if _lr_vp == null:
+			# Working the night out for every pixel takes a while, and it moves slowly: it is
+			# drawn into its own picture 30 times a second, however fast the menu runs.
+			_lr_full = true
+			_make_lowres()
+		_set_mat(_mat_winter)
+		_winter_size()
+		return
 	_pattern = MenuStyle.bg_pattern()
 	if not PATTERN_IDS.has(_pattern):
 		_pattern = "contour"
@@ -143,10 +170,14 @@ func _pattern_colors() -> Array:
 		return [Color(0.02, 0.06, 0.05), Color(0.12, 0.42, 0.24), Color(0.95, 0.2, 0.24)]
 	return MenuStyle.PATTERN_COLORS
 
+func _winter_size():
+	if _mat_winter != null and rect_size.y > 0:
+		_mat_winter.set_shader_param("aspect", rect_size.x / rect_size.y)
+
 func _apply_colors(_v = null):
 	_use_pattern()
 	var mat: ShaderMaterial = _cur_mat
-	if mat == null: return
+	if mat == null or _winter: return
 	_cs_colors = []
 	if _pattern == "void":
 		for k in ["c_bg", "c_line", "c_accent"]:
@@ -213,9 +244,37 @@ func _update_cycle():
 	mat.set_shader_param("minor_color", minor)
 
 func _process(delta):
+	if _winter and visible:
+		# the layers shift a little against the pointer; the northern lights follow the music (Seasonal.gd listens)
+		var vp := get_viewport_rect().size
+		var m := get_viewport().get_mouse_position()
+		var want := Vector2(clamp(m.x / max(1.0, vp.x) * 2.0 - 1.0, -1.0, 1.0), clamp(m.y / max(1.0, vp.y) * 2.0 - 1.0, -1.0, 1.0))
+		if Rhythia.vr:
+			want = Vector2()
+		_look = _look.linear_interpolate(want, min(1.0, delta * 3.0))
+		_mat_winter.set_shader_param("look", _look)
+		_mat_winter.set_shader_param("beat", preload("res://scripts/ui/menu/Seasonal.gd").get_beat())
 	if _lr_vp != null and visible:
 		_lr_frame += 1
-		if _lr_frame % 2 == 0:
+		if _winter:
+			# A slow machine gets the night less often, and (once it is clear the menu can't
+			# keep up) at half the sharpness: the menu must stay quick to use.
+			_watched += delta
+			_frame_time = delta if _frame_time == 0.0 else lerp(_frame_time, min(delta, 0.25), 0.04)
+			var settled := _watched > 4.0
+			if settled and _frame_time > 1.0 / 45.0:
+				_lr_slow = true
+			var every := 1.0 / (10.0 if _lr_slow else WINTER_FPS)
+			if settled and _lr_full and _frame_time > 1.0 / 30.0:
+				_lr_full = false
+				_lowres_size()
+				_mat_winter.set_shader_param("detail", 0.0)
+			_lr_wait += delta
+			if _lr_wait >= every:
+				_lr_wait = fmod(_lr_wait, every)
+				_lr_vp.render_target_update_mode = Viewport.UPDATE_ONCE
+		elif _lr_full or _lr_frame % 2 == 0:
+			# (a pattern on a computer: every frame, as before the viewport was there)
 			_lr_vp.render_target_update_mode = Viewport.UPDATE_ONCE
 	if visible and _cs_colors.size() > 1:
 		_cs_phase = fmod(_cs_phase + delta / COLOR_STEP_SECONDS, float(_cs_colors.size()))
@@ -223,11 +282,19 @@ func _process(delta):
 
 func _apply(_v = null):
 	_apply_colors()
-	visible = Rhythia.wave_menu
-	if Rhythia.wave_menu:
+	visible = Rhythia.wave_menu or _winter
+	if _winter and is_inside_tree():
+		call_deferred("_seasonal_again")
+	if visible:
 		_add_outlines(get_parent())
 	else:
 		_remove_outlines()
+
+# Seasonal Themes turned back on while the menu is open: the snow and the scenery come back
+# (Seasonal.gd; nothing happens when they are there already)
+func _seasonal_again():
+	if is_inside_tree():
+		preload("res://scripts/ui/menu/Seasonal.gd").install(get_parent())
 
 func _outlined_copy(f: DynamicFont) -> DynamicFont:
 	if _outline_copies.has(f):
@@ -276,8 +343,9 @@ func _ready():
 	_mat_pattern = ShaderMaterial.new()
 	_mat_pattern.shader = load("res://assets/shaders/menu_patterns.shader")
 	_set_mat(_mat_contour)
-	if Rhythia.vr:
-		_make_lowres()
+	if Rhythia.vr or Rhythia.device("mobile"):
+		_make_lowres() # (phones too: the winter night is a lot to work out for every pixel of a big screen)
+	connect("resized", self, "_winter_size")
 	# the rest of the Menu Customizer's look (buttons, sidebar, tint)
 	get_parent().call_deferred("add_child", MenuStyle.new())
 	Rhythia.connect("wave_menu_changed", self, "_apply")
@@ -293,7 +361,7 @@ func _ready():
 
 var _new_nodes := []
 func _on_node_added(n: Node):
-	if not Rhythia.wave_menu or not (n is Label or n is Button or n is RichTextLabel):
+	if not visible or not (n is Label or n is Button or n is RichTextLabel):
 		return
 	if _new_nodes.empty():
 		call_deferred("_outline_new")
