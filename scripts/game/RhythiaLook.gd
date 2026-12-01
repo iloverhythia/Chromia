@@ -343,7 +343,7 @@ func _build():
 		th.opacity = panel_a
 		th.modulate = Color(1, 1, 1, 1)
 		th.pixel_size = PX
-		th.transform = Transform(FLAT, Vector3(0, t_mid, 0))
+		th.transform = Transform(FLAT, Vector3(0, t_mid, 0) + _on_grid(th))
 		_plain_mix(th)
 	_at(hud.songnametxt, _py(t_mid, NAME_Y), 30)
 	_at(hud.timelabel, _py(t_mid, TIME_Y), 26)
@@ -360,7 +360,7 @@ func _build():
 		eh.opacity = panel_a
 		eh.modulate = Color(1, 1, 1, 1)
 		eh.pixel_size = PX
-		eh.transform = Transform(FLAT, Vector3(0, e_mid, 0))
+		eh.transform = Transform(FLAT, Vector3(0, e_mid, 0) + _on_grid(eh))
 		_plain_mix(eh)
 	_bar_at(eb, _py(e_mid, HEALTH_Y), HEALTH_W / PX, HEALTH_H / PX)
 	var mods = hud.get_node_or_null("EnergyVP/Control/Modifiers")
@@ -398,6 +398,14 @@ func _build():
 		ch.transform = Transform(Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0)), Vector3(0, 1.5 - 3.0 * pct - 0.06, -0.02))
 		_plain_mix(ch)
 	set_process(true)
+
+# A bar that is attached to the grid (Settings: attach HP / timer to grid) hangs on the grid
+# itself, whose own middle is one cell up and to the left of the HUD's: HUD.gd moves it by
+# this much when it attaches it, and the same has to be added to where the skin puts it.
+# Without it the health bar sat a cell up and to the left, inside the grid, and the song's
+# name, time and progress bar were off the top of the screen.
+func _on_grid(part: Node) -> Vector3:
+	return Vector3(1, -1, 0) if part.get_parent() != hud else Vector3()
 
 # a height over the grid's middle (grid units) as pixels from the top of a 300 high panel whose middle is at `mid`
 func _py(mid: float, y: float) -> float:
