@@ -487,8 +487,10 @@ func _advent_first():
 func _xmas_stub(d: Dictionary) -> Song:
 	var day: int = int(d.get("day", 0))
 	var name: String = Globals.s(d.get("song_name", ""))
-	var title := "Locked  -  opens %d December" % day
-	var why := "Day %d opens on %d December." % [day, day]
+	var lm = get_node_or_null("/root/LobbyManager")
+	var opens: String = lm.advent_opens(day) if lm != null else ""
+	var title: String = ("Locked  -  opens " + opens) if opens != "" else "Locked"
+	var why: String = ("Day %d opens %s." % [day, opens]) if opens != "" else ("Day %d isn't open yet." % day)
 	var locked := true
 	if bool(d.get("unlocked", false)):
 		locked = false

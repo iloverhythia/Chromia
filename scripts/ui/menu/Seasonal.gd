@@ -48,13 +48,15 @@ static func dot_texture(kind: String) -> Texture:
 	_TEX[kind] = tex
 	return tex
 
-# Is it Christmas time? A released game goes by the calendar (December). A TEST build goes
+# Is it Christmas time? A released game goes by the calendar (December), and by the server
+# once it has opened the first Christmas map (10 PM Central on 30 November). A TEST build goes
 # only by what the test server says (savia_web advent.js: its pretend switch, or the real
 # date when that is off), never by this computer's clock: with pretending off, nothing
 # Christmas shows. What the server said last is remembered, so the menu doesn't change a
 # moment after it opens.
 const _SERVER := [-2] # -2: not looked up yet, -1: never told, 0: no, 1: yes
 const _SERVER_FILE := "user://christmas_server.txt"
+const _LIVE := [false] # (the server has said so since the game started)
 static func _test_build() -> bool:
 	return String(load("res://scripts/BuildChannel.gd").CHANNEL) == "test"
 
@@ -74,6 +76,7 @@ static func _server() -> int:
 static func set_server(on: bool) -> bool:
 	var v := 1 if on else 0
 	var before := christmas_time()
+	_LIVE[0] = true
 	if _server() != v:
 		_SERVER[0] = v
 		var f := File.new()
@@ -85,7 +88,9 @@ static func set_server(on: bool) -> bool:
 static func christmas_time() -> bool:
 	if _test_build():
 		return _server() == 1
-	return int(OS.get_date().month) == 12
+	# (a released game: December by its own clock, and already from the evening before, when
+	# the server opens the first Christmas map at 10 PM Central)
+	return int(OS.get_date().month) == 12 or (_LIVE[0] and _SERVER[0] == 1)
 
 # the festive menu song plays (MenuMusic.gd). This one doesn't ask the Seasonal Themes
 # setting: the song has its own switch, the menu music's.

@@ -581,6 +581,18 @@ func advent_day_of(song_id: String) -> int:
 		return 0
 	return int(_advent_days.get(load("res://scripts/ui/menu/buttons/v3MapList.gd").canon_key(song_id), 0))
 
+# when a day opens, in this computer's own time: "30 Nov, 10:00 PM" ("" when the server
+# hasn't said). The server opens each day at 10 PM Central the evening before its date.
+const _MONTHS := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+func advent_opens(day: int) -> String:
+	for d in advent.get("days", []):
+		if d is Dictionary and int(d.get("day", 0)) == day and float(d.get("unlocks_at", 0)) > 0:
+			var unix: int = int(float(d.unlocks_at) / 1000.0) + int(OS.get_time_zone_info().bias) * 60
+			var t: Dictionary = OS.get_datetime_from_unix_time(unix)
+			var h: int = int(t.hour)
+			return "%d %s, %d:%02d %s" % [int(t.day), _MONTHS[int(t.month) - 1], 12 if h % 12 == 0 else h % 12, int(t.minute), "AM" if h < 12 else "PM"]
+	return ""
+
 func advent_done(day: int) -> bool:
 	for d in advent.get("days", []):
 		if d is Dictionary and int(d.get("day", 0)) == day:

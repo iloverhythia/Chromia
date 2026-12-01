@@ -1,8 +1,8 @@
 extends PanelContainer
 
 # The Christmas maps' calendar (menu2.gd's Christmas button, December): 25
-# doors, one for each day from 1 to 25 December. A day's door opens at
-# midnight (the server's, savia_web src/advent.js) and shows its map; press
+# doors, one for each day from 1 to 25 December. A day's door opens at 10 PM
+# Central the evening before (the server's, savia_web src/advent.js) and shows its map; press
 # it to go to that map. Pass a day's map any time after its door has opened
 # and the day is done; all 25 done before the year ends gives the Christmas
 # 2026 badge and card, and the wreath frame that comes with the card.
@@ -201,7 +201,8 @@ func _fill():
 	elif can_pick:
 		_note.text = "You pick the maps: select a map in the list, choose its day below and put it on. Players only see a day's map once its door opens."
 	elif not bool(a.get("on", false)):
-		_note.text = "The first door opens on 1 December (midnight, Central time), then one more every day." if today < 1 else "The Christmas maps are over for this year."
+		var first: String = lm.advent_opens(1) if lm != null else ""
+		_note.text = ("The first door opens %s, then one more every evening." % (("on " + first) if first != "" else "soon")) if today < 1 else "The Christmas maps are over for this year."
 	else:
 		_note.text = "Press an open door to go to its map. A pass counts any time after the door has opened."
 	for d in days:
@@ -266,7 +267,8 @@ func _door(d: Dictionary, today: int) -> Button:
 		b.hint_tooltip = (name + "\n" if name != "" else "") + ("You passed it." if done else "Press to go to this map.")
 		b.connect("pressed", self, "_on_door", [Globals.s(d.get("song_id", "")), name, day])
 	else:
-		b.hint_tooltip = "Opens on %d December" % day
+		var opens: String = lm.advent_opens(day) if lm != null else ""
+		b.hint_tooltip = ("Opens " + opens) if opens != "" else "Not open yet"
 		b.connect("pressed", self, "_on_locked", [day])
 	return b
 
@@ -274,7 +276,8 @@ func _on_locked(day: int):
 	if _picker.visible:
 		_day.value = day
 		return
-	Globals.notify(Globals.NOTIFY_INFO, "Day %d opens on %d December." % [day, day], "Christmas maps")
+	var opens: String = lm.advent_opens(day) if lm != null else ""
+	Globals.notify(Globals.NOTIFY_INFO, ("Day %d opens %s." % [day, opens]) if opens != "" else ("Day %d isn't open yet." % day), "Christmas maps")
 
 func _on_door(key: String, name: String, day: int):
 	if _picker.visible:
