@@ -1791,6 +1791,9 @@ func _update_advent_button(lm):
 		advent_button.visible = show
 	if show:
 		var text := "Christmas %d/%d" % [int(lm.advent.get("done", 0)), int(lm.advent.get("total", 25))]
+		if bool(lm.advent.get("test", false)) and bool(lm.advent.get("can_pick", false)):
+			# (the test server, for the pickers: the calendar has the pretend switch)
+			text += "  (test: pretend %s)" % ("day %d" % int(lm.advent.get("test_day", 0)) if int(lm.advent.get("test_day", 0)) > 0 else "off")
 		if advent_button.text != text:
 			advent_button.text = text
 

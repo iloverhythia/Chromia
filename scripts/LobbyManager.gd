@@ -2265,6 +2265,9 @@ func _handle_message(msg: Dictionary):
 			_apply_server_name(msg)
 			if Globals.s(msg.get("type", "")) == "auth_ok":
 				_send({"type": "social_get"}) # (friends and blocked: social_state)
+				# (asked again now that the server knows who this is: the first answer, from
+				# before signing in, has neither your days nor whether you pick the maps)
+				_send({"type": "get_advent", "client_id": Rhythia.cid})
 				_signed_in = true
 				_dm_start()
 			if msg.has("chat_banned"):
