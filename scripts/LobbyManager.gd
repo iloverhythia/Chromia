@@ -558,7 +558,7 @@ var _advent_days: Dictionary = {} # an open day's map (the server's key) -> its 
 var _advent_told := false
 
 func get_advent():
-	_ensure_connected_then_send({"type": "get_advent", "client_id": Rhythia.cid})
+	_ensure_connected_then_send({"type": "get_advent"}) # (no client_id: see auth_ok)
 
 func advent_on() -> bool:
 	return bool(advent.get("on", false))
