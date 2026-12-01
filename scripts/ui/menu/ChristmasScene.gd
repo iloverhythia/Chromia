@@ -26,6 +26,7 @@ const SANTA_EVERY := 55.0
 const SANTA_FLIGHT := 11.0
 const MAX_BAKE := 4096.0
 const AURORA_FPS := 30.0
+const DIM := 0.62    # the whole background at this strength: the menu in front must stay easy to read
 
 var _t := 0.0
 var _k := 1.0        # screen pixels per picture pixel (the picture is 720 high)
@@ -68,11 +69,14 @@ func _ready():
 	_show.color = Color(0.02, 0.03, 0.08)
 	_show.material = _mat
 	add_child(_show)
+	_mat.set_shader_param("dim", DIM)
 	_glow = _layer("_draw_glow")
+	_glow.modulate = Color(DIM, DIM, DIM)
 	var add := CanvasItemMaterial.new()
 	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	_glow.material = add
 	_live = _layer("_draw_live")
+	_live.modulate = Color(DIM, DIM, DIM)
 	_tree_lights = Painter.tree_lights()
 	_logo(true)
 	connect("resized", self, "_resized")

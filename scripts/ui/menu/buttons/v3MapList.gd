@@ -434,33 +434,79 @@ func build_list():
 		append_filtering_favorites(disp, amogus)
 		append_filtering_favorites(disp, unknown)
 	_advent_first()
-	_motd_first()
+	if not christmas_view:
+		_motd_first()
 
 # The Christmas maps (LobbyManager.advent: December's 25 maps, one a day) are their own
-# difficulty, "Christmas": the ones whose day has come, in the order of their days, above
-# every other map, in red and green. The Filters' C button (diffSort.gd) hides them as a
-# group; then each is an ordinary map of its own difficulty again.
-var christmas_on := true
+# difficulty, "Christmas", in red and green. The Filters' C button (diffSort.gd, under the
+# other difficulties) shows them and nothing else: all 25 days in order, the days that
+# haven't come yet as locked rows. Without it, the maps whose day has come sit above every
+# other map, in the order of their days.
+var christmas_view := false
 var _advent_songs := {} # Song -> its day
+var _xmas_stubs := {}   # a row that is no map (a locked day, a map you don't have): what it says -> its Song
 func _advent_first():
 	_advent_songs = {}
 	var lm = get_node_or_null("/root/LobbyManager")
-	if lm == null or not christmas_on or not lm.advent_on():
+	if lm == null or not lm.advent_on():
+		christmas_view = false
 		return
-	var found := []
+	var by_day := {}
 	for s in songs:
 		if s == null:
 			continue
 		var day: int = lm.advent_day_of(String(s.id))
-		if day > 0 and not _advent_songs.has(s) and (not s.is_broken or show_broken_maps):
-			if (_st != "" or _at != "") and not ((_st == "" or s.lname().find(_st) != -1) and (_at == "" or s.creator.to_lower().find(_at) != -1)):
+		if day > 0 and not by_day.has(day) and (not s.is_broken or show_broken_maps):
+			by_day[day] = s
+	if christmas_view:
+		disp = []
+		for d in lm.advent.get("days", []):
+			if not (d is Dictionary):
 				continue
-			_advent_songs[s] = day
-			found.append([day, s])
+			var day: int = int(d.get("day", 0))
+			if by_day.has(day):
+				_advent_songs[by_day[day]] = day
+				disp.append(by_day[day])
+			else:
+				disp.append(_xmas_stub(d))
+		return
+	var found := []
+	for day in by_day:
+		var s = by_day[day]
+		if (_st != "" or _at != "") and not ((_st == "" or s.lname().find(_st) != -1) and (_at == "" or s.creator.to_lower().find(_at) != -1)):
+			continue
+		_advent_songs[s] = day
+		found.append([day, s])
 	found.sort_custom(self, "_by_day_desc")
 	for f in found:
 		disp.erase(f[1])
 		disp.push_front(f[1])
+
+# a day's row when there is no map to show for it: its day is still to come, no map has
+# been picked, or you don't have the map. It can't be selected (Savia.select_song says why).
+func _xmas_stub(d: Dictionary) -> Song:
+	var day: int = int(d.get("day", 0))
+	var name: String = Globals.s(d.get("song_name", ""))
+	var title := "Locked  -  opens %d December" % day
+	var why := "Day %d opens on %d December." % [day, day]
+	var locked := true
+	if bool(d.get("unlocked", false)):
+		locked = false
+		if name == "":
+			title = "No map picked yet"
+			why = "No map has been picked for day %d yet." % day
+		else:
+			title = name
+			why = "You don't have \"%s\" yet: get it from the Content Browser's maps or the website's Maps page." % name
+	var key := "%d|%s|%s" % [day, title, str(locked)]
+	if _xmas_stubs.has(key):
+		return _xmas_stubs[key]
+	var s := Song.new("christmas_day_%d" % day, title, "Christmas")
+	s.set_meta("xmas_stub", why)
+	s.set_meta("xmas_day", day)
+	s.set_meta("xmas_locked", locked)
+	_xmas_stubs[key] = s
+	return s
 
 func _by_day_desc(a, b) -> bool:
 	return a[0] > b[0]
@@ -472,13 +518,13 @@ func _on_advent_changed():
 # a Christmas map's button: red or green by its day, "CHRISTMAS" and the day on it
 const XMAS_RED := Color(0.89, 0.19, 0.25)
 const XMAS_GREEN := Color(0.09, 0.64, 0.35)
-func _mark_christmas(btn: Panel, day: int):
+func _mark_christmas(btn: Panel, day: int, locked: bool = false):
 	var col: Color = XMAS_RED if day % 2 == 1 else XMAS_GREEN
-	btn.self_modulate = col
+	btn.self_modulate = col.darkened(0.55) if locked else col
 	var lm = get_node_or_null("/root/LobbyManager")
 	var tag := Label.new()
 	tag.name = "ChristmasTag"
-	tag.text = "CHRISTMAS  -  DAY %d%s" % [day, "  -  DONE" if lm != null and lm.advent_done(day) else ""]
+	tag.text = "CHRISTMAS  -  DAY %d%s" % [day, "  -  LOCKED" if locked else ("  -  DONE" if lm != null and lm.advent_done(day) else "")]
 	tag.add_color_override("font_color", col.lightened(0.45))
 	tag.add_color_override("font_color_shadow", Color(0, 0, 0, 0.8))
 	var nf = btn.get_node("Name").get_font("font")
@@ -754,6 +800,9 @@ func make_song_button(id: int = -1):
 		_mark_motd(btn)
 	elif _advent_songs.has(map):
 		_mark_christmas(btn, _advent_songs[map])
+	elif map.has_meta("xmas_stub"):
+		_mark_christmas(btn, int(map.get_meta("xmas_day")), bool(map.get_meta("xmas_locked")))
+		btn.get_node("Name").modulate = Color(1, 1, 1, 0.55 if bool(map.get_meta("xmas_locked")) else 0.85)
 	rbtn.disabled = false
 	rbtn.connect("pressed", self, "on_pressed", [id, map])
 

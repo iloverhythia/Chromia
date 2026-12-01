@@ -13,6 +13,7 @@ uniform sampler2D masks;
 uniform sampler2D aurora;
 uniform float aspect = 1.7778;
 uniform float beat = 0.0;    // the music's pulse: the lights brighten with it
+uniform float dim = 0.62;    // how much of the picture's light is let through: it sits behind the menu, which must stay easy to read
 
 const float SHORE = 0.705;
 const float MIRROR = 3.0;
@@ -55,6 +56,8 @@ void fragment() {
 
 	// the corners fall away into the dark
 	vec2 vq = (UV - 0.5) * vec2(1.0, 0.9);
-	col *= 1.0 - 0.4 * smoothstep(0.42, 0.95, length(vq));
+	col *= 1.0 - 0.45 * smoothstep(0.38, 0.95, length(vq));
+	// dimmed, and a touch deeper in the darks so it doesn't go grey
+	col = mix(col * col * 1.15, col, 0.7) * dim;
 	COLOR = vec4(col, 1.0);
 }

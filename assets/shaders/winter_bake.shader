@@ -104,7 +104,7 @@ vec3 upper(vec2 p, out float open, out float star) {
 	col += vec3(0.75, 0.82, 1.0) * stars(p + 9.0, 150.0) * (0.25 + 0.6 * band);
 	col += vec3(1.0, 0.85, 0.7) * stars(p + 21.0, 95.0) * 0.3;
 	float fade = smoothstep(SHORE, SHORE * 0.4, p.y);
-	star = (stars(p, 38.0) + 0.7 * stars(p + 5.3, 70.0) * (0.5 + band)) * fade;
+	star = (1.5 * stars(p, 30.0) + stars(p + 5.3, 62.0) * (0.6 + band)) * fade;
 
 	// the moon: light round it, a faint ring of ice in the air, seas and craters on it
 	vec2 mc = vec2(aspect * 0.4, 0.17);
@@ -131,7 +131,7 @@ vec3 upper(vec2 p, out float open, out float star) {
 
 	// thin clouds high up, silvered where they pass near the moon
 	float cl = smoothstep(0.52, 0.82, fbm(vec2(p.x * 1.1 + 2.0, p.y * 6.0))) * smoothstep(0.02, 0.12, p.y) * smoothstep(0.5, 0.3, p.y);
-	col = mix(col, mix(vec3(0.07, 0.11, 0.22), vec3(0.5, 0.58, 0.78), exp(-md * 3.0)), cl * 0.42);
+	col = mix(col, mix(vec3(0.05, 0.08, 0.18), vec3(0.5, 0.58, 0.78), exp(-md * 3.0)), cl * 0.26);
 	star *= 1.0 - cl * 0.8;
 	open *= 1.0 - cl * 0.3;
 
@@ -142,27 +142,27 @@ vec3 upper(vec2 p, out float open, out float star) {
 		float amp = 0.3 - 0.07 * fk;
 		float base = 0.64 + 0.03 * fk;
 		float r = ridge(sx);
-		float top = base - amp * r * r;
+		float top = base - amp * pow(r, 2.4) * 1.25;
 		float d = p.y - top;
 		float m = smoothstep(-0.0008, 0.0008, d);
 		if (m > 0.0) {
 			// which way the face looks (the moon is up on the left); the line between a lit face
 			// and a shaded one leans away from the crest as it runs down
 			float fx = sx + d * 0.55;
-			float lit = smoothstep(-0.008, 0.008, broad(fx + 0.02) - broad(fx - 0.02));
+			float lit = smoothstep(-0.0035, 0.0035, broad(fx + 0.02) - broad(fx - 0.02));
 			// the rock itself: rough, streaked down the slope, creased
 			float rough = fbm(vec2(p.x * 26.0 + d * 8.0 * (lit - 0.5), d * 46.0) + fk * 11.0);
 			float crease = 1.0 - abs(2.0 * noise2(vec2(p.x * 14.0 - d * 18.0 * (lit - 0.5), d * 22.0) + fk * 5.0) - 1.0);
-			lit = clamp(lit * 0.75 + (rough - 0.5) * 0.7 + 0.1, 0.0, 1.0);
-			vec3 rock = mix(vec3(0.045, 0.07, 0.15), vec3(0.19, 0.27, 0.42), lit) * (0.8 + 0.4 * rough);
+			lit = clamp(lit * 0.86 + (rough - 0.5) * 0.36 + 0.06, 0.0, 1.0);
+			vec3 rock = mix(vec3(0.03, 0.05, 0.12), vec3(0.2, 0.28, 0.44), lit) * (0.8 + 0.4 * rough);
 			rock *= 1.0 - 0.25 * smoothstep(0.75, 0.98, crease);
-			vec3 snow = mix(vec3(0.34, 0.47, 0.74), vec3(0.95, 0.98, 1.0), lit) * (0.92 + 0.12 * rough);
+			vec3 snow = mix(vec3(0.22, 0.34, 0.66), vec3(0.97, 0.99, 1.0), lit) * (0.92 + 0.12 * rough);
 			// snow: deep on the high peaks with a ragged lower edge, and lying in the gullies below
-			float cap = amp * (0.04 + 0.34 * r * r * r) * (0.5 + rough + 0.5 * lnoise1(p.x * 37.0 + fk * 3.0));
+			float cap = amp * (0.03 + 0.26 * r * r * r) * (0.5 + rough + 0.5 * lnoise1(p.x * 37.0 + fk * 3.0));
 			float gully = smoothstep(0.6, 0.78, fbm(vec2(p.x * 40.0, d * 14.0) + fk * 3.0)) * smoothstep(amp * 0.7, 0.0, d) * 0.75;
 			vec3 mcol = mix(rock, snow, max(smoothstep(cap, cap * 0.8, d), gully));
 			mcol += vec3(0.2, 0.42, 0.4) * smoothstep(0.005, 0.0, d) * 0.3; // (its crest, lit from the sky behind)
-			float haze = (0.55 - 0.22 * fk) + smoothstep(0.0, 0.3, d) * 0.4;
+			float haze = (0.4 - 0.17 * fk) + smoothstep(0.0, 0.3, d) * 0.32;
 			mcol = mix(mcol, vec3(0.08, 0.2, 0.34), clamp(haze, 0.0, 0.92));
 			col = mix(col, mcol, m);
 			open *= 1.0 - m;

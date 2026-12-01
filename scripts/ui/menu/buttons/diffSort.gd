@@ -15,9 +15,10 @@ func upd(_1=0,_2=0,_3=0):
 	setc($AMOGUS,G.difficulty_filter.has(Globals.DIFF_AMOGUS))
 	_christmas()
 
-# December: one more difficulty, "Christmas" (the Christmas maps, LobbyManager.advent).
-# Its button is made here from the Easy one, in red and green, and is only there
-# while the Christmas maps are on.
+# December: one more difficulty, "Christmas" (the Christmas maps, LobbyManager.advent),
+# under the others. Its button is made here from the Easy one, in red and green, and is
+# only there while the Christmas maps are on. Pressed, the list shows the 25 Christmas maps
+# and nothing else (the days still to come as locked rows); pressed again, all maps.
 var _xmas: Panel = null
 func _christmas():
 	var lm = get_node_or_null("/root/LobbyManager")
@@ -35,24 +36,22 @@ func _christmas():
 		if lab != null:
 			lab.text = "C"
 		add_child(_xmas)
-		move_child(_xmas, $NODIF.get_index())
-		_xmas.get_node("Select").hint_tooltip = "Christmas: December's maps, a new one every day (the Christmas button has the calendar)"
+		move_child(_xmas, $AMOGUS.get_index() + 1)
+		_xmas.get_node("Select").hint_tooltip = "Christmas: December's 25 maps, a new one opens every day. Press to see only them."
 		_xmas.get_node("Select").connect("pressed", self, "_tg_christmas")
 	_xmas.visible = on
-	setc(_xmas, bool(G.get("christmas_on")))
+	var only: bool = on and bool(G.get("christmas_view"))
+	setc(_xmas, only)
+	if only:
+		for n in [$NODIF, $EASY, $MEDIUM, $HARD, $LOGIC, $AMOGUS]:
+			setc(n, false)
 
 func _tg_christmas():
 	G.get_node("Press").play()
-	G.christmas_on = not G.christmas_on
+	G.christmas_view = not G.christmas_view
+	G.cur_map = 0
 	G.reload_to_current_page()
 	upd()
-
-func tg(d:int):
-	G.get_node("Press").play()
-	if G.difficulty_filter.has(d):
-		G.difficulty_filter.remove(G.difficulty_filter.find(d))
-	else: G.difficulty_filter.append(d)
-	G.update_search_dfil(G.difficulty_filter)
 
 func _ready():
 	$NODIF/Select.connect("pressed",self,"tg",[Globals.DIFF_UNKNOWN])

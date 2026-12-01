@@ -1631,6 +1631,10 @@ func select_border(b: Border):
 func select_song(song: Song):
 	if song == null:
 		return
+	if song.has_meta("xmas_stub"):
+		# (a Christmas day that has no map to play yet: v3MapList.gd _xmas_stub says why)
+		Globals.notify(Globals.NOTIFY_INFO, String(song.get_meta("xmas_stub")), "Christmas maps")
+		return
 	if song.is_online:
 		emit_signal("download_start")
 		get_tree().paused = true
