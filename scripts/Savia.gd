@@ -799,9 +799,9 @@ func report_map_completion(song_id: String):
 	add_child(http_request)
 	http_request.connect("request_completed", self, "_on_report_completion_received", [http_request, song_id, replay_id_snapshot, replay_b64 != ""])
 	var mods_json = JSON.print(_get_active_mods_dict())
-	var url = "%s?client_id=%s&song_id=%s&speed=%s&content_hash=%s&misses=%s&note_count=%s&hitwindow=%s&mods=%s&hwid=%s" % [
+	var url = "%s?client_id=%s&song_id=%s&speed=%s&content_hash=%s&misses=%s&note_count=%s&hitwindow=%s&mods=%s&hwid=%s&tz=%d" % [
 		pass_url(SUBMIT_PASS_URL if replay_b64 != "" else REPORT_COMPLETION_URL), cid.http_escape(), song_id.http_escape(), str(current_speed_multiplier()), content_hash.http_escape(),
-		str(song_end_misses), str(song_end_total_notes), str(hitwindow_ms), mods_json.http_escape(), get_hardware_id().http_escape()
+		str(song_end_misses), str(song_end_total_notes), str(hitwindow_ms), mods_json.http_escape(), get_hardware_id().http_escape(), utc_offset_min()
 	]
 	if replay_b64 != "":
 		yield(_send_pass_env(cid), "completed")
@@ -812,6 +812,13 @@ func report_map_completion(song_id: String):
 		error = http_request.request(url)
 	if error != OK:
 		http_request.queue_free()
+
+# minutes ahead of UTC here now (summer time too): which day a pass was for you,
+# on the website profile's Activity
+func utc_offset_min() -> int:
+	var here: int = OS.get_unix_time_from_datetime(OS.get_datetime(false))
+	var utc: int = OS.get_unix_time_from_datetime(OS.get_datetime(true))
+	return int(clamp(round(float(here - utc) / 900.0) * 15, -720, 840))
 
 # Before a ranked pass: a fresh scan (ProcessScan.gd, up to 4 s) combined
 # with the one from the menu before the song goes to the server, which keeps it for
