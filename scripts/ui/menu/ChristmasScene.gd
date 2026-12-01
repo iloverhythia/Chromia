@@ -43,6 +43,8 @@ var _live: Control   # smoke, the lights' bright centres, the sleigh
 var _glow: Control   # light: added to what is behind it
 var _tree_lights := []
 var _fence_lights := []
+var _cabin_lights := []
+var _bush_lights := []
 var _rebake := 0.0
 var _keep_in := 0    # frames until the pictures just painted are taken out of their viewports
 var _keep_as := ""
@@ -78,6 +80,8 @@ func _ready():
 	_live = _layer("_draw_live")
 	_live.modulate = Color(DIM, DIM, DIM)
 	_tree_lights = Painter.tree_lights()
+	_cabin_lights = Painter.cabin_lights()
+	_bush_lights = Painter.bush_lights()
 	_logo(true)
 	connect("resized", self, "_resized")
 	Rhythia.connect("wave_menu_changed", self, "_on_setting")
@@ -270,12 +274,18 @@ func _draw_glow():
 	var c := _glow
 	var beat: float = _seasonal.get_beat()
 	# the fire's light in the windows and on the snow before them, the lantern by the door
-	_origin(c, Painter.cabin_at())
+	c.draw_set_transform(Painter.cabin_at() * _k, 0.0, Vector2(_k, _k) * Painter.CABIN_S)
 	var fire: float = 0.72 + 0.14 * sin(_t * 7.3) + 0.09 * sin(_t * 12.1 + 1.0) + 0.05 * sin(_t * 23.0)
-	for wx in [-54.0, 54.0]:
-		_dot(c, _soft, Vector2(wx, -44.0), 58.0, Color(1.0, 0.62, 0.22, 0.3 * fire))
-		_dot(c, _soft, Vector2(wx, 26.0), 62.0, Color(1.0, 0.62, 0.22, 0.16 * fire))
-	_dot(c, _soft, Vector2(27.0, -46.0), 26.0, Color(1.0, 0.75, 0.35, 0.45 * (0.8 + 0.2 * sin(_t * 9.0 + 2.0))))
+	for wx in [-56.0, 56.0]:
+		_dot(c, _soft, Vector2(wx, -49.0), 60.0, Color(1.0, 0.62, 0.22, 0.3 * fire))
+		_dot(c, _soft, Vector2(wx, 28.0), 64.0, Color(1.0, 0.62, 0.22, 0.16 * fire))
+	_dot(c, _soft, Vector2(38.0, -48.0), 26.0, Color(1.0, 0.75, 0.35, 0.45 * (0.8 + 0.2 * sin(_t * 9.0 + 2.0))))
+	_dot(c, _soft, Vector2(0.0, -47.0), 18.0, Color(1.0, 0.75, 0.35, 0.3 * fire))
+	# the lamps along its eaves, each in its own time
+	for l in _cabin_lights:
+		var col: Color = l[1]
+		var tw: float = clamp(0.55 + 0.4 * sin(_t * 1.7 + l[2]) + beat * 0.6, 0.15, 1.0)
+		_dot(c, _soft, l[0], 11.0, Color(col.r, col.g, col.b, 0.6 * tw))
 	# the lamp post
 	_origin(c, Painter.lamp_at())
 	var lamp: float = 0.88 + 0.07 * sin(_t * 5.1) + 0.05 * sin(_t * 13.0)
@@ -301,6 +311,11 @@ func _draw_glow():
 		var col: Color = l[1]
 		var tw: float = clamp(0.55 + 0.4 * sin(_t * 1.5 + l[2]) + beat * 0.6, 0.15, 1.0)
 		_dot(c, _soft, l[0], 12.0, Color(col.r, col.g, col.b, 0.6 * tw))
+	for l in _bush_lights:
+		var col: Color = l[1]
+		var tw: float = clamp(0.5 + 0.45 * sin(_t * 2.1 + l[2]) + beat * 0.6, 0.1, 1.0)
+		_dot(c, _soft, l[0], 9.0, Color(col.r, col.g, col.b, 0.65 * tw))
+		_dot(c, _disc, l[0], 1.6, Color(col.r, col.g, col.b, 0.9).lightened(0.4 * tw))
 	c.draw_set_transform(Vector2(), 0.0, Vector2(1, 1))
 
 # --- what moves ------------------------------------------------------------------------
@@ -309,7 +324,7 @@ func _draw_live():
 	var beat: float = _seasonal.get_beat()
 	_santa(c)
 	# smoke from the chimney
-	_origin(c, Painter.cabin_at() + Vector2(57.0, -182.0))
+	_origin(c, Painter.cabin_at() + Vector2(59.0, -198.0) * Painter.CABIN_S)
 	for i in range(10):
 		var ph := fmod(_t * 0.09 + i / 10.0, 1.0)
 		var p := Vector2(34.0 * ph * ph + sin(ph * 5.0 + i * 2.0) * 8.0 * ph, -140.0 * ph)

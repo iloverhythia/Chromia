@@ -13,9 +13,10 @@ extends Control
 
 const REF_H := 720.0
 const CABIN_X := 226.0
-const LAMP_X := 352.0
-const SNOWMAN_X := 410.0
-const TREE_X := 545.0
+const CABIN_S := 1.14     # the cabin is drawn this much larger than its numbers
+const LAMP_X := 368.0
+const SNOWMAN_X := 426.0
+const TREE_X := 558.0
 const TREE_H := 310.0
 const TREE_TIERS := 7
 const BULBS := [Color(1.0, 0.25, 0.25), Color(1.0, 0.82, 0.3), Color(0.3, 0.92, 0.45), Color(0.4, 0.65, 1.0), Color(1.0, 0.5, 0.88)]
@@ -58,6 +59,28 @@ static func tree_lights() -> Array:
 			out.append([Vector2(lerp(-w, w, u), y + 7.0 * 4.0 * u * (1.0 - u) + rng.randf_range(-2.5, 2.5)), BULBS[(i * 2 + j) % BULBS.size()], rng.randf() * TAU])
 	return out
 
+# the lamps along the cabin's eaves (in the cabin's own numbers): [place, colour, phase]
+static func cabin_lights() -> Array:
+	var out := []
+	var x := -102.0
+	var n := 0
+	while x <= 102.0:
+		out.append([Vector2(x, -79.0 + 2.5 * sin(n * 1.3)), BULBS[n % BULBS.size()], n * 2.1])
+		x += 13.6
+		n += 1
+	return out
+
+# the bushes by the path, and the little lamps in them: [place, colour, phase]
+static func bush_lights() -> Array:
+	var out := []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 91
+	for bx in [318.0, 470.0]:
+		var at := Vector2(bx, ground(bx) + 30.0)
+		for i in range(6):
+			out.append([at + Vector2(rng.randf_range(-17.0, 17.0), rng.randf_range(-20.0, -5.0)), BULBS[(i + int(bx)) % BULBS.size()], rng.randf() * TAU])
+	return out
+
 # the fence's posts, right of the tree: their x in the picture
 static func fence_posts(width: float) -> Array:
 	var out := []
@@ -77,7 +100,8 @@ func _draw():
 	_fence()
 	_footprints()
 	_cabin(cabin_at())
-	_pine(128.0, ground(128.0) + 28.0, 112.0, 11)
+	_pine(58.0, ground(58.0) + 34.0, 118.0, 11)
+	_extras()
 	_lamp(lamp_at())
 	_snowman(snowman_at())
 	_tree(tree_at())
@@ -86,8 +110,8 @@ func _draw():
 	draw_set_transform(Vector2(), 0.0, Vector2(1, 1))
 
 # --- pieces ---------------------------------------------------------------------------
-func _at(at: Vector2):
-	draw_set_transform(at * k, 0.0, Vector2(k, k))
+func _at(at: Vector2, bigger: float = 1.0):
+	draw_set_transform(at * k, 0.0, Vector2(k, k) * bigger)
 
 func _tri(a: Vector2, b: Vector2, c: Vector2, ca: Color, cb = null, cc = null):
 	draw_polygon(PoolVector2Array([a, b, c]), PoolColorArray([ca, ca if cb == null else cb, ca if cc == null else cc]))
@@ -180,87 +204,193 @@ func _pine(x: float, base: float, h: float, pick: int):
 
 # --- the cabin -----------------------------------------------------------------------
 func _cabin(at: Vector2):
-	_at(at)
+	_at(at, CABIN_S)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
 	var dark := Color(0.17, 0.09, 0.055)
-	# its shadow, and the windows' and the lantern's light on the snow
-	_fan(Vector2(60, 4), 150.0, 13.0, SHADOW, SHADOW_0)
-	for wx in [-54.0, 54.0]:
-		_quad(Vector2(wx - 19.0, 0), Vector2(wx + 19.0, 0), Vector2(wx + 58.0, 54.0), Vector2(wx - 58.0, 54.0), Color(1.0, 0.78, 0.36, 0.3), Color(1.0, 0.78, 0.36, 0.3), Color(1.0, 0.75, 0.3, 0.0), Color(1.0, 0.75, 0.3, 0.0))
+	var warm := Color(1.0, 0.76, 0.34)
+	# its shadow, and the windows' and the door's light on the snow
+	_fan(Vector2(64, 4), 160.0, 14.0, SHADOW, SHADOW_0)
+	for wx in [-56.0, 56.0]:
+		_quad(Vector2(wx - 19.0, 2), Vector2(wx + 19.0, 2), Vector2(wx + 62.0, 58.0), Vector2(wx - 62.0, 58.0), Color(1.0, 0.78, 0.36, 0.34), Color(1.0, 0.78, 0.36, 0.34), Color(1.0, 0.75, 0.3, 0.0), Color(1.0, 0.75, 0.3, 0.0))
+	_fan(Vector2(4, 10), 46.0, 12.0, Color(1.0, 0.78, 0.4, 0.3), Color(1.0, 0.78, 0.4, 0.0))
 	# the woodpile under its own little roof of snow, at the side
 	for row in range(3):
-		for i in range(4 - row):
-			var c := Vector2(104.0 + i * 11.0 + row * 5.5, -6.0 - row * 9.5)
+		for n in range(4 - row):
+			var c := Vector2(104.0 + n * 11.0 + row * 5.5, -6.0 - row * 9.5)
 			_ball(c, 5.6, Color(0.62, 0.42, 0.26), Color(0.3, 0.17, 0.1), 12)
 			draw_arc(c, 2.6, 0.0, TAU, 10, Color(0.36, 0.22, 0.13), 1.0, true)
 	_clump(Vector2(120.5, -31.0), 20.0, 5.0)
-	# the walls, log by log: each rounder for a light line above and a shadow below
-	for i in range(8):
-		var y := -84.0 + i * 10.5
-		_box(Rect2(-90, y, 180, 10.5), Color(0.5, 0.31, 0.19), Color(0.3, 0.17, 0.1))
-		draw_line(Vector2(-90, y + 0.6), Vector2(90, y + 0.6), Color(0.6, 0.4, 0.26, 0.7), 1.0)
+	# the walls, log by log: each rounder for a light line above and a shadow below, bark along it
+	for n in range(9):
+		var y := -94.5 + n * 10.5
+		_box(Rect2(-90, y, 180, 10.5), Color(0.52, 0.32, 0.2), Color(0.29, 0.16, 0.095))
+		draw_line(Vector2(-90, y + 0.6), Vector2(90, y + 0.6), Color(0.64, 0.43, 0.28, 0.75), 1.0)
 		draw_line(Vector2(-90, y + 10.2), Vector2(90, y + 10.2), dark, 1.2)
+		for b in range(5):
+			var bx := rng.randf_range(-84.0, 70.0)
+			draw_line(Vector2(bx, y + 3.0 + rng.randf() * 4.0), Vector2(bx + rng.randf_range(6.0, 16.0), y + 3.0 + rng.randf() * 4.0), Color(0.2, 0.11, 0.07, 0.5), 1.0)
 		for sx in [-90.0, 90.0]:
-			_ball(Vector2(sx, y + 5.25), 5.6, Color(0.66, 0.46, 0.3), Color(0.32, 0.19, 0.11), 12)
+			_ball(Vector2(sx, y + 5.25), 5.6, Color(0.68, 0.48, 0.32), Color(0.32, 0.19, 0.11), 12)
 			draw_arc(Vector2(sx, y + 5.25), 2.4, 0.0, TAU, 10, Color(0.4, 0.25, 0.15), 1.0, true)
-	# the eaves' shadow on the wall
-	_box(Rect2(-90, -84, 180, 16), Color(0.03, 0.02, 0.05, 0.5), Color(0.03, 0.02, 0.05, 0.0))
+	# a foundation of fieldstones
+	_box(Rect2(-94, -9, 188, 9), Color(0.34, 0.35, 0.4), Color(0.2, 0.21, 0.26))
+	var fx := -93.0
+	while fx < 90.0:
+		var fw := rng.randf_range(9.0, 16.0)
+		_box(Rect2(fx, -8.0, fw - 1.5, 7.0), Color(0.5, 0.51, 0.57).darkened(rng.randf() * 0.35), Color(0.3, 0.31, 0.37))
+		fx += fw
+	# the eaves' shadow on the wall, the firelight spilling onto the logs round the windows
+	_box(Rect2(-90, -94.5, 180, 18), Color(0.03, 0.02, 0.05, 0.55), Color(0.03, 0.02, 0.05, 0.0))
+	for wx in [-56.0, 56.0]:
+		_fan(Vector2(wx, -49.0), 44.0, 38.0, Color(warm.r, warm.g, warm.b, 0.3), Color(warm.r, warm.g, warm.b, 0.0))
 	# the stone chimney
-	_box(Rect2(44, -174, 26, 46), Color(0.42, 0.42, 0.47), Color(0.3, 0.3, 0.36))
-	for i in range(10):
-		var sp := Vector2(46.0 + rng.randf() * 16.0, -171.0 + rng.randf() * 36.0)
-		_box(Rect2(sp, Vector2(rng.randf_range(6.0, 9.0), rng.randf_range(4.0, 6.0))), Color(0.52, 0.52, 0.57).darkened(rng.randf() * 0.3))
-	_box(Rect2(41, -178, 32, 6), Color(0.25, 0.25, 0.3))
-	_clump(Vector2(57, -180.5), 18.0, 5.0)
-	# the roof, deep in snow that hangs over the eaves in soft lumps
-	_quad(Vector2(-84, -146), Vector2(84, -146), Vector2(108, -82), Vector2(-108, -82), Color(1, 1, 1), Color(0.93, 0.96, 1.0), Color(0.62, 0.74, 0.94), Color(0.8, 0.88, 0.99))
-	_fan(Vector2(0, -146), 84.0, 8.0, Color(1, 1, 1), Color(0.97, 0.985, 1.0))
-	_box(Rect2(-106, -84, 212, 7), Color(0.26, 0.15, 0.09), dark)
-	var ex := -106.0
-	while ex < 104.0:
+	_box(Rect2(46, -190, 26, 50), Color(0.44, 0.44, 0.49), Color(0.3, 0.3, 0.36))
+	for n in range(12):
+		var sp := Vector2(48.0 + rng.randf() * 16.0, -187.0 + rng.randf() * 40.0)
+		_box(Rect2(sp, Vector2(rng.randf_range(6.0, 9.0), rng.randf_range(4.0, 6.0))), Color(0.54, 0.54, 0.59).darkened(rng.randf() * 0.3))
+	_box(Rect2(43, -194, 32, 6), Color(0.25, 0.25, 0.3))
+	_fan(Vector2(59, -196), 14.0, 8.0, Color(1.0, 0.7, 0.35, 0.35), Color(1.0, 0.7, 0.35, 0.0), 14)
+	_clump(Vector2(59, -196.5), 18.0, 5.0)
+	# the roof, deep in snow: brightest along the ridge, a bluer band where it slopes away,
+	# hanging over the eaves in soft lumps
+	_quad(Vector2(-86, -158), Vector2(86, -158), Vector2(114, -90), Vector2(-114, -90), Color(1, 1, 1), Color(0.93, 0.96, 1.0), Color(0.58, 0.71, 0.93), Color(0.78, 0.87, 0.99))
+	_quad(Vector2(-100, -124), Vector2(100, -124), Vector2(107, -108), Vector2(-107, -108), Color(0.45, 0.6, 0.9, 0.0), Color(0.45, 0.6, 0.9, 0.0), Color(0.45, 0.6, 0.9, 0.3), Color(0.45, 0.6, 0.9, 0.3))
+	_fan(Vector2(0, -158), 86.0, 8.5, Color(1, 1, 1), Color(0.97, 0.985, 1.0))
+	draw_line(Vector2(-84, -158.5), Vector2(84, -158.5), Color(1, 1, 1, 0.9), 2.0, true)
+	_box(Rect2(-112, -92, 224, 7), Color(0.28, 0.16, 0.1), dark)
+	var ex := -112.0
+	while ex < 110.0:
 		var er := rng.randf_range(7.0, 11.0)
-		_clump(Vector2(ex + er, -84.0), er + 1.0, rng.randf_range(4.5, 6.5))
+		_clump(Vector2(ex + er, -92.0), er + 1.0, rng.randf_range(4.5, 6.5))
 		ex += er * 1.7
-	# icicles, clear at their tips
-	var ix := -102.0
-	while ix < 100.0:
+	# icicles, clear at their tips, and the string of lamps along the eaves (ChristmasScene.gd lights them)
+	var ix := -108.0
+	while ix < 106.0:
 		var ln := rng.randf_range(6.0, 20.0)
-		_tri(Vector2(ix, -77.5), Vector2(ix + 4.6, -77.5), Vector2(ix + 2.3, -77.5 + ln), Color(0.92, 0.97, 1.0, 0.95), Color(0.8, 0.9, 1.0, 0.95), Color(0.75, 0.9, 1.0, 0.35))
+		_tri(Vector2(ix, -85.5), Vector2(ix + 4.6, -85.5), Vector2(ix + 2.3, -85.5 + ln), Color(0.92, 0.97, 1.0, 0.95), Color(0.8, 0.9, 1.0, 0.95), Color(0.75, 0.9, 1.0, 0.35))
 		ix += rng.randf_range(6.0, 14.0)
-	# the door: planks, a wreath with a bow, a lantern beside it
-	_box(Rect2(-17, -58, 34, 58), dark)
-	_box(Rect2(-14, -55, 28, 55), Color(0.4, 0.2, 0.12), Color(0.27, 0.13, 0.08))
-	for i in range(1, 4):
-		draw_line(Vector2(-14.0 + i * 7.0, -55), Vector2(-14.0 + i * 7.0, 0), Color(0.2, 0.1, 0.06), 1.0)
-	_ball(Vector2(9, -24), 2.0, Color(1.0, 0.86, 0.4), Color(0.6, 0.42, 0.1), 10)
-	for i in range(12):
-		var wa := TAU * i / 12.0
-		_ball(Vector2(0, -38) + Vector2(cos(wa), sin(wa)) * 7.5, 3.2, Color(0.2, 0.6, 0.3), Color(0.05, 0.25, 0.12), 8)
-	_tri(Vector2(0, -31), Vector2(-6, -35), Vector2(-6, -27), Color(0.92, 0.16, 0.2))
-	_tri(Vector2(0, -31), Vector2(6, -35), Vector2(6, -27), Color(0.75, 0.1, 0.15))
-	_box(Rect2(23, -52, 8, 11), Color(0.1, 0.1, 0.12))
-	_box(Rect2(24.5, -50.5, 5, 8), Color(1.0, 0.92, 0.6), Color(1.0, 0.7, 0.3))
-	# the windows: firelight inside, curtains, shutters, snow on the sills
-	for wx in [-54.0, 54.0]:
-		for s in [-1.0, 1.0]:
-			var sh := Rect2(wx + s * 22.0 - (9.0 if s < 0 else 0.0), -64, 9, 40)
-			_box(sh, Color(0.16, 0.42, 0.26), Color(0.09, 0.27, 0.17))
-			for j in range(1, 5):
-				draw_line(Vector2(sh.position.x + 1.0, -64.0 + j * 8.0), Vector2(sh.position.x + 8.0, -64.0 + j * 8.0), Color(0.06, 0.2, 0.12), 1.0)
-		_box(Rect2(wx - 22.0, -66, 44, 44), dark)
-		_quad(Vector2(wx - 19.0, -63), Vector2(wx + 19.0, -63), Vector2(wx + 19.0, -25), Vector2(wx - 19.0, -25), Color(1.0, 0.95, 0.66), Color(1.0, 0.9, 0.56), Color(1.0, 0.66, 0.26), Color(1.0, 0.72, 0.3))
-		_tri(Vector2(wx - 19.0, -63), Vector2(wx - 8.0, -63), Vector2(wx - 19.0, -31), Color(0.75, 0.16, 0.16, 0.85), Color(0.6, 0.1, 0.12, 0.85), Color(0.6, 0.1, 0.12, 0.85))
-		_tri(Vector2(wx + 19.0, -63), Vector2(wx + 8.0, -63), Vector2(wx + 19.0, -31), Color(0.75, 0.16, 0.16, 0.85), Color(0.6, 0.1, 0.12, 0.85), Color(0.6, 0.1, 0.12, 0.85))
-		draw_line(Vector2(wx, -63), Vector2(wx, -25), dark, 2.4)
-		draw_line(Vector2(wx - 19.0, -44), Vector2(wx + 19.0, -44), dark, 2.4)
-		# frost creeping in from the corners of the glass
-		_fan(Vector2(wx - 19.0, -25), 9.0, 7.0, Color(1, 1, 1, 0.5), Color(1, 1, 1, 0.0), 10)
-		_fan(Vector2(wx + 19.0, -25), 9.0, 7.0, Color(1, 1, 1, 0.5), Color(1, 1, 1, 0.0), 10)
-		_clump(Vector2(wx, -23.0), 25.0, 4.0)
+	var wire := PoolVector2Array()
+	for l in cabin_lights():
+		wire.append(l[0] + Vector2(0, -3.0))
+	draw_polyline(wire, Color(0.05, 0.1, 0.07), 1.2, true)
+	for l in cabin_lights():
+		var lc: Color = l[1]
+		_ball(l[0], 2.6, lc.lightened(0.3), lc.darkened(0.45), 8)
+	# the windows: firelight inside, something to see in each, shutters, a box of pine below
+	for wx in [-56.0, 56.0]:
+		for sd in [-1.0, 1.0]:
+			var sh := Rect2(wx + sd * 23.0 - (9.0 if sd < 0 else 0.0), -70, 9, 42)
+			_box(sh, Color(0.16, 0.44, 0.27), Color(0.08, 0.26, 0.16))
+			for q in range(1, 5):
+				draw_line(Vector2(sh.position.x + 1.0, -70.0 + q * 8.4), Vector2(sh.position.x + 8.0, -70.0 + q * 8.4), Color(0.05, 0.19, 0.11), 1.0)
+		_box(Rect2(wx - 23.0, -72, 46, 46), dark)
+		_quad(Vector2(wx - 20.0, -69), Vector2(wx + 20.0, -69), Vector2(wx + 20.0, -29), Vector2(wx - 20.0, -29), Color(1.0, 0.96, 0.7), Color(1.0, 0.9, 0.56), Color(1.0, 0.62, 0.24), Color(1.0, 0.7, 0.3))
+		if wx < 0:
+			# a little tree indoors, its own lights on
+			for q in range(3):
+				_tri(Vector2(wx - 4.0, -62.0 + q * 8.0), Vector2(wx + 5.0 + q * 2.5, -47.0 + q * 7.0), Vector2(wx - 13.0 - q * 2.5, -47.0 + q * 7.0), Color(0.1, 0.36, 0.2, 0.9))
+			for q in range(6):
+				draw_circle(Vector2(wx - 4.0 + rng.randf_range(-9.0, 9.0), rng.randf_range(-52.0, -34.0)), 1.2, BULBS[q % BULBS.size()])
+			draw_circle(Vector2(wx - 4.0, -63.0), 1.8, Color(1.0, 0.9, 0.5))
+		else:
+			# the hearth: stones round a fire
+			_box(Rect2(wx - 12.0, -50, 24, 21), Color(0.3, 0.2, 0.18, 0.9))
+			_fan(Vector2(wx, -33.0), 9.0, 12.0, Color(1.0, 0.9, 0.5), Color(1.0, 0.45, 0.1, 0.9), 10)
+			_box(Rect2(wx - 15.0, -53, 30, 3.5), Color(0.24, 0.14, 0.1))
+		_tri(Vector2(wx - 20.0, -69), Vector2(wx - 10.0, -69), Vector2(wx - 20.0, -36), Color(0.75, 0.16, 0.16, 0.9), Color(0.6, 0.1, 0.12, 0.9), Color(0.6, 0.1, 0.12, 0.9))
+		_tri(Vector2(wx + 20.0, -69), Vector2(wx + 10.0, -69), Vector2(wx + 20.0, -36), Color(0.75, 0.16, 0.16, 0.9), Color(0.6, 0.1, 0.12, 0.9), Color(0.6, 0.1, 0.12, 0.9))
+		draw_line(Vector2(wx, -69), Vector2(wx, -29), dark, 2.4)
+		draw_line(Vector2(wx - 20.0, -49), Vector2(wx + 20.0, -49), dark, 2.4)
+		_fan(Vector2(wx - 20.0, -29), 9.0, 7.0, Color(1, 1, 1, 0.55), Color(1, 1, 1, 0.0), 10)
+		_fan(Vector2(wx + 20.0, -29), 9.0, 7.0, Color(1, 1, 1, 0.55), Color(1, 1, 1, 0.0), 10)
+		_box(Rect2(wx - 24.0, -26, 48, 8), Color(0.3, 0.17, 0.1), dark)
+		for q in range(7):
+			_ball(Vector2(wx - 21.0 + q * 7.0, -27.0), 4.2, Color(0.2, 0.58, 0.3), Color(0.04, 0.22, 0.11), 8)
+		_tri(Vector2(wx, -24), Vector2(wx - 6.0, -28), Vector2(wx - 6.0, -20), Color(0.92, 0.16, 0.2))
+		_tri(Vector2(wx, -24), Vector2(wx + 6.0, -28), Vector2(wx + 6.0, -20), Color(0.75, 0.1, 0.15))
+		_clump(Vector2(wx, -31.5), 22.0, 3.0)
+	# the porch: two posts, a little snowy roof with a garland, a step
+	_quad(Vector2(-34, -70), Vector2(0, -98), Vector2(0, -90), Vector2(-28, -66), Color(0.3, 0.17, 0.1), Color(0.36, 0.21, 0.13), dark, dark)
+	_quad(Vector2(34, -70), Vector2(0, -98), Vector2(0, -90), Vector2(28, -66), Color(0.22, 0.12, 0.08), Color(0.3, 0.17, 0.1), dark, dark)
+	_quad(Vector2(-37, -72), Vector2(0, -103), Vector2(0, -96), Vector2(-33, -68), Color(0.95, 0.98, 1.0), Color(1, 1, 1), Color(0.86, 0.92, 1.0), Color(0.75, 0.84, 0.98))
+	_quad(Vector2(37, -72), Vector2(0, -103), Vector2(0, -96), Vector2(33, -68), Color(0.78, 0.86, 0.98), Color(0.92, 0.96, 1.0), Color(0.7, 0.8, 0.96), Color(0.6, 0.72, 0.93))
+	for sd in [-1.0, 1.0]:
+		_quad(Vector2(sd * 28.0 - 2.5, -68), Vector2(sd * 28.0 + 2.5, -68), Vector2(sd * 28.0 + 2.5, 0), Vector2(sd * 28.0 - 2.5, 0), Color(0.42, 0.26, 0.16), dark, dark, Color(0.42, 0.26, 0.16))
+		for q in range(6):
+			var u := (q + 0.5) / 6.0
+			_ball(Vector2(sd * 31.0 * (1.0 - u), -69.0 - 25.0 * u + 4.0), 3.0, Color(0.2, 0.58, 0.3), Color(0.04, 0.22, 0.11), 8)
+			if q % 2 == 0:
+				draw_circle(Vector2(sd * 31.0 * (1.0 - u), -69.0 - 25.0 * u + 6.0), 1.4, Color(0.92, 0.16, 0.2))
+	_box(Rect2(-32, -2, 64, 5), Color(0.9, 0.95, 1.0), Color(0.66, 0.77, 0.94))
+	# the door: planks, a small lit window, a wreath with a bow, a lantern beside it
+	_box(Rect2(-17, -60, 34, 60), dark)
+	_box(Rect2(-14, -57, 28, 57), Color(0.42, 0.21, 0.12), Color(0.27, 0.13, 0.08))
+	for n in range(1, 4):
+		draw_line(Vector2(-14.0 + n * 7.0, -57), Vector2(-14.0 + n * 7.0, 0), Color(0.2, 0.1, 0.06), 1.0)
+	_box(Rect2(-7, -53, 14, 11), Color(1.0, 0.92, 0.6), Color(1.0, 0.68, 0.28))
+	draw_line(Vector2(0, -53), Vector2(0, -42), dark, 1.2)
+	_ball(Vector2(9, -22), 2.0, Color(1.0, 0.86, 0.4), Color(0.6, 0.42, 0.1), 10)
+	for n in range(12):
+		var wa := TAU * n / 12.0
+		_ball(Vector2(0, -31) + Vector2(cos(wa), sin(wa)) * 7.5, 3.2, Color(0.2, 0.6, 0.3), Color(0.05, 0.25, 0.12), 8)
+	_tri(Vector2(0, -24), Vector2(-6, -28), Vector2(-6, -20), Color(0.92, 0.16, 0.2))
+	_tri(Vector2(0, -24), Vector2(6, -28), Vector2(6, -20), Color(0.75, 0.1, 0.15))
+	_box(Rect2(34, -54, 8, 11), Color(0.1, 0.1, 0.12))
+	_box(Rect2(35.5, -52.5, 5, 8), Color(1.0, 0.92, 0.6), Color(1.0, 0.7, 0.3))
 	# snow drifted up against the walls
-	_clump(Vector2(-70, 3), 46.0, 9.0)
-	_clump(Vector2(62, 4), 40.0, 8.0)
+	_clump(Vector2(-72, 3), 46.0, 9.0)
+	_clump(Vector2(70, 4), 36.0, 8.0)
+
+# --- small things about the yard: a sled, a mailbox, two bushes with lamps in them, the
+# North Pole's post -------------------------------------------------------------------
+func _extras():
+	# bushes, round under their snow
+	for bx in [318.0, 470.0]:
+		_at(Vector2(bx, ground(bx) + 30.0))
+		_fan(Vector2(8, 1), 30.0, 4.0, SHADOW, SHADOW_0, 12)
+		_ball(Vector2(-9, -9), 12.0, Color(0.12, 0.42, 0.24), Color(0.02, 0.14, 0.1), 14)
+		_ball(Vector2(9, -10), 13.0, Color(0.12, 0.42, 0.24), Color(0.02, 0.14, 0.1), 14)
+		_ball(Vector2(0, -15), 12.0, Color(0.14, 0.46, 0.26), Color(0.03, 0.16, 0.11), 14)
+		_clump(Vector2(-1, -25.0), 13.0, 4.0)
+		_clump(Vector2(-12, -17.0), 7.0, 3.0)
+		_clump(Vector2(12, -19.0), 7.5, 3.0)
+	# a wooden sled leaning by the cabin, red runners
+	_at(Vector2(338.0, ground(338.0) + 12.0))
+	_fan(Vector2(10, 2), 26.0, 4.0, SHADOW, SHADOW_0, 12)
+	for n in range(3):
+		_quad(Vector2(-10.0 + n * 6.0, -48), Vector2(-5.5 + n * 6.0, -48), Vector2(-0.5 + n * 6.0, -2), Vector2(-5.0 + n * 6.0, -2), Color(0.66, 0.44, 0.26), Color(0.5, 0.32, 0.18), Color(0.34, 0.2, 0.11), Color(0.46, 0.29, 0.16))
+	draw_polyline(PoolVector2Array([Vector2(-13, -44), Vector2(-9, -54), Vector2(-3, -56)]), Color(0.86, 0.14, 0.18), 2.6, true)
+	draw_polyline(PoolVector2Array([Vector2(8, -44), Vector2(12, -54), Vector2(18, -56)]), Color(0.86, 0.14, 0.18), 2.6, true)
+	draw_line(Vector2(-13, -44), Vector2(-5, 0), Color(0.86, 0.14, 0.18), 2.6, true)
+	draw_line(Vector2(8, -44), Vector2(16, 0), Color(0.7, 0.09, 0.13), 2.6, true)
+	_clump(Vector2(3, -49.0), 9.0, 3.0)
+	_clump(Vector2(6, 1.0), 16.0, 3.4)
+	# a mailbox on its post, a letter for the North Pole sticking out
+	_at(Vector2(196.0, ground(196.0) + 36.0))
+	_fan(Vector2(8, 1), 18.0, 3.0, SHADOW, SHADOW_0, 10)
+	_quad(Vector2(-2, -40), Vector2(2, -40), Vector2(2, 0), Vector2(-2, 0), Color(0.42, 0.27, 0.17), Color(0.2, 0.12, 0.08), Color(0.2, 0.12, 0.08), Color(0.42, 0.27, 0.17))
+	_quad(Vector2(-12, -54), Vector2(12, -54), Vector2(12, -40), Vector2(-12, -40), Color(0.9, 0.2, 0.24), Color(0.74, 0.1, 0.15), Color(0.5, 0.06, 0.1), Color(0.66, 0.1, 0.14))
+	_fan(Vector2(0, -54), 12.0, 6.0, Color(0.92, 0.22, 0.26), Color(0.8, 0.13, 0.18), 12)
+	_box(Rect2(4, -52, 9, 6), Color(0.98, 0.98, 1.0), Color(0.82, 0.86, 0.95))
+	draw_line(Vector2(12, -52), Vector2(12, -62), Color(0.2, 0.2, 0.24), 1.4)
+	_tri(Vector2(12, -62), Vector2(19, -59.5), Vector2(12, -57), Color(1.0, 0.82, 0.3))
+	_clump(Vector2(-1, -60.5), 13.0, 3.6)
+	_clump(Vector2(0, 1.0), 10.0, 3.0)
+	# the North Pole's post: red and white stripes, a gold ball on top
+	_at(Vector2(668.0, ground(668.0) + 34.0))
+	_fan(Vector2(10, 1), 22.0, 3.4, SHADOW, SHADOW_0, 10)
+	for n in range(9):
+		var y0 := -90.0 + n * 10.0
+		var red: bool = n % 2 == 0
+		_quad(Vector2(-4, y0), Vector2(4, y0 - 4.0), Vector2(4, y0 + 6.0), Vector2(-4, y0 + 10.0), Color(0.95, 0.2, 0.24) if red else Color(1, 1, 1), Color(0.7, 0.1, 0.14) if red else Color(0.78, 0.84, 0.95), Color(0.7, 0.1, 0.14) if red else Color(0.78, 0.84, 0.95), Color(0.95, 0.2, 0.24) if red else Color(1, 1, 1))
+	_ball(Vector2(0, -98), 7.0, Color(1.0, 0.92, 0.6), Color(0.72, 0.48, 0.1), 14)
+	_box(Rect2(4, -80, 34, 13), Color(0.5, 0.32, 0.18), Color(0.34, 0.2, 0.11))
+	_tri(Vector2(38, -80), Vector2(46, -73.5), Vector2(38, -67), Color(0.42, 0.26, 0.15))
+	draw_line(Vector2(9, -75.5), Vector2(31, -75.5), Color(1, 1, 1, 0.75), 1.4)
+	draw_line(Vector2(9, -71.5), Vector2(25, -71.5), Color(1, 1, 1, 0.75), 1.4)
+	_clump(Vector2(21, -81.0), 18.0, 3.2)
+	_clump(Vector2(0, 1.0), 11.0, 3.0)
 
 # --- a lamp post ---------------------------------------------------------------------
 func _lamp(at: Vector2):
@@ -452,7 +582,7 @@ static func fence_lights(width: float) -> Array:
 # footprints in the snow, from the cabin's door to the snowman
 func _footprints():
 	_at(Vector2())
-	var from := cabin_at() + Vector2(4, 14)
+	var from := cabin_at() + Vector2(4, 18)
 	var to := snowman_at() + Vector2(-40, 18)
 	for i in range(9):
 		var u := (i + 0.5) / 9.0
