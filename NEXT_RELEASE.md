@@ -60,3 +60,5 @@ in scripts/Savia.gd and empties this list.
 - Santa's flyby in the Christmas menu is drawn in detail: a red sleigh on gold runners, Santa with his beard and hat, a sack of presents, reindeer in pairs with Rudolph in front, a trail of gold sparks.
 - Test builds: the Christmas menu, its song and the Christmas maps follow a switch on the test server (the calendar's test bar, for the pickers): pretend it is any day of December to try everything early, or switch pretending off and nothing Christmas shows until the real date. Mark days done and start over from the same bar.
 - The Christmas menu's cabin is drawn in much more detail (a porch with a garland, lamps along the eaves, a little tree and a hearth through the windows, a stone base), and the yard has a sled, a mailbox, bushes with lamps in them and the North Pole's post.
+- December's festive menu song now comes with the game instead of being downloaded, so it plays straight away.
+- Test builds: the Christmas menu and its song follow only the test server's switch, never the computer's date. With pretending off, nothing Christmas shows.

@@ -2693,11 +2693,10 @@ func _handle_message(msg: Dictionary):
 			for d in msg.get("days", []):
 				if d is Dictionary and bool(d.get("unlocked", false)) and Globals.s(d.get("song_id", "")) != "":
 					_advent_days[Globals.s(d.song_id)] = int(d.get("day", 0))
-			# (the test server pretending it is December: the Christmas menu and its song
-			# come and go with it, Seasonal.gd)
+			# (a test build's Christmas menu and song come and go with what the server says,
+			# its pretend switch included: Seasonal.gd)
 			var S = load("res://scripts/ui/menu/Seasonal.gd")
-			var pretend: bool = bool(msg.get("test", false)) and int(msg.get("test_day", 0)) > 0
-			if S.set_pretend(pretend):
+			if S.set_server(bool(msg.get("on", false))):
 				Rhythia.emit_signal("wave_menu_changed", Rhythia.wave_menu)
 				get_tree().call_group("menu_song", "_season_changed")
 			emit_signal("advent_changed")

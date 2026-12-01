@@ -3165,6 +3165,12 @@ func next_menu_track_path() -> String:
 func load_menu_track(path: String) -> AudioStream:
 	if path == "":
 		return null
+	if path.begins_with("res://"):
+		# (a song that comes with the game: December's)
+		var own = load(path)
+		if own is AudioStreamOGGVorbis or own is AudioStreamMP3:
+			own.loop = false
+		return own if own is AudioStream else null
 	var s = Globals.audioLoader.load_file(path)
 	if s == Globals.error_sound or not (s is AudioStream):
 		return null

@@ -48,20 +48,49 @@ static func dot_texture(kind: String) -> Texture:
 	_TEX[kind] = tex
 	return tex
 
-# The test server can pretend it is December (savia_web advent.js; LobbyManager tells us):
-# then it is Christmas here too, whatever the date. Never on the real server.
-const _PRETEND := [false]
-# -> whether that changed anything
-static func set_pretend(on: bool) -> bool:
-	if _PRETEND[0] == on:
-		return false
-	_PRETEND[0] = on
-	return true
+# Is it Christmas time? A released game goes by the calendar (December). A TEST build goes
+# only by what the test server says (savia_web advent.js: its pretend switch, or the real
+# date when that is off), never by this computer's clock: with pretending off, nothing
+# Christmas shows. What the server said last is remembered, so the menu doesn't change a
+# moment after it opens.
+const _SERVER := [-2] # -2: not looked up yet, -1: never told, 0: no, 1: yes
+const _SERVER_FILE := "user://christmas_server.txt"
+static func _test_build() -> bool:
+	return String(load("res://scripts/BuildChannel.gd").CHANNEL) == "test"
 
-# December (or the test server pretending): its menu song plays (MenuMusic.gd). This one
-# doesn't ask the Seasonal Themes setting: the song has its own switch, the menu music's.
+static func _server() -> int:
+	if _SERVER[0] == -2:
+		_SERVER[0] = -1
+		var f := File.new()
+		if f.open(_SERVER_FILE, File.READ) == OK:
+			var t := f.get_as_text().strip_edges()
+			f.close()
+			if t == "0" or t == "1":
+				_SERVER[0] = int(t)
+	return _SERVER[0]
+
+# LobbyManager, when the server says whether the Christmas maps are on -> whether that
+# changed anything here
+static func set_server(on: bool) -> bool:
+	var v := 1 if on else 0
+	var before := christmas_time()
+	if _server() != v:
+		_SERVER[0] = v
+		var f := File.new()
+		if f.open(_SERVER_FILE, File.WRITE) == OK:
+			f.store_string(String(v))
+			f.close()
+	return christmas_time() != before
+
+static func christmas_time() -> bool:
+	if _test_build():
+		return _server() == 1
+	return int(OS.get_date().month) == 12
+
+# the festive menu song plays (MenuMusic.gd). This one doesn't ask the Seasonal Themes
+# setting: the song has its own switch, the menu music's.
 static func festive() -> bool:
-	return _PRETEND[0] or int(OS.get_date().month) == 12
+	return christmas_time()
 
 # "halloween", "christmas" or ""
 static func season() -> String:
@@ -73,7 +102,7 @@ static func season() -> String:
 	var d := OS.get_date()
 	if int(d.month) == 10 and int(d.day) == 31:
 		return "halloween"
-	if int(d.month) == 12 or _PRETEND[0]:
+	if christmas_time():
 		return "christmas"
 	# (test builds: from 28 November)
 	if int(d.month) == 11 and int(d.day) >= 28 and load("res://scripts/BuildChannel.gd").CHANNEL == "test":

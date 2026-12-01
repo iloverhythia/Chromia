@@ -22,6 +22,8 @@ const CACHE := "user://caches/menu_music"
 const MAX_BYTES := 16 * 1024 * 1024
 
 const SEASONS := {"december": 12} # a season's name -> its month
+# December's song is in the game itself too, so it plays whether or not it has been downloaded
+const FESTIVE := "res://assets/music/festive_lobby.ogg"
 
 var songs := [] # [{file, size, sha256, season}] from list.json (or the cache's copy); season "" for all year
 var _queue := []
@@ -53,6 +55,8 @@ static func in_season(s: Dictionary) -> bool:
 
 # is this file one of this month's own songs (December's festive one)?
 func is_month_song(path: String) -> bool:
+	if path == FESTIVE:
+		return true
 	for s in songs:
 		if String(s.get("season", "")) != "" and in_season(s) and path.get_file() == String(s.file):
 			return true
@@ -61,6 +65,8 @@ func is_month_song(path: String) -> bool:
 # the songs to play now, of those that are here (in the list's order): this
 # month's own songs when it has any, otherwise the ones for all year
 func ready_paths() -> Array:
+	if load("res://scripts/ui/menu/Seasonal.gd").festive() and ResourceLoader.exists(FESTIVE):
+		return [FESTIVE]
 	var usual := []
 	var months := []
 	var f := File.new()
