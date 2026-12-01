@@ -163,10 +163,10 @@ func _fill():
 	var today: int = int(a.get("today", 0))
 	if bool(a.get("complete", false)):
 		_note.text = "You passed all 25. The Christmas 2026 badge, card and wreath frame are yours: put them on in Inventory & Misc."
-	elif not bool(a.get("on", false)):
-		_note.text = "The Christmas maps open on 1 December." if today < 1 else "The Christmas maps are over for this year."
 	elif can_pick:
 		_note.text = "You pick the maps: select a map in the list, choose its day below and put it on. Players only see a day's map once its door opens."
+	elif not bool(a.get("on", false)):
+		_note.text = "The Christmas maps open on 1 December." if today < 1 else "The Christmas maps are over for this year."
 	else:
 		_note.text = "Press an open door to go to its map. A pass counts any time after the door has opened."
 	for d in days:

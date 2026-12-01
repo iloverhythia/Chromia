@@ -1762,7 +1762,8 @@ func _on_motd_list(op: String, ok: bool, error: String, song_name: String, _list
 # calendar (AdventWindow.gd), with how many of the 25 you have done on it.
 var advent_button: Button = null
 func _update_advent_button(lm):
-	var show: bool = lm != null and lm.advent_on()
+	# (breck sees it before December too: the maps have to be picked before their days come)
+	var show: bool = lm != null and (lm.advent_on() or bool(lm.advent.get("can_pick", false)))
 	if advent_button == null:
 		if not show:
 			return
