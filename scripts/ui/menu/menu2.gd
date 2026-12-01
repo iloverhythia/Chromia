@@ -1758,8 +1758,47 @@ func _on_motd_list(op: String, ok: bool, error: String, song_name: String, _list
 	if op == "add":
 		Globals.notify(Globals.NOTIFY_SUCCEED if ok else Globals.NOTIFY_WARN, "%s is on the Map of the Day list." % song_name if ok else error, "Map of the Day list")
 
+# The Christmas maps (December): a button beside the search box that opens their
+# calendar (AdventWindow.gd), with how many of the 25 you have done on it.
+var advent_button: Button = null
+func _update_advent_button(lm):
+	var show: bool = lm != null and lm.advent_on()
+	if advent_button == null:
+		if not show:
+			return
+		var row = get_node_or_null("Main/Maps/MapRegistry/T")
+		if row == null:
+			return
+		advent_button = Button.new()
+		advent_button.name = "AdventButton"
+		advent_button.hint_tooltip = "The Christmas maps: a new one opens every day until Christmas. Pass all 25 for a badge, a card and a wreath frame."
+		advent_button.rect_min_size = Vector2(0, 28)
+		advent_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		advent_button.size_flags_horizontal = 0
+		advent_button.focus_mode = Control.FOCUS_NONE
+		var like = row.get_node_or_null("Random")
+		if like != null:
+			advent_button.theme = like.theme
+		advent_button.add_color_override("font_color", Color(1.0, 0.45, 0.45))
+		advent_button.add_color_override("font_color_hover", Color(0.5, 1.0, 0.6))
+		advent_button.connect("pressed", self, "_on_advent_pressed")
+		row.add_child(advent_button)
+		var search = row.get_node_or_null("Search")
+		if search != null:
+			row.move_child(advent_button, search.get_index())
+	if advent_button.visible != show:
+		advent_button.visible = show
+	if show:
+		var text := "Christmas %d/%d" % [int(lm.advent.get("done", 0)), int(lm.advent.get("total", 25))]
+		if advent_button.text != text:
+			advent_button.text = text
+
+func _on_advent_pressed():
+	preload("res://scripts/ui/AdventWindow.gd").open_on(advent_button)
+
 func _update_motd_button():
 	var lm = _get_lobby_manager()
+	_update_advent_button(lm)
 	_update_motd_list_button(lm)
 	var show: bool = lm != null and lm.has_admin_key() and _map_screen_open()
 	if motd_button == null:

@@ -23,7 +23,7 @@ extends Control
 
 const FD := preload("res://scripts/ui/FrameDraw.gd")
 const HEARTS := 9
-const KNOWN := ["hearts", "royal", "code", "bars", "stars", "plus", "bubbles", "guard", "shine1", "shine2", "shine3", "shine4", "shine5", "eclipse", "prism"]
+const KNOWN := ["christmas", "hearts", "royal", "code", "bars", "stars", "plus", "bubbles", "guard", "shine1", "shine2", "shine3", "shine4", "shine5", "eclipse", "prism"]
 const GOLD := Color("#ffd76a")
 
 var fx := ""
@@ -104,6 +104,10 @@ func _draw():
 		"guard":
 			_rings(self, rect, t, color)
 			_lights(self, rect, t, inset, [color.lightened(0.45)], 1, 0.22)
+		"christmas":
+			_glow_bottom(self, rect, Color("#17a35a"), 0.1 + 0.03 * sin(t * 1.2))
+			_snow(self, rect, t)
+			_lights(self, rect, t, inset, [Color("#ff5a5a"), Color("#7cf29a"), Color("#ffd66b")], 3, 0.1)
 		"eclipse":
 			_eclipse(self, rect, t, inset)
 		"prism":
@@ -238,6 +242,19 @@ static func _sparks(ci: CanvasItem, rect: Rect2, t: float, n: int, col: Color, d
 		var a: float = smoothstep(0.0, 0.15, u) * (1.0 - smoothstep(0.6, 1.0, u)) * (0.45 + 0.4 * _h(i, 18))
 		if a > 0.02:
 			FD._star4(ci, Vector2(x, y), s, Color(col.r, col.g, col.b, a))
+
+# snow falling down the card, each flake swaying a little (the Christmas card)
+static func _snow(ci: CanvasItem, rect: Rect2, t: float):
+	var w := rect.size.x
+	var h := rect.size.y
+	var m: float = min(w, h)
+	for i in 14:
+		var period: float = 5.0 + 4.0 * _h(i, 21)
+		var u: float = fposmod(t / period + _h(i, 22), 1.0)
+		var s: float = m * (0.012 + 0.016 * _h(i, 23))
+		var x: float = rect.position.x + w * (0.04 + 0.92 * _h(i, 24)) + sin(t * (0.6 + _h(i, 25)) + i) * w * 0.02
+		var y: float = rect.position.y - s + (h + 2.0 * s) * u
+		ci.draw_circle(Vector2(x, y), s, Color(1, 1, 1, 0.35 + 0.4 * _h(i, 26)))
 
 # glints that stay put and wink
 static func _twinkles(ci: CanvasItem, rect: Rect2, t: float, n: int, col: Color):

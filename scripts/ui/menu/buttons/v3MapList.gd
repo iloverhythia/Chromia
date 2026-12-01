@@ -433,7 +433,67 @@ func build_list():
 		append_filtering_favorites(disp, logic)
 		append_filtering_favorites(disp, amogus)
 		append_filtering_favorites(disp, unknown)
+	_advent_first()
 	_motd_first()
+
+# The Christmas maps (LobbyManager.advent: December's 25 maps, one a day) are their own
+# difficulty, "Christmas": the ones whose day has come, in the order of their days, above
+# every other map, in red and green. The Filters' C button (diffSort.gd) hides them as a
+# group; then each is an ordinary map of its own difficulty again.
+var christmas_on := true
+var _advent_songs := {} # Song -> its day
+func _advent_first():
+	_advent_songs = {}
+	var lm = get_node_or_null("/root/LobbyManager")
+	if lm == null or not christmas_on or not lm.advent_on():
+		return
+	var found := []
+	for s in songs:
+		if s == null:
+			continue
+		var day: int = lm.advent_day_of(String(s.id))
+		if day > 0 and not _advent_songs.has(s) and (not s.is_broken or show_broken_maps):
+			if (_st != "" or _at != "") and not ((_st == "" or s.lname().find(_st) != -1) and (_at == "" or s.creator.to_lower().find(_at) != -1)):
+				continue
+			_advent_songs[s] = day
+			found.append([day, s])
+	found.sort_custom(self, "_by_day_desc")
+	for f in found:
+		disp.erase(f[1])
+		disp.push_front(f[1])
+
+func _by_day_desc(a, b) -> bool:
+	return a[0] > b[0]
+
+func _on_advent_changed():
+	if is_inside_tree():
+		reload_to_current_page()
+
+# a Christmas map's button: red or green by its day, "CHRISTMAS" and the day on it
+const XMAS_RED := Color(0.89, 0.19, 0.25)
+const XMAS_GREEN := Color(0.09, 0.64, 0.35)
+func _mark_christmas(btn: Panel, day: int):
+	var col: Color = XMAS_RED if day % 2 == 1 else XMAS_GREEN
+	btn.self_modulate = col
+	var lm = get_node_or_null("/root/LobbyManager")
+	var tag := Label.new()
+	tag.name = "ChristmasTag"
+	tag.text = "CHRISTMAS  -  DAY %d%s" % [day, "  -  DONE" if lm != null and lm.advent_done(day) else ""]
+	tag.add_color_override("font_color", col.lightened(0.45))
+	tag.add_color_override("font_color_shadow", Color(0, 0, 0, 0.8))
+	var nf = btn.get_node("Name").get_font("font")
+	if nf is DynamicFont:
+		var f: DynamicFont = nf.duplicate()
+		f.size = int(max(12, nf.size * 0.7))
+		tag.add_font_override("font", f)
+	tag.align = Label.ALIGN_RIGHT
+	tag.anchor_left = 1
+	tag.anchor_right = 1
+	tag.margin_left = -300
+	tag.margin_right = -12
+	tag.margin_top = 8
+	tag.mouse_filter = MOUSE_FILTER_IGNORE
+	btn.add_child(tag)
 
 # The Map of the Day (LobbyManager.motd_song_id) at the very top, whatever the
 # sort and filters (only a search for something else leaves it out)
@@ -692,6 +752,8 @@ func make_song_button(id: int = -1):
 	btn.get_node("Cloud").visible = map.is_online
 	if map == _motd_song:
 		_mark_motd(btn)
+	elif _advent_songs.has(map):
+		_mark_christmas(btn, _advent_songs[map])
 	rbtn.disabled = false
 	rbtn.connect("pressed", self, "on_pressed", [id, map])
 
@@ -1044,6 +1106,8 @@ func _ready():
 			lobby_manager.connect("ranked_maps_received", self, "_on_ranked_maps_received")
 		if not lobby_manager.is_connected("motd_changed", self, "_on_motd_changed"):
 			lobby_manager.connect("motd_changed", self, "_on_motd_changed")
+		if not lobby_manager.is_connected("advent_changed", self, "_on_advent_changed"):
+			lobby_manager.connect("advent_changed", self, "_on_advent_changed")
 		lobby_manager.list_ranked_maps()
 		lobby_manager.get_motd()
 

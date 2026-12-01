@@ -90,6 +90,7 @@ static func draw(ci: CanvasItem, c: Vector2, r: float, fr: Dictionary, t: float 
 		"tester": _tester(ci, c, r, fr, t)
 		"mod": _mod(ci, c, r, fr, t)
 		"supporter": _supporter(ci, c, r, fr, t)
+		"wreath": _wreath(ci, c, r, t)
 		"prestige1": _prestige(ci, c, r, t, 0)
 		"prestige10": _prestige(ci, c, r, t, 1)
 		"prestige100": _prestige(ci, c, r, t, 2)
@@ -563,6 +564,64 @@ static func _flame(ci: CanvasItem, c: Vector2, r: float, fr: Dictionary, t: floa
 # ------------------------------------------------------------------ the team
 # (ranker, contributor, tester, moderator: the website draws the same,
 # website/assets/frames.js)
+
+# --- a Christmas wreath (the Christmas 2026 card's frame; the website's frames.js wreath):
+# pine all round in three rows of needles, holly berries, baubles, little lights that
+# twinkle in turn, a red bow at the bottom
+const PINE := [Color("#0b4423"), Color("#0f5a2c"), Color("#17803f"), Color("#23a252")]
+const WREATH_LIGHTS := [Color("#ffd66b"), Color("#ff5a5a"), Color("#7cf29a"), Color("#7ab8ff"), Color("#ff9ad8")]
+const BAUBLES := [Color("#e2303f"), Color("#ffd66b"), Color("#f2f5ff")]
+const WREATH_ROWS := [[1.03, 30, 0.9, 0], [1.115, 34, -0.9, 1], [1.2, 38, 0.75, 2]]
+static func _wreath(ci: CanvasItem, c: Vector2, r: float, t: float):
+	_glow(ci, c, r * 1.12, r * 0.3, [PINE[2], PINE[3], PINE[2]], 0.3)
+	_band(ci, c, r * 0.985, r * 1.235, [PINE[0], PINE[1], PINE[0], PINE[1]], 0.0, [-0.25, 0.1, -0.35])
+	# the needles: each row leans the other way from the one inside it
+	for row in WREATH_ROWS:
+		var n: int = row[1]
+		var k: int = row[3]
+		for i in n:
+			var a: float = i * TAU / n + k * 0.11
+			var p := _pt(c, r * float(row[0]), a)
+			var out := Vector2(cos(a), sin(a))
+			var dir: Vector2 = (out.tangent() * -float(row[2]) + out * 0.55).normalized()
+			var side: Vector2 = Vector2(-dir.y, dir.x) * r * 0.03
+			ci.draw_colored_polygon(PoolVector2Array([p - side, p + dir * r * 0.13, p + side]), PINE[2 if (i + k) % 2 else (1 if i % 3 else 3)])
+	# snow lying along the top
+	for i in 7:
+		var a: float = -PI / 2.0 + (i - 3) * 0.2
+		ci.draw_circle(_pt(c, r * (1.2 + 0.015 * (i % 2)), a), r * (0.05 - 0.004 * abs(i - 3)), Color(1, 1, 1, 0.92))
+	# holly berries in threes, and baubles between them
+	for i in 6:
+		var a: float = PI / 2.0 + (i + 0.5) * TAU / 6.0
+		var p := _pt(c, r * 1.11, a)
+		for j in 3:
+			var q: Vector2 = p + Vector2(cos(j * TAU / 3.0 + i), sin(j * TAU / 3.0 + i)) * r * 0.032
+			ci.draw_circle(q, r * 0.034, Color("#b31224"))
+			ci.draw_circle(q + Vector2(-r * 0.008, -r * 0.01), r * 0.022, Color("#f04a5a"))
+		if abs(sin(a + TAU / 12.0) - 1.0) > 0.15: # (none where the bow sits)
+			var b := _pt(c, r * 1.13, a + TAU / 12.0)
+			var col: Color = BAUBLES[i % 3]
+			ci.draw_circle(b, r * 0.052, col.darkened(0.45))
+			ci.draw_circle(b + Vector2(-r * 0.006, -r * 0.008), r * 0.044, col)
+			ci.draw_circle(b + Vector2(-r * 0.018, -r * 0.02), r * 0.014, Color(1, 1, 1, 0.85))
+	# the lights: each in its own time
+	for i in 10:
+		var a: float = PI / 2.0 + (i + 0.5) * TAU / 10.0 + 0.1
+		var k: float = 0.55 + 0.45 * sin(t * 2.4 + i * 1.9)
+		var col: Color = WREATH_LIGHTS[i % WREATH_LIGHTS.size()]
+		var p := _pt(c, r * (1.06 + 0.11 * (i % 2)), a)
+		ci.draw_circle(p, r * 0.07, _with_a(col, 0.28 * k))
+		ci.draw_circle(p, r * 0.026, col.lightened(0.3 * k))
+	# the bow
+	var bow := _pt(c, r * 1.12, PI / 2.0)
+	var red := Color("#e2303f")
+	var dark := Color("#96152a")
+	var light := Color("#ff6b74")
+	for sx in [-1.0, 1.0]:
+		_gpoly(ci, PoolVector2Array([bow + Vector2(sx * 0.02, 0.02) * r, bow + Vector2(sx * 0.17, 0.2) * r, bow + Vector2(sx * 0.11, 0.2) * r, bow + Vector2(sx * 0.09, 0.27) * r, bow + Vector2(0, 0.06) * r]), red, dark)
+		_gpoly(ci, PoolVector2Array([bow, bow + Vector2(sx * 0.1, -0.12) * r, bow + Vector2(sx * 0.27, -0.1) * r, bow + Vector2(sx * 0.28, 0.06) * r, bow + Vector2(sx * 0.12, 0.09) * r]), light, dark)
+		ci.draw_colored_polygon(PoolVector2Array([bow + Vector2(sx * 0.03, 0) * r, bow + Vector2(sx * 0.12, -0.03) * r, bow + Vector2(sx * 0.2, 0.0) * r, bow + Vector2(sx * 0.12, 0.035) * r]), dark)
+	_gpoly(ci, PoolVector2Array([bow + Vector2(-0.05, -0.055) * r, bow + Vector2(0.05, -0.055) * r, bow + Vector2(0.055, 0.06) * r, bow + Vector2(-0.055, 0.06) * r]), light, red)
 
 static func _star5(p: Vector2, s: float, rot0: float = -PI / 2.0) -> PoolVector2Array:
 	var pts := PoolVector2Array()

@@ -34,6 +34,8 @@ signal ranked_maps_received(song_ids)
 signal motd_changed() # Map of the Day: motd_song_id, motd_name, motd_completed, motd_count
 signal admin_motd_result(ok, reason)
 signal motd_list_received(op, ok, error, song_name, list) # the list of Maps of the Day to come (MotdList.gd)
+signal advent_changed() # the Christmas maps: advent (the 25 days, which are open, which you've done)
+signal advent_pick_result(ok, error, song_name) # (breck's changes to the days: AdventWindow.gd)
 # the Spectate tab
 signal online_players_received(list, you)
 signal cards_received(cards, chosen) # (Inventory & Misc > Cards: scripts/ui/CardsMenu.gd)
@@ -548,6 +550,37 @@ func motd_list_op(change: Dictionary):
 	m["type"] = "admin_motd_list"
 	_ensure_connected_then_send(m)
 
+# ---- The Christmas maps (savia_web src/advent.js): December's 25 maps, one a day.
+# advent: the server's view: on, today, total, days [{day, unlocked, picked, song_id,
+# song_name, done, unlocks_at}], done, complete, can_pick. Empty until the server says.
+var advent: Dictionary = {}
+var _advent_days: Dictionary = {} # an open day's map (the server's key) -> its day
+
+func get_advent():
+	_ensure_connected_then_send({"type": "get_advent", "client_id": Rhythia.cid})
+
+func advent_on() -> bool:
+	return bool(advent.get("on", false))
+
+# the day (1..25) a map is the Christmas map of, once that day is open; 0: not one
+func advent_day_of(song_id: String) -> int:
+	if _advent_days.empty():
+		return 0
+	return int(_advent_days.get(load("res://scripts/ui/menu/buttons/v3MapList.gd").canon_key(song_id), 0))
+
+func advent_done(day: int) -> bool:
+	for d in advent.get("days", []):
+		if d is Dictionary and int(d.get("day", 0)) == day:
+			return bool(d.get("done", false))
+	return false
+
+# breck: {op = "set", day, song_id, song_name, xp, content_hash}, {op = "clear", day}
+# or {op = "swap", day, to}. The answer is advent_pick_result, and a new advent for everyone.
+func advent_pick(change: Dictionary):
+	var m := change.duplicate()
+	m["type"] = "advent_pick"
+	_ensure_connected_then_send(m)
+
 func is_motd(song_id: String) -> bool:
 	return motd_song_id != "" and load("res://scripts/ui/menu/buttons/v3MapList.gd").canon_key(song_id) == motd_song_id
 
@@ -741,6 +774,7 @@ func _on_connected(_proto = ""):
 	_send({"type": "hello"})
 	if Rhythia.cid != "":
 		_send({"type": "get_motd", "client_id": Rhythia.cid})
+		_send({"type": "get_advent", "client_id": Rhythia.cid})
 	if presence_supported == 1:
 		_send_presence(true)
 		if _online_subscribed:
@@ -2637,6 +2671,15 @@ func _handle_message(msg: Dictionary):
 			motd_completed = bool(msg.get("completed", false))
 			motd_count = int(msg.get("count", 0))
 			emit_signal("motd_changed")
+		"advent":
+			advent = msg
+			_advent_days = {}
+			for d in msg.get("days", []):
+				if d is Dictionary and bool(d.get("unlocked", false)) and Globals.s(d.get("song_id", "")) != "":
+					_advent_days[Globals.s(d.song_id)] = int(d.get("day", 0))
+			emit_signal("advent_changed")
+		"advent_pick":
+			emit_signal("advent_pick_result", bool(msg.get("ok", false)), Globals.s(msg.get("error", "")), Globals.s(msg.get("song_name", "")))
 		"admin_motd_ok":
 			emit_signal("admin_motd_result", true, "")
 		"admin_motd_list":
