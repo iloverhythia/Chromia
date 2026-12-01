@@ -448,7 +448,7 @@ var _xmas_stubs := {}   # a row that is no map (a locked day, a map you don't ha
 func _advent_first():
 	_advent_songs = {}
 	var lm = get_node_or_null("/root/LobbyManager")
-	if lm == null or not lm.advent_on():
+	if lm == null or not lm.advent_shown():
 		christmas_view = false
 		return
 	var by_day := {}

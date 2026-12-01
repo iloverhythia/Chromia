@@ -48,6 +48,21 @@ static func dot_texture(kind: String) -> Texture:
 	_TEX[kind] = tex
 	return tex
 
+# The test server can pretend it is December (savia_web advent.js; LobbyManager tells us):
+# then it is Christmas here too, whatever the date. Never on the real server.
+const _PRETEND := [false]
+# -> whether that changed anything
+static func set_pretend(on: bool) -> bool:
+	if _PRETEND[0] == on:
+		return false
+	_PRETEND[0] = on
+	return true
+
+# December (or the test server pretending): its menu song plays (MenuMusic.gd). This one
+# doesn't ask the Seasonal Themes setting: the song has its own switch, the menu music's.
+static func festive() -> bool:
+	return _PRETEND[0] or int(OS.get_date().month) == 12
+
 # "halloween", "christmas" or ""
 static func season() -> String:
 	if not Rhythia.get("seasonal_themes"):
@@ -58,7 +73,7 @@ static func season() -> String:
 	var d := OS.get_date()
 	if int(d.month) == 10 and int(d.day) == 31:
 		return "halloween"
-	if int(d.month) == 12:
+	if int(d.month) == 12 or _PRETEND[0]:
 		return "christmas"
 	# (test builds: from 28 November)
 	if int(d.month) == 11 and int(d.day) >= 28 and load("res://scripts/BuildChannel.gd").CHANNEL == "test":

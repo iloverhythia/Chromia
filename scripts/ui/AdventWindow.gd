@@ -26,6 +26,9 @@ var _picker: HBoxContainer
 var _day: SpinBox
 var _to: SpinBox
 var _wreath: Control
+var _test: HBoxContainer
+var _test_day: SpinBox
+var _test_note: Label
 
 static func open_on(parent: Node):
 	var old = parent.get_tree().root.find_node("AdventLayer", true, false)
@@ -101,6 +104,33 @@ func _init():
 	_to.value = 2
 	_picker.add_child(_to)
 
+	# the test server's bar (the pickers only): pretend it is any day of December, or not at
+	# all; mark days done without playing them; start over
+	_test = HBoxContainer.new()
+	_test.add_constant_override("separation", 6)
+	_test.visible = false
+	v.add_child(_test)
+	_test_note = S.label("Test server", S.f_small, GOLD)
+	_test.add_child(_test_note)
+	_test_day = _spin()
+	_test_day.max_value = 31
+	_test.add_child(_test_day)
+	_test.add_child(S.make_button("Pretend it's this day", self, "_on_test", ["day"], true, true))
+	_test.add_child(S.make_button("Pretend off", self, "_on_test", ["off"], false, true))
+	_test.add_child(S.make_button("Mark day done", self, "_on_test", ["done"], false, true))
+	_test.add_child(S.make_button("All done", self, "_on_test", ["all"], false, true))
+	_test.add_child(S.make_button("Start over", self, "_on_test", ["reset"], false, true))
+
+func _on_test(what: String):
+	if lm == null:
+		return
+	match what:
+		"day": lm.advent_test({"op": "day", "day": int(_test_day.value)})
+		"off": lm.advent_test({"op": "day", "day": 0})
+		"done": lm.advent_test({"op": "done", "day": int(_day.value)})
+		"all": lm.advent_test({"op": "done", "day": "all"})
+		"reset": lm.advent_test({"op": "reset"})
+
 func _spin() -> SpinBox:
 	var sp := SpinBox.new()
 	sp.min_value = 1
@@ -128,7 +158,7 @@ func _draw_wreath():
 
 func _place():
 	var vp := get_viewport_rect().size
-	rect_size = Vector2(min(820.0, vp.x - 40.0), min(640.0, vp.y - 50.0))
+	rect_size = Vector2(min(900.0, vp.x - 40.0), min(680.0, vp.y - 40.0))
 	rect_position = ((vp - rect_size) / 2.0).floor()
 
 func _on_dim(ev):
@@ -154,11 +184,16 @@ func _fill():
 	var a: Dictionary = lm.advent if lm != null else {}
 	var days: Array = a.get("days", [])
 	if days.empty():
+		_test.visible = false
 		_head.text = "Christmas maps"
 		_note.text = "Waiting for the server..." if lm != null else "Not connected."
 		return
 	var can_pick: bool = bool(a.get("can_pick", false))
 	_picker.visible = can_pick
+	_test.visible = can_pick and bool(a.get("test", false))
+	if _test.visible:
+		var td: int = int(a.get("test_day", 0))
+		_test_note.text = ("Test server: pretending it's %d December" % td) if td > 0 else "Test server: pretending is off"
 	_head.text = "Christmas maps   %d / %d" % [int(a.get("done", 0)), int(a.get("total", 25))]
 	var today: int = int(a.get("today", 0))
 	if bool(a.get("complete", false)):
@@ -166,7 +201,7 @@ func _fill():
 	elif can_pick:
 		_note.text = "You pick the maps: select a map in the list, choose its day below and put it on. Players only see a day's map once its door opens."
 	elif not bool(a.get("on", false)):
-		_note.text = "The Christmas maps open on 1 December." if today < 1 else "The Christmas maps are over for this year."
+		_note.text = "The first door opens on 1 December (midnight, Central time), then one more every day." if today < 1 else "The Christmas maps are over for this year."
 	else:
 		_note.text = "Press an open door to go to its map. A pass counts any time after the door has opened."
 	for d in days:
@@ -292,6 +327,7 @@ func _on_swap():
 func _on_pick_result(ok: bool, error: String, song_name: String):
 	if ok:
 		Globals.notify(Globals.NOTIFY_SUCCEED, "Done%s." % ((": " + song_name) if song_name != "" else ""), "Christmas maps")
-		_day.value = min(25, _day.value + 1)
+		if song_name != "":
+			_day.value = min(25, _day.value + 1)
 	else:
 		Globals.notify(Globals.NOTIFY_WARN, error if error != "" else "That didn't work.", "Christmas maps")

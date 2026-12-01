@@ -22,7 +22,7 @@ func upd(_1=0,_2=0,_3=0):
 var _xmas: Panel = null
 func _christmas():
 	var lm = get_node_or_null("/root/LobbyManager")
-	var on: bool = lm != null and lm.advent_on()
+	var on: bool = lm != null and lm.advent_shown()
 	if _xmas == null:
 		if not on:
 			return

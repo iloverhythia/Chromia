@@ -562,6 +562,18 @@ func get_advent():
 func advent_on() -> bool:
 	return bool(advent.get("on", false))
 
+# the Christmas difficulty is in the menu: while the maps are on (nothing of it before)
+func advent_shown() -> bool:
+	return bool(advent.get("on", false))
+
+# The test server only (savia_web advent.js testOp), for the pickers: {op = "day", day}
+# pretends it is that day of December (0: pretending off), {op = "done", day} marks a day
+# done for you (day "all": every day), {op = "reset"} starts your days over.
+func advent_test(change: Dictionary):
+	var m := change.duplicate()
+	m["type"] = "advent_test"
+	_ensure_connected_then_send(m)
+
 # the day (1..25) a map is the Christmas map of, once that day is open; 0: not one
 func advent_day_of(song_id: String) -> int:
 	if _advent_days.empty():
@@ -2677,6 +2689,13 @@ func _handle_message(msg: Dictionary):
 			for d in msg.get("days", []):
 				if d is Dictionary and bool(d.get("unlocked", false)) and Globals.s(d.get("song_id", "")) != "":
 					_advent_days[Globals.s(d.song_id)] = int(d.get("day", 0))
+			# (the test server pretending it is December: the Christmas menu and its song
+			# come and go with it, Seasonal.gd)
+			var S = load("res://scripts/ui/menu/Seasonal.gd")
+			var pretend: bool = bool(msg.get("test", false)) and int(msg.get("test_day", 0)) > 0
+			if S.set_pretend(pretend):
+				Rhythia.emit_signal("wave_menu_changed", Rhythia.wave_menu)
+				get_tree().call_group("menu_song", "_season_changed")
 			emit_signal("advent_changed")
 		"advent_pick":
 			emit_signal("advent_pick_result", bool(msg.get("ok", false)), Globals.s(msg.get("error", "")), Globals.s(msg.get("song_name", "")))

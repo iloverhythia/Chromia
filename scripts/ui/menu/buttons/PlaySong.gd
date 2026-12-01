@@ -94,6 +94,25 @@ func _menu_song_finished():
 	if Rhythia.play_menu_music and not $Song.playing:
 		$MenuSong.play()
 
+# December came or went while the menu is open (the test server's pretending switched): the
+# song changes with it now, not when the one playing ends
+func _season_changed():
+	if not is_inside_tree() or $MenuSong.stream == null:
+		return
+	var mm = load("res://scripts/MenuMusic.gd").get_or_start()
+	if not mm.is_connected("track_ready", self, "_on_menu_track_ready"):
+		return # (your own menu song: it stays)
+	var have: Array = mm.ready_paths()
+	if have.empty() or have.has(String(Rhythia._menu_last)):
+		return
+	var was_playing: bool = $MenuSong.playing
+	$MenuSong.stop()
+	_menu_last_pos = 0.0
+	_menu_pos = 0.0
+	$MenuSong.stream = Rhythia.next_menu_track()
+	if was_playing and Rhythia.play_menu_music and not $Song.playing:
+		$MenuSong.play()
+
 func _on_menu_track_ready(path):
 	if not is_inside_tree():
 		return
@@ -183,6 +202,7 @@ func _ready():
 	Rhythia.connect("selected_song_changed",self,"upd")
 	Rhythia.connect("speed_mod_changed",self,"upd")
 	Rhythia.connect("menu_music_state_changed",self,"upd_mm")
+	add_to_group("menu_song")
 	# a custom menu song loops; otherwise the built-in songs play in a random
 	# order, one after another (Savia.gd: next_menu_track). Read on a thread:
 	# reading an MP3 goes through the whole file (it held up the menu opening)

@@ -47,6 +47,8 @@ func _ready():
 # is it this song's time of year? (a song of every month: always)
 static func in_season(s: Dictionary) -> bool:
 	var season := String(s.get("season", ""))
+	if season == "december":
+		return load("res://scripts/ui/menu/Seasonal.gd").festive() # (also when the test server pretends it is December)
 	return season == "" or int(SEASONS.get(season, 0)) == int(OS.get_date().month)
 
 # is this file one of this month's own songs (December's festive one)?

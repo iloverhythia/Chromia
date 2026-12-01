@@ -58,3 +58,4 @@ in scripts/Savia.gd and empties this list.
 - The Christmas menu background is dimmer, so the menu in front of it is easier to read, and sharper: clearer mountain faces, northern lights in distinct rays, more stars.
 - December's festive menu song starts as soon as it has downloaded, instead of waiting for the song that was playing to end.
 - Santa's flyby in the Christmas menu is drawn in detail: a red sleigh on gold runners, Santa with his beard and hat, a sack of presents, reindeer in pairs with Rudolph in front, a trail of gold sparks.
+- Test builds: the Christmas menu, its song and the Christmas maps follow a switch on the test server (the calendar's test bar, for the pickers): pretend it is any day of December to try everything early, or switch pretending off and nothing Christmas shows until the real date. Mark days done and start over from the same bar.
