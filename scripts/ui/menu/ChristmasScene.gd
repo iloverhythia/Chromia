@@ -335,44 +335,118 @@ func _ellipse(c: Control, mid: Vector2, rx: float, ry: float, col: Color):
 		pts.append(mid + Vector2(cos(a) * rx, sin(a) * ry))
 	c.draw_colored_polygon(pts, col)
 
-# Santa, his sleigh and three reindeer, small and dark against the sky, going from one side
-# to the other every so often (the first time soon after the menu opens)
+# Santa's sleigh, drawn by reindeer in pairs with Rudolph in front, going from one side of
+# the sky to the other every so often (the first time soon after the menu opens): a red
+# sleigh on gold runners, Santa at the reins, a sack of presents behind him, a trail of
+# gold sparks. Drawn in the moon's cold light: lit along the top, dark underneath.
+const DEER := Color(0.42, 0.28, 0.17)
+const DEER_DARK := Color(0.16, 0.1, 0.07)
+const SLEIGH_RED := Color(0.78, 0.1, 0.14)
+const SLEIGH_GOLD := Color(1.0, 0.8, 0.32)
 func _santa(c: Control):
 	var u := fmod(_t + SANTA_EVERY - 5.0, SANTA_EVERY) / SANTA_FLIGHT
 	if u >= 1.0:
 		return
-	var at := Vector2(lerp(-220.0, _wref + 220.0, u), 185.0 - 70.0 * sin(u * PI) + 6.0 * sin(_t * 2.0))
-	c.draw_set_transform(at * _k, -0.06 - 0.1 * cos(u * PI), Vector2(_k, _k) * 0.9)
-	# a trail of sparks behind
-	for j in range(12):
-		var a := 1.0 - j / 12.0
-		_dot(c, _soft, Vector2(-42.0 - j * 13.0, 8.0 + 5.0 * sin(_t * 6.0 + j * 1.3)), 3.0 + 4.0 * a, Color(1.0, 0.9, 0.55, 0.8 * a * (0.6 + 0.4 * sin(_t * 9.0 + j * 2.1))))
-	# the sleigh
-	c.draw_colored_polygon(PoolVector2Array([Vector2(-26, 4), Vector2(-31, -17), Vector2(-23, -17), Vector2(-18, -6), Vector2(8, -6), Vector2(15, -15), Vector2(22, -12), Vector2(17, 4)]), NIGHT)
-	c.draw_polyline(PoolVector2Array([Vector2(-30, 11), Vector2(16, 11), Vector2(24, 7), Vector2(27, 1)]), NIGHT, 2.0, true)
-	c.draw_line(Vector2(-18, 4), Vector2(-18, 11), NIGHT, 1.5)
-	c.draw_line(Vector2(8, 4), Vector2(8, 11), NIGHT, 1.5)
-	_dot(c, _disc, Vector2(-21, -17), 8.0, Color(0.16, 0.09, 0.06, 0.95))  # the sack
-	_dot(c, _disc, Vector2(-5, -13), 8.0, Color(0.5, 0.05, 0.09))          # Santa
-	_dot(c, _disc, Vector2(-2, -24), 4.6, Color(0.5, 0.36, 0.3))
-	c.draw_colored_polygon(PoolVector2Array([Vector2(-7, -26), Vector2(2, -27), Vector2(-10, -37)]), Color(0.6, 0.07, 0.1))
-	_dot(c, _disc, Vector2(-10, -37), 2.0, Color(0.9, 0.93, 1.0))
-	# the reindeer, galloping
+	var at := Vector2(lerp(-300.0, _wref + 300.0, u), 190.0 - 75.0 * sin(u * PI) + 6.0 * sin(_t * 2.0))
+	c.draw_set_transform(at * _k, -0.07 - 0.1 * cos(u * PI), Vector2(_k, _k) * 1.2)
+	# the trail: soft gold dust, and stars that wink out
+	for j in range(16):
+		var a := 1.0 - j / 16.0
+		var p := Vector2(-46.0 - j * 12.0, 9.0 + 6.0 * sin(_t * 5.0 + j * 1.3) - j * 0.8)
+		var tw: float = 0.55 + 0.45 * sin(_t * 9.0 + j * 2.1)
+		_dot(c, _soft, p, 5.0 + 9.0 * a, Color(1.0, 0.86, 0.45, a * tw))
+		if j % 3 == 0:
+			_spark(c, p + Vector2(4.0, -6.0 * tw), 3.0 + 5.0 * a * tw, Color(1.0, 0.97, 0.8, min(1.0, 1.4 * a * tw)))
+	# the team: three pairs (the far one of each pair a little behind and darker), Rudolph leading
+	var lead := Vector2(190.0, -16.0)
+	c.draw_polyline(PoolVector2Array([Vector2(20, -13), Vector2(60, -9), Vector2(100, -12), Vector2(140, -12), lead + Vector2(-6, 2)]), Color(0.3, 0.16, 0.08), 1.2, true)
 	for i in range(3):
-		var bob := 2.5 * sin(_t * 9.0 + i * 1.1)
-		var body := Vector2(52.0 + i * 38.0, -6.0 + bob)
-		_ellipse(c, body, 13.0, 5.5, NIGHT)
-		c.draw_colored_polygon(PoolVector2Array([body + Vector2(8, -3), body + Vector2(16, -15), body + Vector2(20, -13), body + Vector2(13, 2)]), NIGHT)
-		_dot(c, _disc, body + Vector2(19, -15), 3.6, NIGHT)
-		c.draw_line(body + Vector2(18, -18), body + Vector2(15, -26), NIGHT, 1.3, true)
-		c.draw_line(body + Vector2(16, -22), body + Vector2(12, -24), NIGHT, 1.2, true)
-		c.draw_line(body + Vector2(19, -18), body + Vector2(21, -26), NIGHT, 1.3, true)
-		var swing := sin(_t * 9.0 + i * 1.1)
-		c.draw_line(body + Vector2(9, 3), body + Vector2(9.0 + 9.0 * swing, 15), NIGHT, 1.6, true)
-		c.draw_line(body + Vector2(6, 3), body + Vector2(6.0 + 6.0 * swing, 14), NIGHT, 1.6, true)
-		c.draw_line(body + Vector2(-9, 3), body + Vector2(-9.0 - 9.0 * swing, 15), NIGHT, 1.6, true)
-		c.draw_line(body + Vector2(-6, 3), body + Vector2(-6.0 - 6.0 * swing, 14), NIGHT, 1.6, true)
-		if i == 2:
-			_dot(c, _soft, body + Vector2(23, -14), 7.0, Color(1.0, 0.2, 0.2, 0.7))
-			_dot(c, _disc, body + Vector2(23, -14), 1.8, Color(1.0, 0.25, 0.25))
-	c.draw_line(Vector2(18, -10), Vector2(52.0 + 2 * 38.0 + 16.0, -18), Color(NIGHT.r, NIGHT.g, NIGHT.b, 0.7), 1.0, true)
+		var x := 62.0 + i * 42.0
+		_reindeer(c, Vector2(x + 7.0, -13.0), i * 1.1 + 0.6, 0.86, 0.55, false)
+		_reindeer(c, Vector2(x, -8.0), i * 1.1, 1.0, 1.0, false)
+	_reindeer(c, lead, 3.6, 1.0, 1.0, true)
+	# the sleigh: runners with a curl in front, a red body with gold trim
+	var run := PoolVector2Array()
+	for j in range(9):
+		var a := -PI * 0.5 + j * PI * 0.16
+		run.append(Vector2(26.0 + cos(a) * 7.0, 5.0 + sin(a) * 7.0))
+	c.draw_polyline(PoolVector2Array([Vector2(-36, 12), Vector2(26, 12)]), SLEIGH_GOLD, 2.2, true)
+	c.draw_polyline(run, SLEIGH_GOLD, 2.0, true)
+	c.draw_line(Vector2(-22, 4), Vector2(-22, 12), SLEIGH_GOLD.darkened(0.3), 1.6)
+	c.draw_line(Vector2(10, 4), Vector2(10, 12), SLEIGH_GOLD.darkened(0.3), 1.6)
+	# the sack behind Santa, presents sticking out of it
+	c.draw_rect(Rect2(-33, -34, 7, 7), Color(0.2, 0.55, 0.9))
+	c.draw_rect(Rect2(-25, -37, 8, 8), Color(0.95, 0.75, 0.25))
+	c.draw_line(Vector2(-21, -37), Vector2(-21, -29), Color(0.8, 0.15, 0.2), 1.4)
+	_ellipse(c, Vector2(-25, -19), 12.0, 11.0, Color(0.36, 0.22, 0.12))
+	_ellipse(c, Vector2(-27, -22), 8.0, 6.5, Color(0.5, 0.33, 0.19))
+	c.draw_polygon(PoolVector2Array([Vector2(-34, 5), Vector2(-39, -20), Vector2(-33, -24), Vector2(-27, -8), Vector2(6, -8), Vector2(14, -20), Vector2(24, -18), Vector2(21, -2), Vector2(14, 5)]),
+		PoolColorArray([SLEIGH_RED.darkened(0.45), SLEIGH_RED, SLEIGH_RED.lightened(0.15), SLEIGH_RED, SLEIGH_RED, SLEIGH_RED.lightened(0.2), SLEIGH_RED.lightened(0.1), SLEIGH_RED.darkened(0.2), SLEIGH_RED.darkened(0.45)]))
+	c.draw_polyline(PoolVector2Array([Vector2(-39, -20), Vector2(-33, -24), Vector2(-27, -8), Vector2(6, -8), Vector2(14, -20), Vector2(24, -18)]), SLEIGH_GOLD, 1.6, true)
+	c.draw_polyline(PoolVector2Array([Vector2(-32, 1), Vector2(16, 1)]), SLEIGH_GOLD.darkened(0.2), 1.2, true)
+	# Santa: red coat with white fur, a belt, an arm out to the reins, beard, hat streaming back
+	_ellipse(c, Vector2(-7, -17), 9.5, 10.5, Color(0.8, 0.09, 0.13))
+	_ellipse(c, Vector2(-9, -20), 6.0, 6.5, Color(0.93, 0.2, 0.22))
+	c.draw_line(Vector2(-16, -12), Vector2(2, -12), Color(0.07, 0.07, 0.09), 2.4)
+	c.draw_rect(Rect2(-8.5, -13.8, 3.6, 3.6), SLEIGH_GOLD)
+	c.draw_line(Vector2(-3, -20), Vector2(14, -15), Color(0.8, 0.09, 0.13), 4.0, true)
+	c.draw_line(Vector2(12.5, -15.5), Vector2(15.5, -14.5), Color(1, 1, 1), 4.6, true)
+	_dot(c, _disc, Vector2(18.5, -13.5), 2.6, Color(0.1, 0.1, 0.12))
+	_dot(c, _disc, Vector2(-3, -30), 5.2, Color(0.96, 0.78, 0.66))
+	c.draw_colored_polygon(PoolVector2Array([Vector2(-7.5, -29), Vector2(2.5, -29.5), Vector2(1.5, -22), Vector2(-3, -19), Vector2(-7, -23)]), Color(0.97, 0.98, 1.0))
+	_dot(c, _disc, Vector2(1.6, -30.5), 1.3, Color(0.95, 0.5, 0.45))
+	_dot(c, _disc, Vector2(-0.6, -31.8), 0.8, Color(0.08, 0.08, 0.1))
+	var flap: float = 2.0 * sin(_t * 7.0)
+	c.draw_colored_polygon(PoolVector2Array([Vector2(-8, -33), Vector2(2, -34), Vector2(-6, -41), Vector2(-17, -40.0 + flap)]), Color(0.86, 0.1, 0.14))
+	c.draw_line(Vector2(-8.5, -33), Vector2(2.5, -34), Color(1, 1, 1), 3.2, true)
+	_dot(c, _disc, Vector2(-18, -40.0 + flap), 2.6, Color(1, 1, 1))
+
+# a four-pointed spark
+func _spark(c: Control, p: Vector2, s: float, col: Color):
+	if s < 0.6:
+		return
+	var w := s * 0.22
+	c.draw_colored_polygon(PoolVector2Array([p + Vector2(0, -s), p + Vector2(w, -w), p + Vector2(s, 0), p + Vector2(w, w), p + Vector2(0, s), p + Vector2(-w, w), p + Vector2(-s, 0), p + Vector2(-w, -w)]), col)
+
+# one reindeer at a gallop, facing right. "shade": 1 the near one of a pair, less for the
+# far one (darker, as in the other's shadow). Rudolph has the red nose, glowing.
+func _reindeer(c: Control, at: Vector2, phase: float, size: float, shade: float, rudolph: bool):
+	var run := _t * 9.5 + phase
+	var body := at + Vector2(0, 2.2 * sin(run)) 
+	var coat: Color = DEER_DARK.linear_interpolate(DEER, shade)
+	var dark: Color = DEER_DARK.linear_interpolate(DEER.darkened(0.45), shade)
+	# legs: the front pair reaches forward as the hind pair kicks back, then they gather
+	var reach := sin(run)
+	for leg in [[-9.0, -1.0, 0.0], [-6.5, -1.0, 0.5], [7.5, 1.0, 0.25], [10.0, 1.0, 0.75]]:
+		var swing: float = sin(run + float(leg[2]) * 1.4) * float(leg[1])
+		var hip: Vector2 = body + Vector2(float(leg[0]), 3.0) * size
+		var knee: Vector2 = hip + Vector2(5.5 * swing * reach, 6.5) * size
+		var hoof: Vector2 = knee + Vector2(6.5 * swing - 2.0 * float(leg[1]), 6.0 - 2.0 * abs(swing)) * size
+		c.draw_polyline(PoolVector2Array([hip, knee, hoof]), dark, 2.0 * size, true)
+		_dot(c, _disc, hoof, 1.3 * size, Color(0.05, 0.04, 0.04))
+	# tail, body with a paler belly, neck and chest
+	c.draw_colored_polygon(PoolVector2Array([body + Vector2(-12, -3) * size, body + Vector2(-17, -6) * size, body + Vector2(-13, 1) * size]), Color(0.9, 0.86, 0.78).darkened(0.4 * (1.0 - shade)))
+	_ellipse(c, body, 13.5 * size, 6.0 * size, dark)
+	_ellipse(c, body + Vector2(0, -1.2) * size, 12.5 * size, 4.6 * size, coat)
+	var head := body + Vector2(19.0, -15.0 + 1.2 * sin(run + 0.6)) * size
+	c.draw_polygon(PoolVector2Array([body + Vector2(6, -4) * size, head + Vector2(-3, -1) * size, head + Vector2(1.5, 3) * size, body + Vector2(13, 2) * size]), PoolColorArray([coat, coat, dark, dark]))
+	c.draw_colored_polygon(PoolVector2Array([body + Vector2(9, -1) * size, body + Vector2(13.5, 2.5) * size, body + Vector2(8, 4) * size]), Color(0.9, 0.86, 0.78).darkened(0.4 * (1.0 - shade)))
+	# the harness: a red collar with a gold bell
+	c.draw_line(body + Vector2(9.5, -6.5) * size, body + Vector2(13.5, 1.5) * size, Color(0.85, 0.12, 0.16).darkened(0.4 * (1.0 - shade)), 2.2 * size, true)
+	_dot(c, _disc, body + Vector2(13.0, 2.0) * size, 1.5 * size, SLEIGH_GOLD.darkened(0.4 * (1.0 - shade)))
+	# antlers, ear, head with its muzzle
+	var horn: Color = Color(0.78, 0.66, 0.46).darkened(0.45 * (1.0 - shade))
+	for k in [0.0, 2.2]:
+		var root: Vector2 = head + Vector2(-1.5 + float(k), -2.5) * size
+		c.draw_polyline(PoolVector2Array([root, root + Vector2(-2.5, -6) * size, root + Vector2(-1.0, -11) * size]), horn, 1.3 * size, true)
+		c.draw_line(root + Vector2(-2.5, -6) * size, root + Vector2(1.5, -8.5) * size, horn, 1.1 * size, true)
+		c.draw_line(root + Vector2(-1.8, -3.5) * size, root + Vector2(-5.0, -6.0) * size, horn, 1.1 * size, true)
+	c.draw_colored_polygon(PoolVector2Array([head + Vector2(-3.0, -2.0) * size, head + Vector2(-6.5, -4.5) * size, head + Vector2(-3.5, 0.5) * size]), dark)
+	_ellipse(c, head, 4.2 * size, 3.2 * size, coat)
+	_ellipse(c, head + Vector2(4.2, 1.2) * size, 3.2 * size, 2.2 * size, coat.lightened(0.12))
+	_dot(c, _disc, head + Vector2(0.8, -0.8) * size, 0.8 * size, Color(0.03, 0.03, 0.04))
+	if rudolph:
+		_dot(c, _soft, head + Vector2(7.2, 1.0) * size, 9.0 + 2.0 * sin(_t * 6.0), Color(1.0, 0.2, 0.15, 0.85))
+		_dot(c, _disc, head + Vector2(7.2, 1.0) * size, 1.9 * size, Color(1.0, 0.3, 0.25))
+	else:
+		_dot(c, _disc, head + Vector2(7.0, 1.0) * size, 1.1 * size, Color(0.05, 0.04, 0.04))

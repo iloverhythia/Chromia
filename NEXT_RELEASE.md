@@ -57,3 +57,4 @@ in scripts/Savia.gd and empties this list.
 - Pass all 25 Christmas maps before the year ends and you get the Christmas 2026 badge, the Christmas 2026 card (lights round it and falling snow) and a Christmas wreath frame for your profile picture, in the game and on the website.
 - The Christmas menu background is dimmer, so the menu in front of it is easier to read, and sharper: clearer mountain faces, northern lights in distinct rays, more stars.
 - December's festive menu song starts as soon as it has downloaded, instead of waiting for the song that was playing to end.
+- Santa's flyby in the Christmas menu is drawn in detail: a red sleigh on gold runners, Santa with his beard and hat, a sack of presents, reindeer in pairs with Rudolph in front, a trail of gold sparks.
