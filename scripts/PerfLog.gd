@@ -271,6 +271,66 @@ func _hitch(gap: float, script_ms: float, physics_ms: float, nodes: int, scene_c
 	_trail_in_sec += 1
 	if _trail_in_sec <= TRAIL_HITCHES_PER_SEC:
 		Rhythia.trail("perf: " + line.replace("\n    ", " | "))
+	# A menu that keeps hitching (a crash report of nov26: the menu got slower every second for
+	# 15 s, then hung, with almost none of it in the scripts' own frame time): once a minute at
+	# most, what's piling up, so the next report says what it was
+	if not _in_map:
+		var now := OS.get_ticks_msec()
+		_menu_hitch_times.append(now)
+		while not _menu_hitch_times.empty() and now - int(_menu_hitch_times[0]) > 5000:
+			_menu_hitch_times.pop_front()
+		if _menu_hitch_times.size() >= 10 and now - _menu_snapshot_at > 60000:
+			_menu_snapshot_at = now
+			var snap := slow_menu_snapshot()
+			_write(snap)
+			Rhythia.trail("perf: " + snap.replace("\n    ", " | "))
+
+var _menu_hitch_times := []
+var _menu_snapshot_at := -100000
+
+# What a slow menu is made of right now: which pages show, how many nodes and visible controls,
+# the scripts with the most nodes, and how much is hooked to every frame (idle_frame, timers):
+# work run from signals and deferred calls doesn't show in the scripts' frame time
+func slow_menu_snapshot() -> String:
+	var tree := get_tree()
+	var counts := {}
+	var visible_controls := [0]
+	var total := [0]
+	_count_nodes(tree.root, counts, visible_controls, total, 0)
+	var by_script := []
+	for k in counts:
+		by_script.append([counts[k], k])
+	by_script.sort_custom(self, "_more_first")
+	var top := []
+	for i in range(min(8, by_script.size())):
+		top.append("%s x%d" % [String(by_script[i][1]).get_file(), int(by_script[i][0])])
+	var pages := []
+	var cs = tree.current_scene
+	var main = cs.get_node_or_null("Main") if cs != null else null
+	if main != null:
+		for c in main.get_children():
+			if c is CanvasItem and c.visible:
+				pages.append(String(c.name))
+	var idle := tree.get_signal_connection_list("idle_frame").size()
+	var phys := tree.get_signal_connection_list("physics_frame").size()
+	var drawn := VisualServer.get_signal_connection_list("frame_post_draw").size()
+	return "SLOW MENU: %d hitches in 5 s; showing: %s; nodes %d, visible controls %d; hooked to every frame: idle_frame %d, physics_frame %d, frame_post_draw %d\n    most nodes by script: %s" % [
+		_menu_hitch_times.size(), PoolStringArray(pages).join(", ") if not pages.empty() else "?", total[0], visible_controls[0], idle, phys, drawn,
+		PoolStringArray(top).join(", ")]
+
+func _count_nodes(n: Node, counts: Dictionary, visible_controls: Array, total: Array, depth: int):
+	total[0] += 1
+	if n is CanvasItem and n.is_visible_in_tree():
+		visible_controls[0] += 1
+	var sc = n.get_script()
+	if sc != null and sc.resource_path != "":
+		counts[sc.resource_path] = int(counts.get(sc.resource_path, 0)) + 1
+	if depth < 64:
+		for c in n.get_children():
+			_count_nodes(c, counts, visible_controls, total, depth + 1)
+
+static func _more_first(a, b) -> bool:
+	return int(a[0]) > int(b[0])
 
 func _summary(now_ms: int):
 	var secs: float = (now_ms - _sum_at) / 1000.0

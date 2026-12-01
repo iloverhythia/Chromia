@@ -2,15 +2,15 @@
 
 importer="texture"
 type="StreamTexture"
-path="res://.import/cover.png-1ae58ca4d59e20d5b4b05120b0f76965.stex"
+path="res://.import/logo_xmas.png-5d8ac0e6e9562abda1a3aca9f6e62d29.stex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/worlds/chromia/aurora/cover.png"
-dest_files=[ "res://.import/cover.png-1ae58ca4d59e20d5b4b05120b0f76965.stex" ]
+source_file="res://assets/images/seasonal/logo_xmas.png"
+dest_files=[ "res://.import/logo_xmas.png-5d8ac0e6e9562abda1a3aca9f6e62d29.stex" ]
 
 [params]
 

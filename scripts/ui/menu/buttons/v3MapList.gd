@@ -197,6 +197,12 @@ func _process(delta):
 				call_deferred("pg_up")
 
 	pt += delta
+	# (asking the window system is slow on some PCs, about a millisecond on
+	# Linux: twice a second is enough to notice a resize)
+	_win_check += delta
+	if _win_check < 0.5:
+		return
+	_win_check = 0.0
 	if OS.window_maximized != was_maximized or OS.window_fullscreen != was_fullscreen:
 		was_maximized = OS.window_maximized
 		was_fullscreen = OS.window_fullscreen
@@ -254,6 +260,7 @@ func load_pg(select_cur: bool = false):
 	size_list()
 	for n in btns: n.queue_free()
 	btns.clear()
+	_tl_settled = false
 
 	if grid != null:
 		cur_map = int(clamp(cur_map, 0, max(disp.size() - 1, 0)))
@@ -426,7 +433,144 @@ func build_list():
 		append_filtering_favorites(disp, logic)
 		append_filtering_favorites(disp, amogus)
 		append_filtering_favorites(disp, unknown)
-	_motd_first()
+	_advent_first()
+	if not christmas_view:
+		_motd_first()
+
+# The Christmas maps (LobbyManager.advent: December's 25 maps, one a day) are their own
+# difficulty, "Christmas", in red and green. The Filters' C button (diffSort.gd, under the
+# other difficulties) shows them and nothing else: all 25 days in order, the days that
+# haven't come yet as locked rows. Without it, the maps whose day has come sit above every
+# other map, in the order of their days.
+var christmas_view := false
+var _advent_songs := {} # Song -> its day
+var _xmas_stubs := {}   # a row that is no map (a locked day, a map you don't have): what it says -> its Song
+func _advent_first():
+	_advent_songs = {}
+	var lm = get_node_or_null("/root/LobbyManager")
+	if lm == null or not lm.advent_shown():
+		christmas_view = false
+		return
+	var by_day := {}
+	for s in songs:
+		if s == null:
+			continue
+		var day: int = lm.advent_day_of(String(s.id))
+		if day > 0 and not by_day.has(day) and (not s.is_broken or show_broken_maps):
+			by_day[day] = s
+	if christmas_view:
+		disp = []
+		for d in lm.advent.get("days", []):
+			if not (d is Dictionary):
+				continue
+			var day: int = int(d.get("day", 0))
+			if by_day.has(day):
+				_advent_songs[by_day[day]] = day
+				disp.append(by_day[day])
+			else:
+				disp.append(_xmas_stub(d))
+		return
+	var found := []
+	for day in by_day:
+		var s = by_day[day]
+		if (_st != "" or _at != "") and not ((_st == "" or s.lname().find(_st) != -1) and (_at == "" or s.creator.to_lower().find(_at) != -1)):
+			continue
+		_advent_songs[s] = day
+		found.append([day, s])
+	found.sort_custom(self, "_by_day_desc")
+	for f in found:
+		disp.erase(f[1])
+		disp.push_front(f[1])
+
+# a day's row when there is no map to show for it: its day is still to come, no map has
+# been picked, or you don't have the map. It can't be selected (Savia.select_song says why).
+func _xmas_stub(d: Dictionary) -> Song:
+	var day: int = int(d.get("day", 0))
+	var name: String = Globals.s(d.get("song_name", ""))
+	var lm = get_node_or_null("/root/LobbyManager")
+	var opens: String = lm.advent_opens(day) if lm != null else ""
+	var title: String = ("Locked  -  opens " + opens) if opens != "" else "Locked"
+	var why: String = ("Day %d opens %s." % [day, opens]) if opens != "" else ("Day %d isn't open yet." % day)
+	var locked := true
+	if bool(d.get("unlocked", false)):
+		locked = false
+		if name == "":
+			title = "No map picked yet"
+			why = "No map has been picked for day %d yet." % day
+		else:
+			title = name
+			why = "You don't have \"%s\" yet: get it from the Content Browser's maps or the website's Maps page." % name
+	var key := "%d|%s|%s" % [day, title, str(locked)]
+	if _xmas_stubs.has(key):
+		return _xmas_stubs[key]
+	var s := Song.new("christmas_day_%d" % day, title, "Christmas")
+	s.set_meta("xmas_stub", why)
+	s.set_meta("xmas_day", day)
+	s.set_meta("xmas_locked", locked)
+	_xmas_stubs[key] = s
+	return s
+
+func _by_day_desc(a, b) -> bool:
+	return a[0] > b[0]
+
+func _on_advent_changed():
+	if is_inside_tree():
+		reload_to_current_page()
+
+# a Christmas map's button: red or green by its day, "CHRISTMAS" and the day on it
+const XMAS_RED := Color(0.89, 0.19, 0.25)
+const XMAS_GREEN := Color(0.09, 0.64, 0.35)
+func _mark_christmas(btn: Panel, day: int, locked: bool = false):
+	# red and green together: the button's own outline goes red, a green one sits just
+	# inside it, and the two colours share the tag
+	var red: Color = XMAS_RED.darkened(0.5) if locked else XMAS_RED
+	var green: Color = XMAS_GREEN.darkened(0.5) if locked else XMAS_GREEN
+	btn.self_modulate = red
+	var inner := Panel.new()
+	inner.name = "ChristmasGreen"
+	inner.mouse_filter = MOUSE_FILTER_IGNORE
+	inner.set_anchors_and_margins_preset(Control.PRESET_WIDE)
+	inner.margin_left = 6
+	inner.margin_top = 6
+	inner.margin_right = -6
+	inner.margin_bottom = -6
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0, 0, 0, 0)
+	sb.border_color = green
+	sb.set_border_width_all(5)
+	inner.add_stylebox_override("panel", sb)
+	btn.add_child(inner)
+	btn.move_child(inner, 0)
+	var lm = get_node_or_null("/root/LobbyManager")
+	var state := "  -  LOCKED" if locked else ("  -  DONE" if lm != null and lm.advent_done(day) else "")
+	var row := HBoxContainer.new()
+	row.name = "ChristmasTag"
+	row.mouse_filter = MOUSE_FILTER_IGNORE
+	row.alignment = BoxContainer.ALIGN_END
+	row.add_constant_override("separation", 0)
+	row.anchor_left = 1
+	row.anchor_right = 1
+	row.margin_left = -320
+	row.margin_right = -16
+	row.margin_top = 12
+	var font = null
+	var nf = btn.get_node("Name").get_font("font")
+	if nf is DynamicFont:
+		font = nf.duplicate()
+		font.size = int(max(12, nf.size * 0.7))
+	var parts := [["CHRIST", red.lightened(0.4)], ["MAS", green.lightened(0.45)], ["  -  DAY %d" % day, red.lightened(0.4)], [state, green.lightened(0.45)]]
+	for p in parts:
+		if String(p[0]) == "":
+			continue
+		var l := Label.new()
+		l.text = p[0]
+		l.mouse_filter = MOUSE_FILTER_IGNORE
+		l.add_color_override("font_color", p[1])
+		l.add_color_override("font_color_shadow", Color(0, 0, 0, 0.8))
+		if font != null:
+			l.add_font_override("font", font)
+		row.add_child(l)
+	btn.add_child(row)
 
 # The Map of the Day (LobbyManager.motd_song_id) at the very top, whatever the
 # sort and filters (only a search for something else leaves it out)
@@ -608,6 +752,7 @@ func reset_filters():
 	update_search_flip_name(false)
 	update_search_xponly(false)
 	update_search_embossed(false)
+	Rhythia.last_search_embossed_only = false
 	update_search_unranked(false)
 	Rhythia.last_search_completed = 0
 	update_search_completed(0)
@@ -684,6 +829,11 @@ func make_song_button(id: int = -1):
 	btn.get_node("Cloud").visible = map.is_online
 	if map == _motd_song:
 		_mark_motd(btn)
+	elif _advent_songs.has(map):
+		_mark_christmas(btn, _advent_songs[map])
+	elif map.has_meta("xmas_stub"):
+		_mark_christmas(btn, int(map.get_meta("xmas_day")), bool(map.get_meta("xmas_locked")))
+		btn.get_node("Name").modulate = Color(1, 1, 1, 0.55 if bool(map.get_meta("xmas_locked")) else 0.85)
 	rbtn.disabled = false
 	rbtn.connect("pressed", self, "on_pressed", [id, map])
 
@@ -724,6 +874,7 @@ func pg_up():
 	if grid != null: return
 	if cur_map < 0 or btns.empty(): return
 	cur_map -= 1
+	_tl_settled = false
 
 	$Press.play()
 	var out: Panel = btns.pop_back()
@@ -740,6 +891,7 @@ func pg_down():
 	if grid != null or btns.empty(): return
 	if cur_map >= disp.size() - 1: return
 	cur_map += 1
+	_tl_settled = false
 
 	$Press.play()
 	var out: Panel = btns.pop_front()
@@ -762,8 +914,15 @@ func tween_in(p: Panel):
 # Runs every physics frame: eases each button toward its width. (It used to
 # start a new tween per button per frame, thousands a second, many aimed at
 # buttons that were already being freed when the list rebuilt.)
+# (the buttons' widths ease to their place; once all are there it stops
+# looking, 120 times a second, until the list moves or is built again)
+var _tl_settled := false
+var _win_check := 0.0
 func tween_length():
+	if _tl_settled:
+		return
 	var mid: int = (next_index() - prev_index()) / 2
+	var moved := false
 	for i in btns.size():
 		var b = btns[i]
 		if not is_instance_valid(b) or b.is_queued_for_deletion():
@@ -772,6 +931,8 @@ func tween_length():
 		var cur: Vector2 = b.rect_min_size
 		if cur.distance_squared_to(target) > 0.25:
 			b.rect_min_size = cur.linear_interpolate(target, 0.25)
+			moved = true
+	_tl_settled = not moved
 
 
 func _input(ev: InputEvent):
@@ -1025,6 +1186,8 @@ func _ready():
 			lobby_manager.connect("ranked_maps_received", self, "_on_ranked_maps_received")
 		if not lobby_manager.is_connected("motd_changed", self, "_on_motd_changed"):
 			lobby_manager.connect("motd_changed", self, "_on_motd_changed")
+		if not lobby_manager.is_connected("advent_changed", self, "_on_advent_changed"):
+			lobby_manager.connect("advent_changed", self, "_on_advent_changed")
 		lobby_manager.list_ranked_maps()
 		lobby_manager.get_motd()
 
@@ -1040,6 +1203,7 @@ func _exit_tree():
 
 func size_list():
 	size_x = get_viewport_rect().size.x / 2.8
+	_tl_settled = false
 	$"..".rect_min_size.x = size_x
 
 func _load_covers():

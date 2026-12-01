@@ -1,10 +1,10 @@
 extends Reference
 # Offline level system, like BeatLeader's: every play gives experience (even a
 # fail), levels go up to 100, and at 100 you can Prestige, which resets your
-# level. There are 10,000 prestiges, each with its own badge
+# level. There are 100,000 prestiges, each with its own badge
 # (scripts/ui/PrestigeBadge.gd). The first ten make every next level cost 20%
 # more; from the tenth on the cost stays where it is (x6.19), or the numbers
-# would run away long before 10,000. At prestige 10,000, the last one, the
+# would run away long before 100,000. At prestige 100,000, the last one, the
 # level doesn't stop at 100 any more: it goes on for good.
 # Saved in user://level.json.
 #
@@ -12,14 +12,16 @@ extends Reference
 #   (500 + 50 * level) * 1.2 ^ min(prestige, 10)
 # Experience for a play (BeatLeader computes it on their server; this is ours):
 #   ~2 per second actually played, x a star bonus, x an accuracy factor,
-#   x1.5 for a pass.
+#   x1.5 for a pass; then x speed² and x the hard mods' bonus (Savia.gd
+#   _award_level_exp). The parts of a map that can be skipped don't count,
+#   skipped or not, and a map with under 20 notes gives none.
 
 signal changed
 
 const SAVE_PATH = "user://level.json"
 const META_KEY = "chromia_level_store"
 const MAX_LEVEL = 100 # (below the last prestige)
-const MAX_PRESTIGE = 10000
+const MAX_PRESTIGE = 100000
 const COST_PRESTIGES = 10 # the level cost grows up to this prestige
 const NO_END = 2000000000
 

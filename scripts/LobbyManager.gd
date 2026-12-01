@@ -33,6 +33,9 @@ signal map_publish_complete(song_id)
 signal ranked_maps_received(song_ids)
 signal motd_changed() # Map of the Day: motd_song_id, motd_name, motd_completed, motd_count
 signal admin_motd_result(ok, reason)
+signal motd_list_received(op, ok, error, song_name, list) # the list of Maps of the Day to come (MotdList.gd)
+signal advent_changed() # the Christmas maps: advent (the 25 days, which are open, which you've done)
+signal advent_pick_result(ok, error, song_name) # (breck's changes to the days: AdventWindow.gd)
 # the Spectate tab
 signal online_players_received(list, you)
 signal cards_received(cards, chosen) # (Inventory & Misc > Cards: scripts/ui/CardsMenu.gd)
@@ -401,7 +404,8 @@ func set_card(id: String):
 	_ensure_connected_then_send({"type": "set_card", "id": id, "client_id": Rhythia.cid})
 
 # --- the casino window (scripts/ui/CasinoWindow.gd): the Discord casino's chips and
-# games (savia_web casino.js gameApi). op: state, daily, bet, play, step, give, top, help
+# games (savia_web casino.js gameApi). op: state, daily, bet, play, step, give, top, help,
+# profile, achievements, badge, items, buy, use, weekly, cashback, duels, duel, duel_answer, duel_pick
 func casino_send(op: String, payload: Dictionary = {}):
 	var m := {"type": "casino", "op": op, "client_id": Rhythia.cid}
 	for k in payload:
@@ -534,6 +538,72 @@ func admin_set_motd(song_id: String, song_name: String, xp: int, content_hash: S
 	var m := {"type": "admin_set_motd", "admin_key": _admin_key, "song_id": song_id, "song_name": song_name.substr(0, 200), "content_hash": content_hash}
 	if xp > 0:
 		m["xp"] = xp
+	_ensure_connected_then_send(m)
+
+# staff with the ranking permission: the list of maps of the day to come. {}
+# asks for it; a change: {op = "add" / "remove" / "move" / "sort", ...}. The
+# answer (motd_list_received) has the list as it is then.
+func motd_list_op(change: Dictionary):
+	if not has_perm("ranking"):
+		return
+	var m := change.duplicate()
+	m["type"] = "admin_motd_list"
+	_ensure_connected_then_send(m)
+
+# ---- The Christmas maps (savia_web src/advent.js): December's 25 maps, one a day.
+# advent: the server's view: on, today, total, days [{day, unlocked, picked, song_id,
+# song_name, done, unlocks_at}], done, complete, can_pick. Empty until the server says.
+var advent: Dictionary = {}
+var _advent_days: Dictionary = {} # an open day's map (the server's key) -> its day
+var _advent_told := false
+
+func get_advent():
+	_ensure_connected_then_send({"type": "get_advent", "client_id": Rhythia.cid})
+
+func advent_on() -> bool:
+	return bool(advent.get("on", false))
+
+# the Christmas difficulty is in the menu: while the maps are on (nothing of it before)
+func advent_shown() -> bool:
+	return bool(advent.get("on", false))
+
+# The test server only (savia_web advent.js testOp), for the pickers: {op = "day", day}
+# pretends it is that day of December (0: pretending off), {op = "done", day} marks a day
+# done for you (day "all": every day), {op = "reset"} starts your days over.
+func advent_test(change: Dictionary):
+	var m := change.duplicate()
+	m["type"] = "advent_test"
+	_ensure_connected_then_send(m)
+
+# the day (1..25) a map is the Christmas map of, once that day is open; 0: not one
+func advent_day_of(song_id: String) -> int:
+	if _advent_days.empty():
+		return 0
+	return int(_advent_days.get(load("res://scripts/ui/menu/buttons/v3MapList.gd").canon_key(song_id), 0))
+
+# when a day opens, in this computer's own time: "30 Nov, 10:00 PM" ("" when the server
+# hasn't said). The server opens each day at 10 PM Central the evening before its date.
+const _MONTHS := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+func advent_opens(day: int) -> String:
+	for d in advent.get("days", []):
+		if d is Dictionary and int(d.get("day", 0)) == day and float(d.get("unlocks_at", 0)) > 0:
+			var unix: int = int(float(d.unlocks_at) / 1000.0) + int(OS.get_time_zone_info().bias) * 60
+			var t: Dictionary = OS.get_datetime_from_unix_time(unix)
+			var h: int = int(t.hour)
+			return "%d %s, %d:%02d %s" % [int(t.day), _MONTHS[int(t.month) - 1], 12 if h % 12 == 0 else h % 12, int(t.minute), "AM" if h < 12 else "PM"]
+	return ""
+
+func advent_done(day: int) -> bool:
+	for d in advent.get("days", []):
+		if d is Dictionary and int(d.get("day", 0)) == day:
+			return bool(d.get("done", false))
+	return false
+
+# breck: {op = "set", day, song_id, song_name, xp, content_hash}, {op = "clear", day}
+# or {op = "swap", day, to}. The answer is advent_pick_result, and a new advent for everyone.
+func advent_pick(change: Dictionary):
+	var m := change.duplicate()
+	m["type"] = "advent_pick"
 	_ensure_connected_then_send(m)
 
 func is_motd(song_id: String) -> bool:
@@ -729,6 +799,7 @@ func _on_connected(_proto = ""):
 	_send({"type": "hello"})
 	if Rhythia.cid != "":
 		_send({"type": "get_motd", "client_id": Rhythia.cid})
+		_send({"type": "get_advent", "client_id": Rhythia.cid})
 	if presence_supported == 1:
 		_send_presence(true)
 		if _online_subscribed:
@@ -2207,6 +2278,9 @@ func _handle_message(msg: Dictionary):
 			_apply_server_name(msg)
 			if Globals.s(msg.get("type", "")) == "auth_ok":
 				_send({"type": "social_get"}) # (friends and blocked: social_state)
+				# (asked again now that the server knows who this is: the first answer, from
+				# before signing in, has neither your days nor whether you pick the maps)
+				_send({"type": "get_advent", "client_id": Rhythia.cid})
 				_signed_in = true
 				_dm_start()
 			if msg.has("chat_banned"):
@@ -2534,6 +2608,9 @@ func _handle_message(msg: Dictionary):
 		"public_lobbies":
 			emit_signal("public_lobbies_received", msg.get("lobbies", []))
 		"casino":
+			# (a duel challenge while the casino isn't open: said, so it is seen)
+			if Globals.s(msg.get("op", "")) == "nudge" and Globals.s(msg.get("note", "")) != "" and get_tree().root.find_node("CasinoLayer", true, false) == null:
+				Globals.notify(Globals.NOTIFY_INFO, Globals.s(msg.note).substr(0, 200) + " (/casino in the chat)", "Casino", 8)
 			emit_signal("casino_update", msg)
 		"cards":
 			var cl = msg.get("cards", [])
@@ -2622,8 +2699,30 @@ func _handle_message(msg: Dictionary):
 			motd_completed = bool(msg.get("completed", false))
 			motd_count = int(msg.get("count", 0))
 			emit_signal("motd_changed")
+		"advent":
+			advent = msg
+			_advent_days = {}
+			for d in msg.get("days", []):
+				if d is Dictionary and bool(d.get("unlocked", false)) and Globals.s(d.get("song_id", "")) != "":
+					_advent_days[Globals.s(d.song_id)] = int(d.get("day", 0))
+			# (a test build's Christmas menu and song come and go with what the server says,
+			# its pretend switch included: Seasonal.gd)
+			var S = load("res://scripts/ui/menu/Seasonal.gd")
+			if S.set_server(bool(msg.get("on", false))):
+				Rhythia.emit_signal("wave_menu_changed", Rhythia.wave_menu)
+				get_tree().call_group("menu_song", "_season_changed")
+			emit_signal("advent_changed")
+			# (the test server, told once to whoever can switch its pretending: where the switch is)
+			if bool(msg.get("test", false)) and bool(msg.get("can_pick", false)) and not _advent_told:
+				_advent_told = true
+				var td: int = int(msg.get("test_day", 0))
+				Globals.notify(Globals.NOTIFY_INFO, "Test server: %s. The green Christmas button beside the map search opens the calendar; the pretend switch is its bottom row." % (("pretending it's %d December" % td) if td > 0 else "pretending is off"), "Christmas (test)")
+		"advent_pick":
+			emit_signal("advent_pick_result", bool(msg.get("ok", false)), Globals.s(msg.get("error", "")), Globals.s(msg.get("song_name", "")))
 		"admin_motd_ok":
 			emit_signal("admin_motd_result", true, "")
+		"admin_motd_list":
+			emit_signal("motd_list_received", Globals.s(msg.get("op", "")), bool(msg.get("ok", false)), Globals.s(msg.get("error", "")), Globals.s(msg.get("song_name", "")), msg.list if msg.get("list") is Array else [])
 		"admin_motd_denied":
 			emit_signal("admin_motd_result", false, Globals.s(msg.get("reason", "")))
 		"unpublished_ranked_maps":

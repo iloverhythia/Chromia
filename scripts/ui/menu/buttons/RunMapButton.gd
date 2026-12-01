@@ -85,9 +85,18 @@ func files_dropped(files: PoolStringArray, _screen: int):
 		# Import Content (a profile is added as a new one, not loaded over yours)
 		var content := PoolStringArray()
 		var rest := PoolStringArray()
+		# text maps ("audioid,x|y|ms,...", like Roblox's) and the songs dropped with
+		# them: made into .sspm maps (the song is found by its name: TxtMapImport.gd)
+		var TxtMaps = load("res://scripts/content/TxtMapImport.gd")
+		var txt_maps := []
+		var audio := []
 		for f in files:
 			var e: String = f.get_extension().to_lower()
-			if e == "json" or e == "txt" or e == "obj" or e == "mtl" or e == "glb":
+			if e == "txt" and TxtMaps.is_map_file(f):
+				txt_maps.append(f)
+			elif e == "mp3" or e == "ogg":
+				audio.append(f)
+			elif e == "json" or e == "txt" or e == "obj" or e == "mtl" or e == "glb":
 				content.append(f)
 			elif e == "cskin":
 				# a Chromia skin: shown in Settings > Skins to put on
@@ -100,6 +109,10 @@ func files_dropped(files: PoolStringArray, _screen: int):
 				Globals.notify(Globals.NOTIFY_WARN, "Open Settings once, then drop the file again.", "Import")
 		files = rest
 		var song
+		if not txt_maps.empty():
+			song = TxtMaps.import_maps(get_tree(), txt_maps, audio)
+		elif not audio.empty():
+			Globals.notify(Globals.NOTIFY_WARN, "Drop the song together with its .txt map (or use Content Manager > Add Song).", "Import")
 		for file in files:
 			var ext = file.get_extension().to_lower()
 			if ext == "sspm" or ext == "chrm": # (a Chromia map is a .sspm with its extras in it: ChromiaMap.gd)

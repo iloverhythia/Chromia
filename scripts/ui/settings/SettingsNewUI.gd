@@ -78,6 +78,7 @@ static func install(settings_page: Control):
 
 func _ready():
 	S = load("res://scripts/ui/menu/OnlineStyle.gd").new()
+	_own_colors()
 	anchor_right = 1.0
 	anchor_bottom = 1.0
 	mouse_filter = MOUSE_FILTER_IGNORE
@@ -487,6 +488,34 @@ func _fit_top(hs: ScrollContainer):
 # The Menu Customizer's colours changed (MenuStyle.refresh calls this on the
 # "menu_style" group, many times while a colour is dragged): a moment after the
 # last change everything is styled again with the new colours.
+# Settings > Menu Customizer > Settings menu: this page's own colours, over
+# the ones it takes from the rest of your look (MenuStyle.gd "set_..." keys)
+var _group_border := Color(1, 1, 1, 0.06)
+func _own_colors():
+	var MS = load("res://scripts/ui/menu/MenuStyle.gd")
+	var st: Dictionary = MS.data().style
+	_group_border = MS.get_value("set_group_border")
+	if st.has("set_bg"):
+		S.WINDOW_BG = MS.get_value("set_bg")
+	if st.has("set_group"):
+		S.SECTION_BG = MS.get_value("set_group")
+	if st.has("set_heading"):
+		S.PINK = MS.get_value("set_heading")
+	if st.has("set_text"):
+		var c: Color = MS.get_value("set_text")
+		S.TEXT = Color(c.r, c.g, c.b)
+		S.DIM = S.TEXT.linear_interpolate(Color(0.42, 0.42, 0.46), 0.5) if S.TEXT.v > 0.5 else S.TEXT.lightened(0.3)
+		S.FIELD_TEXT = S.TEXT
+	if st.has("set_control"):
+		var c2: Color = MS.get_value("set_control")
+		S.LILAC = Color(c2.r, c2.g, c2.b)
+		S.ACCENT_HOVER = S.LILAC.lightened(0.25)
+	if st.has("set_field"):
+		S.FIELD_BG = MS.get_value("set_field")
+	if st.has("set_category"):
+		S.BTN_HOVER = MS.get_value("set_category")
+		S.CARD_HOVER = S.BTN_HOVER
+
 func restyle():
 	if _restyle_timer == null:
 		_restyle_timer = Timer.new()
@@ -498,6 +527,7 @@ func restyle():
 
 func _restyle_now():
 	S.retint()
+	_own_colors()
 	_bg.add_stylebox_override("panel", S.flat(S.WINDOW_BG, 0, Color(0, 0, 0, 0), 0))
 	_title.add_color_override("font_color", S.TEXT)
 	var keep: Vector2 = search.rect_min_size
@@ -568,14 +598,14 @@ func _card(g: VBoxContainer):
 func _draw_page(pg: Control):
 	if pg.rect_size.y < 30:
 		return
-	pg.draw_style_box(S.flat(S.SECTION_BG, 5, Color(1, 1, 1, 0.06), 1), Rect2(Vector2.ZERO, pg.rect_size))
+	pg.draw_style_box(S.flat(S.SECTION_BG, 5, _group_border, 1), Rect2(Vector2.ZERO, pg.rect_size))
 
 func _draw_card(g: Control, title: String):
 	var m = g.get_node_or_null("Group")
 	var shut: bool = m != null and m.has_meta("nsu_folded")
 	if g.rect_size.y < 50 and not shut:
 		return # (an empty group)
-	g.draw_style_box(S.flat(S.SECTION_BG, 5, Color(1, 1, 1, 0.06), 1), Rect2(Vector2.ZERO, g.rect_size))
+	g.draw_style_box(S.flat(S.SECTION_BG, 5, _group_border, 1), Rect2(Vector2.ZERO, g.rect_size))
 	var x := 20.0
 	if Rhythia.settings_collapsible:
 		# Collapsible Groups: an arrow, pointing down when open, right when shut

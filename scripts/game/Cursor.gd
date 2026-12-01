@@ -135,7 +135,9 @@ var _pred_frame := false # (placing the cursor for the frame being drawn: the pr
 func _predict_offset() -> Vector2:
 	if not _pred:
 		return Vector2.ZERO
-	var cap: float = get_viewport().get_visible_rect().size.y * 0.04 # (the lead is never far off)
+	# (the lead is never far off: 8% of the screen. At 4% a quick flick hit the
+	# cap and the cursor fell behind the finger just when it mattered most)
+	var cap: float = get_viewport().get_visible_rect().size.y * 0.08
 	return _tp.offset(OS.get_ticks_usec(), Rhythia.mobile_predict_ms / 1000.0, cap, _pred_frame)
 
 func _predicted_mouse() -> Vector2:

@@ -54,8 +54,15 @@ var _cs_colors: Array = []
 var _cs_phase: float = 0.0
 
 const MenuStyle = preload("res://scripts/ui/menu/MenuStyle.gd")
-const PATTERN_IDS := {"grid": 0, "dots": 1, "waves": 2, "hex": 3, "stripes": 4, "stars": 5, "solid": 6}
+const PATTERN_IDS := {"grid": 0, "dots": 1, "waves": 2, "hex": 3, "stripes": 4, "stars": 5, "solid": 6, "void": 6}
+# Void: the menu's colour from the start of the game, plain black (a plain colour, never yours)
+const VOID_COLOR := Color(0.0156863, 0.0156863, 0.0156863)
 var _pattern := ""
+# Christmas (Seasonal.gd): ChristmasScene.gd is the background, whatever the pattern is and
+# also when it is "Off". Seasonal Themes off: the usual one.
+var _winter := false
+var _plain_color := Color(0.13, 0.025, 0.03, 1.0)
+const WINTER_COLOR := Color(0.02, 0.03, 0.08, 1.0)
 var _mat_contour: ShaderMaterial
 var _mat_pattern: ShaderMaterial
 
@@ -114,6 +121,15 @@ func _lowres_size():
 
 # the material for the picked pattern
 func _use_pattern():
+	_winter = preload("res://scripts/ui/menu/Seasonal.gd").christmas()
+	if _winter:
+		# ChristmasScene.gd, put in just in front of this, is the whole background: there is
+		# nothing to work out here, only a dark sheet until it has painted itself
+		_pattern = "winter"
+		_set_mat(null)
+		color = WINTER_COLOR
+		return
+	color = _plain_color
 	_pattern = MenuStyle.bg_pattern()
 	if not PATTERN_IDS.has(_pattern):
 		_pattern = "contour"
@@ -144,8 +160,12 @@ func _pattern_colors() -> Array:
 func _apply_colors(_v = null):
 	_use_pattern()
 	var mat: ShaderMaterial = _cur_mat
-	if mat == null: return
+	if mat == null or _winter: return
 	_cs_colors = []
+	if _pattern == "void":
+		for k in ["c_bg", "c_line", "c_accent"]:
+			mat.set_shader_param(k, VOID_COLOR)
+		return
 	if _pattern != "contour":
 		var pc := _pattern_colors()
 		mat.set_shader_param("c_bg", pc[0])
@@ -207,7 +227,7 @@ func _update_cycle():
 	mat.set_shader_param("minor_color", minor)
 
 func _process(delta):
-	if _lr_vp != null and visible:
+	if _lr_vp != null and visible and not _winter:
 		_lr_frame += 1
 		if _lr_frame % 2 == 0:
 			_lr_vp.render_target_update_mode = Viewport.UPDATE_ONCE
@@ -217,11 +237,19 @@ func _process(delta):
 
 func _apply(_v = null):
 	_apply_colors()
-	visible = Rhythia.wave_menu
-	if Rhythia.wave_menu:
+	visible = Rhythia.wave_menu or _winter
+	if _winter and is_inside_tree():
+		call_deferred("_seasonal_again")
+	if visible:
 		_add_outlines(get_parent())
 	else:
 		_remove_outlines()
+
+# Seasonal Themes turned back on while the menu is open: the snow and the scenery come back
+# (Seasonal.gd; nothing happens when they are there already)
+func _seasonal_again():
+	if is_inside_tree():
+		preload("res://scripts/ui/menu/Seasonal.gd").install(get_parent())
 
 func _outlined_copy(f: DynamicFont) -> DynamicFont:
 	if _outline_copies.has(f):
@@ -264,6 +292,7 @@ func restyle():
 
 func _ready():
 	mouse_filter = MOUSE_FILTER_IGNORE
+	_plain_color = color
 	add_to_group("menu_style")
 	_mat_contour = ShaderMaterial.new()
 	_mat_contour.shader = load("res://assets/shaders/wave_menu.shader")
@@ -287,7 +316,7 @@ func _ready():
 
 var _new_nodes := []
 func _on_node_added(n: Node):
-	if not Rhythia.wave_menu or not (n is Label or n is Button or n is RichTextLabel):
+	if not visible or not (n is Label or n is Button or n is RichTextLabel):
 		return
 	if _new_nodes.empty():
 		call_deferred("_outline_new")

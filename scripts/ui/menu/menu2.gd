@@ -1702,14 +1702,116 @@ func _place_rank_button():
 	ranker_toggle_button.rect_min_size = Vector2(0, 28)
 	ranker_toggle_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	ranker_toggle_button.size_flags_horizontal = 0
+	if row != null and ranker_toggle_button.get_parent() == row:
+		row.call_deferred("queue_sort")
 	_update_rank_button()
 
 # ---- MOTD: today's Map of the Day (admins: the game has the admin key).
 # Next to Rank Map, while a map's screen is open. Ranks the map too (with the
 # Rank panel's XP, or the server's suggestion) when it isn't ranked yet.
 var motd_button: Button = null
+var motd_list_button: Button = null # (the list of the ones to come: MotdList.gd)
+func _update_motd_list_button(lm):
+	var show: bool = lm != null and lm.has_perm("ranking")
+	if motd_list_button == null:
+		var row = get_node_or_null("Main/Maps/MapRegistry/T") if show else null
+		if row == null:
+			return
+		motd_list_button = Button.new()
+		motd_list_button.name = "MotdListButton"
+		motd_list_button.text = "MOTD list"
+		motd_list_button.hint_tooltip = "The Maps of the Day to come: add this map, put them in order, remove one"
+		motd_list_button.rect_min_size = Vector2(0, 28)
+		motd_list_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		motd_list_button.size_flags_horizontal = 0
+		motd_list_button.focus_mode = Control.FOCUS_NONE
+		var like = row.get_node_or_null("Random")
+		if like != null:
+			motd_list_button.theme = like.theme
+		motd_list_button.add_color_override("font_color", Color(1, 0.9, 0.05))
+		motd_list_button.add_color_override("font_color_hover", Color(1, 0.95, 0.4))
+		motd_list_button.connect("pressed", self, "_on_motd_list_pressed")
+		row.add_child(motd_list_button)
+		var search = row.get_node_or_null("Search")
+		if search != null:
+			row.move_child(motd_list_button, search.get_index())
+		lm.connect("motd_list_received", self, "_on_motd_list")
+		row.call_deferred("queue_sort")
+	if motd_list_button.visible != show:
+		motd_list_button.visible = show
+
+func _on_motd_list_pressed():
+	preload("res://scripts/ui/MotdList.gd").open_on(motd_list_button, funcref(self, "_motd_list_add"))
+
+func _motd_list_add():
+	var lm = _get_lobby_manager()
+	if lm == null or Rhythia.selected_song == null:
+		return
+	var m := {op = "add", song_id = String(Rhythia.selected_song.id), song_name = _get_selected_song_name().substr(0, 200), content_hash = Rhythia.selected_song.compute_chart_hash()}
+	var xp := _motd_xp()
+	if xp > 0:
+		m["xp"] = xp
+	lm.motd_list_op(m)
+	lm.publish_map_to_server(String(Rhythia.selected_song.id)) # (everyone can then download it)
+
+func _on_motd_list(op: String, ok: bool, error: String, song_name: String, _list: Array):
+	if op == "add":
+		Globals.notify(Globals.NOTIFY_SUCCEED if ok else Globals.NOTIFY_WARN, "%s is on the Map of the Day list." % song_name if ok else error, "Map of the Day list")
+
+# The Christmas maps (December): a button beside the search box that opens their
+# calendar (AdventWindow.gd), with how many of the 25 you have done on it.
+var advent_button: Button = null
+func _update_advent_button(lm):
+	# (breck sees it before December too: the maps have to be picked before their days come)
+	var show: bool = lm != null and (lm.advent_shown() or bool(lm.advent.get("can_pick", false)))
+	if advent_button == null:
+		if not show:
+			return
+		var row = get_node_or_null("Main/Maps/MapRegistry/T")
+		if row == null:
+			return
+		advent_button = Button.new()
+		advent_button.name = "AdventButton"
+		advent_button.hint_tooltip = "The Christmas maps: a new one opens every day until Christmas. Pass all 25 for a badge, a card and a wreath frame."
+		advent_button.rect_min_size = Vector2(0, 28)
+		advent_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		advent_button.size_flags_horizontal = 0
+		advent_button.focus_mode = Control.FOCUS_NONE
+		var like = row.get_node_or_null("Random")
+		if like != null:
+			advent_button.theme = like.theme
+		# (its own look, so it can't be missed among the grey buttons: dark green, a red edge)
+		var OS_ = preload("res://scripts/ui/menu/OnlineStyle.gd")
+		var box = OS_.flat(Color(0.05, 0.36, 0.2), 4, Color(0.89, 0.19, 0.25), 2, 10, 2)
+		var box_hover = OS_.flat(Color(0.08, 0.46, 0.26), 4, Color(1.0, 0.4, 0.45), 2, 10, 2)
+		advent_button.add_stylebox_override("normal", box)
+		advent_button.add_stylebox_override("hover", box_hover)
+		advent_button.add_stylebox_override("pressed", box_hover)
+		advent_button.add_stylebox_override("focus", StyleBoxEmpty.new())
+		for cname in ["font_color", "font_color_hover", "font_color_pressed"]:
+			advent_button.add_color_override(cname, Color(1, 1, 1))
+		advent_button.connect("pressed", self, "_on_advent_pressed")
+		row.add_child(advent_button)
+		var search = row.get_node_or_null("Search")
+		if search != null:
+			row.move_child(advent_button, search.get_index())
+	if advent_button.visible != show:
+		advent_button.visible = show
+	if show:
+		var text := "Christmas %d/%d" % [int(lm.advent.get("done", 0)), int(lm.advent.get("total", 25))]
+		if bool(lm.advent.get("test", false)) and bool(lm.advent.get("can_pick", false)):
+			# (the test server, for the pickers: the calendar has the pretend switch)
+			text += "  (test: pretend %s)" % ("day %d" % int(lm.advent.get("test_day", 0)) if int(lm.advent.get("test_day", 0)) > 0 else "off")
+		if advent_button.text != text:
+			advent_button.text = text
+
+func _on_advent_pressed():
+	preload("res://scripts/ui/AdventWindow.gd").open_on(advent_button)
+
 func _update_motd_button():
 	var lm = _get_lobby_manager()
+	_update_advent_button(lm)
+	_update_motd_list_button(lm)
 	var show: bool = lm != null and lm.has_admin_key() and _map_screen_open()
 	if motd_button == null:
 		if not show:
@@ -1750,6 +1852,12 @@ func _on_motd_pressed():
 	var lm = _get_lobby_manager()
 	if lm == null or Rhythia.selected_song == null:
 		return
+	var xp := _motd_xp()
+	lm.admin_set_motd(String(Rhythia.selected_song.id), _get_selected_song_name(), xp, Rhythia.selected_song.compute_chart_hash())
+	lm.publish_map_to_server(String(Rhythia.selected_song.id)) # (everyone can then download it)
+	Globals.notify(Globals.NOTIFY_INFO, "Making %s the Map of the Day..." % _get_selected_song_name(), "Map of the Day")
+
+func _motd_xp() -> int:
 	var xp: int = int(ranker_xp_input.value) if ranker_xp_input != null else 0
 	if xp <= 0:
 		# (not ranked yet and no XP set: the server's suggestion, from this
@@ -1759,9 +1867,7 @@ func _on_motd_pressed():
 		if int(song.note_count) > 0 and secs > 0:
 			var nps: float = float(song.note_count) / secs
 			xp = int(clamp(round(0.32 * pow(nps, 1.8) * pow(secs, 0.3)), 1, 10000))
-	lm.admin_set_motd(String(Rhythia.selected_song.id), _get_selected_song_name(), xp, Rhythia.selected_song.compute_chart_hash())
-	lm.publish_map_to_server(String(Rhythia.selected_song.id)) # (everyone can then download it)
-	Globals.notify(Globals.NOTIFY_INFO, "Making %s the Map of the Day..." % _get_selected_song_name(), "Map of the Day")
+	return xp
 
 func _on_motd_result(ok: bool, reason: String):
 	if ok:
@@ -1785,8 +1891,18 @@ func _update_rank_button():
 	if ranker_toggle_button == null or not _panels_embedded:
 		return
 	var show: bool = _map_screen_open()
+	var row = get_node_or_null("Main/Maps/MapRegistry/T")
+	if show and row != null and ranker_toggle_button.get_parent() != row:
+		# (not in the top bar yet: the server said you're a ranker before the
+		# map list was there, so it stayed where it was made, out of sight)
+		_place_rank_button()
+		return
 	if ranker_toggle_button.visible != show:
 		ranker_toggle_button.visible = show
+		# (the bar lays it out again: it could stay "shown" with no room in the
+		# bar, out of sight until Settings and back hid and showed it again)
+		if show and row != null:
+			row.call_deferred("queue_sort")
 	if not show and ranker_panel != null:
 		ranker_panel.visible = false
 

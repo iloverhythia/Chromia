@@ -1123,6 +1123,37 @@ func apply_vr_view(cam: Camera):
 	if typeof(_spec_vr_head) == TYPE_TRANSFORM:
 		cam.global_transform = get_parent().global_transform * _spec_vr_head
 
+# A 9:16 video of a VR replay (WebReplay.gd): from the headset's place the grid
+# was tiny in it, and off to a side when they looked away. The camera stays
+# where their head was, tilted as it was, but turns to the grid and zooms in
+# until the grid, the side panels and the song's title fill the video's middle
+# 4:3, the part a 9:16 video keeps. Wide videos and watching: their view as it was.
+const ZOOM_HALF := Vector2(2.55, 2.2) # (half of what must fit, next to the HUD)
+const ZOOM_Z := 0.28 # (the side panels stand this far in front)
+func zoom_vr_view(cam: Camera):
+	var wr = get_node_or_null("/root/WebReplay")
+	if wr == null or not bool(wr.get("recording")) or not bool(wr.get("phone_shape")):
+		return
+	var here: Vector3 = cam.global_transform.origin
+	var to: Vector3 = global_transform.origin - here
+	if to.length() < 0.5:
+		return
+	to = to.normalized()
+	var ahead: Vector3 = -cam.global_transform.basis.z.normalized()
+	var axis: Vector3 = ahead.cross(to)
+	if axis.length() > 0.00001:
+		var turned: Basis = Basis(axis.normalized(), ahead.angle_to(to)) * cam.global_transform.basis
+		cam.global_transform = Transform(turned.orthonormalized(), here)
+	var inv: Transform = cam.global_transform.affine_inverse()
+	var need := 0.0
+	for x in [-ZOOM_HALF.x, ZOOM_HALF.x]:
+		for y in [-ZOOM_HALF.y, ZOOM_HALF.y]:
+			var p: Vector3 = inv.xform(global_transform.xform(Vector3(x, y, ZOOM_Z)))
+			if p.z > -0.3:
+				return # (their head is at the panels: their view as it was)
+			need = max(need, max(abs(p.y), abs(p.x) * 0.75) / -p.z)
+	cam.fov = clamp(rad2deg(atan(need * 1.03)) * 2.0, 5.0, max(5.0, float(Rhythia.get("fov"))))
+
 func _pose_at(arr: Array, o: int) -> Transform:
 	var q := Quat(arr[o + 3], arr[o + 4], arr[o + 5], arr[o + 6]).normalized()
 	return Transform(Basis(q), Vector3(arr[o], arr[o + 1], arr[o + 2]))

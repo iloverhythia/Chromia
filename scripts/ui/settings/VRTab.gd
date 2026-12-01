@@ -379,7 +379,10 @@ func _open_hand_picker():
 			picker.add_child(vp) # (freed with the picker)
 			item.cover = vp.get_texture()
 			item.has_cover = true
-			if HP.is_ready(kind):
+			# (the selected hand straight away; the others one at a time once the
+			# window shows: each new hand's look is made on its first picture,
+			# and all of them in one frame was a long freeze in VR)
+			if HP.is_ready(kind) and i == _hand_pick.selected:
 				HP.fill(vp, kind)
 			else:
 				slow.append([vp, kind])
@@ -396,9 +399,10 @@ func _open_hand_picker():
 
 # the hands that take a while to make: one at a time, once the picker shows
 func _fill_hand_previews(picker, slow: Array):
+	var gap := 3 if Rhythia.vr or OS.has_feature("quest") else 1
 	for e in slow:
-		yield(get_tree(), "idle_frame")
-		yield(get_tree(), "idle_frame")
+		for _k in gap + 1:
+			yield(get_tree(), "idle_frame")
 		if not is_instance_valid(picker) or not is_instance_valid(e[0]):
 			return
 		load("res://scripts/ui/settings/HandPreviews.gd").fill(e[0], e[1])

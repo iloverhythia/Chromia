@@ -46,6 +46,7 @@ var replay_path := ""
 var title := ""
 var ready_to_play := false
 var recording := false
+var phone_shape := false # a 9:16 video is being made
 var _game_scene = null # the song scene while the replay plays
 var _waiting := false # Watch / Record pressed, the song not started yet
 var _seen_loader := false
@@ -314,6 +315,9 @@ func _on_watch():
 
 func _on_record():
 	recording = true
+	# (the page's 9:16 choice: a VR replay is drawn closer for it, HUD.zoom_vr_view)
+	var jsp = Engine.get_singleton("JavaScript")
+	phone_shape = jsp != null and bool(jsp.eval("!!(window.__chromiaRec && window.__chromiaRec.shape && window.__chromiaRec.shape() === 'phone')", true))
 	# a big picture while it records, not the size of the game view on the page
 	_record_size(true)
 	_buttons.visible = false

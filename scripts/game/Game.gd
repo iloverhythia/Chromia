@@ -152,11 +152,17 @@ func end(end_type: int):
 		Rhythia.replay.end_recording()
 		Rhythia.trail("song end: replay saved")
 
-	# (Reverse: never ranked. No Fail and Visual Map Mode: not sent at all, not even as unranked)
-	if end_type == Globals.END_PASS and not Rhythia.replaying and Rhythia.selected_song != null and not Rhythia.mod_reverse and not Rhythia.mod_nofail and not Rhythia.visual_mode:
+	# (Reverse: never ranked. No Fail and Visual Map Mode: not sent at all, not even as unranked.
+	# A playtest from an outside editor (SSQE's Playtest: the game opened with
+	# --txt / --map, single map mode) isn't a pass either: its map is a temporary
+	# file the server can't have, and sending it crashed the game on the menu)
+	var playtest: bool = Rhythia.single_map_mode
+	if playtest and end_type == Globals.END_PASS:
+		Rhythia.trail("song end: playtest, not sent")
+	if end_type == Globals.END_PASS and not playtest and not Rhythia.replaying and Rhythia.selected_song != null and not Rhythia.mod_reverse and not Rhythia.mod_nofail and not Rhythia.visual_mode:
 		Rhythia.report_map_completion(String(Rhythia.selected_song.id))
 		Rhythia.award_offline_rp()
-	elif end_type == Globals.END_FAIL and not Rhythia.replaying and Rhythia.selected_song != null and not Rhythia.mod_reverse and not Rhythia.mod_nofail and not Rhythia.visual_mode and Rhythia.song_end_length > 0:
+	elif end_type == Globals.END_FAIL and not playtest and not Rhythia.replaying and Rhythia.selected_song != null and not Rhythia.mod_reverse and not Rhythia.mod_nofail and not Rhythia.visual_mode and Rhythia.song_end_length > 0:
 		# how far you got, for the Discord defeats feed (the server posts a new best on a hard map)
 		Rhythia.report_progress(String(Rhythia.selected_song.id), Rhythia.song_end_position / Rhythia.song_end_length)
 
@@ -298,8 +304,28 @@ func update_timer(ms: float, canSkip: bool = false):
 		if Rhythia.queue_active and ms >= last_ms + max($Spawn.hit_window, Rhythia.lead_in_ms):
 			get_node("Spawn/Music").stop()
 			end(Globals.END_PASS)
-		elif not Rhythia.queue_active and not get_node("Spawn/Music").playing:
+		elif not Rhythia.queue_active and (not get_node("Spawn/Music").playing or _song_over(ms)):
 			end(Globals.END_PASS)
+
+# after the last note, the pass waits for the song to finish. Not when making a
+# video (Save video): 2 seconds after the last note is the end of it, not the
+# song's whole outro. And not past the song's end: when the sound didn't play
+# (a browser that hadn't let it start, a sound device gone), the music never
+# stopped "playing", and the video went on until you held give up.
+const VIDEO_TAIL_MS := 2000.0
+func _song_over(ms: float) -> bool:
+	if Rhythia.render_fps > 0 or _web_recording():
+		if ms >= last_ms + $Spawn.hit_window + VIDEO_TAIL_MS:
+			return true
+	var m = get_node("Spawn/Music")
+	if m.stream == null:
+		return true
+	var length: float = float(m.stream.get_length()) * 1000.0
+	return length > 0.0 and ms + Rhythia.music_offset >= length + 500.0
+
+func _web_recording() -> bool:
+	var wr = get_node_or_null("/root/WebReplay")
+	return wr != null and bool(wr.get("recording"))
 
 
 var loaded = false

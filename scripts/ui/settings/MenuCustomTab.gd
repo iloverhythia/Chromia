@@ -75,7 +75,7 @@ func _ready():
 	reset.add_font_override("font", f_bold)
 	reset.connect("pressed", self, "_reset_all")
 	head.add_child(reset)
-	_label("Make the menu yours: the background pattern, buttons, text, text boxes and the sidebar. Changes show straight away. Exporting a skin (Settings > Skins) takes your menu with it.", f_body, DIM, true)
+	_label("Make the menu yours: the background pattern, buttons, text, text boxes, the sidebar, scroll bars, tips and the Settings menu. Changes show straight away. Exporting a skin (Settings > Skins) takes your menu with it.", f_body, DIM, true)
 
 	# --- background
 	box.add_child(HSeparator.new())
@@ -102,7 +102,7 @@ func _ready():
 	own.text = "  Pattern's own colors  "
 	own.theme = load("res://uitheme.tres")
 	own.add_font_override("font", f_body)
-	own.hint_tooltip = "The pattern's own colors (or your colorset's, with Wave Menu colorset on)"
+	own.hint_tooltip = "The pattern's own colors (or your colorset's, with Menu background: use colorset colors on)"
 	own.connect("pressed", self, "_bg_own_colors")
 	row.add_child(own)
 	row = _row("Speed")
@@ -141,6 +141,22 @@ func _ready():
 	_color_row("Sidebar: selected page", "sidebar_sel")
 	_color_row("Sidebar icons and names", "sidebar_icon")
 	_color_row("Menu tint (over the background)", "menu_tint")
+	_color_row("Scroll bars", "scroll")
+	_color_row("Tips (when you rest on something)", "tooltip_bg")
+	_color_row("Tip text", "tooltip_text")
+
+	# --- the Settings page
+	box.add_child(HSeparator.new())
+	_label("Settings menu", f_title, ACCENT)
+	_label("The Settings page's own colours (these pages). Without them it follows the colours above.", f_body, DIM, true)
+	_color_row("Background", "set_bg")
+	_color_row("Group boxes", "set_group")
+	_color_row("Group box borders", "set_group_border")
+	_color_row("Group titles", "set_heading")
+	_color_row("Text", "set_text")
+	_color_row("Switches, sliders and the page you're on", "set_control")
+	_color_row("Number and text boxes", "set_field")
+	_color_row("Pages list: pointed at / chosen", "set_category")
 
 	# --- where things are
 	box.add_child(HSeparator.new())
@@ -206,7 +222,7 @@ func _color_row(title: String, key: String):
 	var h := _row(title)
 	var cp := ColorPickerButton.new()
 	cp.rect_min_size = Vector2(90, 32)
-	cp.edit_alpha = key in ["menu_tint", "focus", "btn_border"]
+	cp.edit_alpha = key in ["menu_tint", "focus", "btn_border", "set_bg", "set_group", "set_group_border", "scroll", "tooltip_bg"]
 	cp.connect("color_changed", self, "_on_color", [key])
 	h.add_child(cp)
 	_pickers[key] = cp

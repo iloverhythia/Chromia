@@ -4,14 +4,36 @@ func _pressed():
 	Globals.file_sel.open_file(
 		self,
 		"_on_map_files_selected",
-		PoolStringArray(["*.sspm, *.sspm2, *.chrm ; Maps", "*.chrm ; Chromia maps", "*.sspm, *.sspm2 ; Sound Space maps"]),
+		PoolStringArray(["*.sspm, *.sspm2, *.chrm, *.txt, *.mp3, *.ogg ; Maps", "*.chrm ; Chromia maps", "*.sspm, *.sspm2 ; Sound Space maps", "*.txt, *.mp3, *.ogg ; Text maps and their songs"]),
 		true,
 		"user://"
 	)
 
 func _on_map_files_selected(files: PoolStringArray):
 	var imported := 0
-	for source_path in files:
+	# text maps (with their songs picked alongside): TxtMapImport.gd
+	var txt_maps := []
+	var audio := []
+	var maps := []
+	for f in files:
+		var e: String = f.get_extension().to_lower()
+		if e == "txt":
+			txt_maps.append(f)
+		elif e == "mp3" or e == "ogg":
+			audio.append(f)
+		else:
+			maps.append(f)
+	if not txt_maps.empty():
+		var TxtMaps = load("res://scripts/content/TxtMapImport.gd")
+		var not_maps := []
+		for t in txt_maps:
+			if not TxtMaps.is_map_file(t):
+				not_maps.append(t)
+		for t in not_maps:
+			txt_maps.erase(t)
+			Globals.notify(Globals.NOTIFY_WARN, "%s isn't a map." % t.get_file(), "Map Import Failed")
+		TxtMaps.import_maps(get_tree(), txt_maps, audio)
+	for source_path in maps:
 		var map := Song.new()
 		var load_result = map.load_from_sspm(source_path)
 		if load_result is String:

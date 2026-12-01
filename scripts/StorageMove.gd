@@ -133,7 +133,8 @@ func _work(_u):
 			_unlink(link)
 			_delete_tree(old_real)
 			# (the old shared folder: a link there too, for an older game)
-			if old_real.to_lower().find("/soundspaceplus/") != -1:
+			# (not for what only Chromia has)
+			if old_real.to_lower().find("/soundspaceplus/") != -1 and name != "content_downloads":
 				_junction(old_real, target.plus_file(name))
 		if not _junction(link, target.plus_file(name)):
 			return _end("failed", "The files are in %s, but the link to %s couldn't be made. Tell staff (nothing is lost)." % [target, name])
