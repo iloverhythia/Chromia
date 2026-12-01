@@ -94,8 +94,23 @@ func _menu_song_finished():
 	if Rhythia.play_menu_music and not $Song.playing:
 		$MenuSong.play()
 
-func _on_menu_track_ready(_path):
-	if not is_inside_tree() or $MenuSong.stream != null:
+func _on_menu_track_ready(path):
+	if not is_inside_tree():
+		return
+	if $MenuSong.stream != null:
+		# A song is playing already. It carries on to its end, unless the one that has just
+		# arrived is this month's own song (December's) and the one playing is a usual one:
+		# then the month's song takes over now, not minutes later.
+		var mm = load("res://scripts/MenuMusic.gd").get_or_start()
+		if not mm.is_month_song(String(path)) or mm.is_month_song(String(Rhythia._menu_last)):
+			return
+		var was_playing: bool = $MenuSong.playing
+		$MenuSong.stop()
+		_menu_last_pos = 0.0
+		_menu_pos = 0.0
+		$MenuSong.stream = Rhythia.next_menu_track()
+		if was_playing and Rhythia.play_menu_music and not $Song.playing:
+			$MenuSong.play()
 		return
 	$MenuSong.stream = Rhythia.next_menu_track()
 	_menu_pos = 0.0

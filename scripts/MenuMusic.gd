@@ -49,6 +49,13 @@ static func in_season(s: Dictionary) -> bool:
 	var season := String(s.get("season", ""))
 	return season == "" or int(SEASONS.get(season, 0)) == int(OS.get_date().month)
 
+# is this file one of this month's own songs (December's festive one)?
+func is_month_song(path: String) -> bool:
+	for s in songs:
+		if String(s.get("season", "")) != "" and in_season(s) and path.get_file() == String(s.file):
+			return true
+	return false
+
 # the songs to play now, of those that are here (in the list's order): this
 # month's own songs when it has any, otherwise the ones for all year
 func ready_paths() -> Array:

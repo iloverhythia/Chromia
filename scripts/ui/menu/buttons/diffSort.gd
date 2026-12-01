@@ -31,10 +31,14 @@ func _christmas():
 		_xmas.self_modulate = Color(0.89, 0.19, 0.25)
 		var tex = _xmas.get_node_or_null("TextureRect")
 		if tex != null:
-			tex.self_modulate = Color(0.09, 0.64, 0.35)
+			tex.self_modulate = Color(0.05, 0.3, 0.17)
 		var lab = _xmas.get_node_or_null("Label")
 		if lab != null:
-			lab.text = "C"
+			# a little Christmas tree where the other buttons have a letter (drawn: the
+			# menu's font has no picture of one)
+			lab.text = ""
+			lab.connect("draw", self, "_draw_tree", [lab])
+			lab.update()
 		add_child(_xmas)
 		move_child(_xmas, $AMOGUS.get_index() + 1)
 		_xmas.get_node("Select").hint_tooltip = "Christmas: December's 25 maps, a new one opens every day. Press to see only them."
@@ -45,6 +49,20 @@ func _christmas():
 	if only:
 		for n in [$NODIF, $EASY, $MEDIUM, $HARD, $LOGIC, $AMOGUS]:
 			setc(n, false)
+
+func _draw_tree(on: Control):
+	var s: float = min(on.rect_size.x, on.rect_size.y)
+	var c: Vector2 = on.rect_size * 0.5 + Vector2(0.5, 1.5)
+	var green := Color(0.16, 0.8, 0.42)
+	on.draw_rect(Rect2(c + Vector2(-0.06, 0.26) * s, Vector2(0.12, 0.12) * s), Color(0.5, 0.3, 0.16))
+	for i in 3:
+		var top: float = -0.36 + 0.17 * i
+		var half: float = 0.15 + 0.07 * i
+		on.draw_colored_polygon(PoolVector2Array([c + Vector2(0, top) * s, c + Vector2(half, top + 0.27) * s, c + Vector2(-half, top + 0.27) * s]), green.darkened(0.12 * i))
+	on.draw_circle(c + Vector2(0, -0.37) * s, 0.055 * s, Color(1.0, 0.85, 0.3))
+	on.draw_circle(c + Vector2(-0.08, -0.03) * s, 0.035 * s, Color(1.0, 0.3, 0.3))
+	on.draw_circle(c + Vector2(0.1, 0.12) * s, 0.035 * s, Color(1.0, 0.85, 0.3))
+	on.draw_circle(c + Vector2(-0.12, 0.2) * s, 0.035 * s, Color(0.45, 0.7, 1.0))
 
 func _tg_christmas():
 	G.get_node("Press").play()

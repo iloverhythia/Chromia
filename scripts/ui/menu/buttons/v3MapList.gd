@@ -519,27 +519,56 @@ func _on_advent_changed():
 const XMAS_RED := Color(0.89, 0.19, 0.25)
 const XMAS_GREEN := Color(0.09, 0.64, 0.35)
 func _mark_christmas(btn: Panel, day: int, locked: bool = false):
-	var col: Color = XMAS_RED if day % 2 == 1 else XMAS_GREEN
-	btn.self_modulate = col.darkened(0.55) if locked else col
+	# red and green together: the button's own outline goes red, a green one sits just
+	# inside it, and the two colours share the tag
+	var red: Color = XMAS_RED.darkened(0.5) if locked else XMAS_RED
+	var green: Color = XMAS_GREEN.darkened(0.5) if locked else XMAS_GREEN
+	btn.self_modulate = red
+	var inner := Panel.new()
+	inner.name = "ChristmasGreen"
+	inner.mouse_filter = MOUSE_FILTER_IGNORE
+	inner.set_anchors_and_margins_preset(Control.PRESET_WIDE)
+	inner.margin_left = 6
+	inner.margin_top = 6
+	inner.margin_right = -6
+	inner.margin_bottom = -6
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0, 0, 0, 0)
+	sb.border_color = green
+	sb.set_border_width_all(5)
+	inner.add_stylebox_override("panel", sb)
+	btn.add_child(inner)
+	btn.move_child(inner, 0)
 	var lm = get_node_or_null("/root/LobbyManager")
-	var tag := Label.new()
-	tag.name = "ChristmasTag"
-	tag.text = "CHRISTMAS  -  DAY %d%s" % [day, "  -  LOCKED" if locked else ("  -  DONE" if lm != null and lm.advent_done(day) else "")]
-	tag.add_color_override("font_color", col.lightened(0.45))
-	tag.add_color_override("font_color_shadow", Color(0, 0, 0, 0.8))
+	var state := "  -  LOCKED" if locked else ("  -  DONE" if lm != null and lm.advent_done(day) else "")
+	var row := HBoxContainer.new()
+	row.name = "ChristmasTag"
+	row.mouse_filter = MOUSE_FILTER_IGNORE
+	row.alignment = BoxContainer.ALIGN_END
+	row.add_constant_override("separation", 0)
+	row.anchor_left = 1
+	row.anchor_right = 1
+	row.margin_left = -320
+	row.margin_right = -16
+	row.margin_top = 12
+	var font = null
 	var nf = btn.get_node("Name").get_font("font")
 	if nf is DynamicFont:
-		var f: DynamicFont = nf.duplicate()
-		f.size = int(max(12, nf.size * 0.7))
-		tag.add_font_override("font", f)
-	tag.align = Label.ALIGN_RIGHT
-	tag.anchor_left = 1
-	tag.anchor_right = 1
-	tag.margin_left = -300
-	tag.margin_right = -12
-	tag.margin_top = 8
-	tag.mouse_filter = MOUSE_FILTER_IGNORE
-	btn.add_child(tag)
+		font = nf.duplicate()
+		font.size = int(max(12, nf.size * 0.7))
+	var parts := [["CHRIST", red.lightened(0.4)], ["MAS", green.lightened(0.45)], ["  -  DAY %d" % day, red.lightened(0.4)], [state, green.lightened(0.45)]]
+	for p in parts:
+		if String(p[0]) == "":
+			continue
+		var l := Label.new()
+		l.text = p[0]
+		l.mouse_filter = MOUSE_FILTER_IGNORE
+		l.add_color_override("font_color", p[1])
+		l.add_color_override("font_color_shadow", Color(0, 0, 0, 0.8))
+		if font != null:
+			l.add_font_override("font", font)
+		row.add_child(l)
+	btn.add_child(row)
 
 # The Map of the Day (LobbyManager.motd_song_id) at the very top, whatever the
 # sort and filters (only a search for something else leaves it out)
