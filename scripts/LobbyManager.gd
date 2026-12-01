@@ -558,7 +558,7 @@ var _advent_days: Dictionary = {} # an open day's map (the server's key) -> its 
 var _advent_told := false
 
 func get_advent():
-	_ensure_connected_then_send({"type": "get_advent", "client_id": Rhythia.cid})
+	_ensure_connected_then_send({"type": "get_advent"}) # (no client_id: see auth_ok)
 
 func advent_on() -> bool:
 	return bool(advent.get("on", false))
@@ -2280,7 +2280,9 @@ func _handle_message(msg: Dictionary):
 				_send({"type": "social_get"}) # (friends and blocked: social_state)
 				# (asked again now that the server knows who this is: the first answer, from
 				# before signing in, has neither your days nor whether you pick the maps)
-				_send({"type": "get_advent", "client_id": Rhythia.cid})
+				# (no client_id on it: the server knows this connection by now, and an id sent
+				# again made it look the connection up a second time, as an older game's)
+				_send({"type": "get_advent"})
 				_signed_in = true
 				_dm_start()
 			if msg.has("chat_banned"):

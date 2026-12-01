@@ -26,7 +26,7 @@ func _christmas():
 	if _xmas == null:
 		if not on:
 			return
-		_xmas = $EASY.duplicate()
+		_xmas = $EASY.duplicate(DUPLICATE_SCRIPTS | DUPLICATE_GROUPS) # (not Easy's own press with it)
 		_xmas.name = "CHRISTMAS"
 		_xmas.self_modulate = Color(0.89, 0.19, 0.25)
 		var tex = _xmas.get_node_or_null("TextureRect")
@@ -63,6 +63,19 @@ func _draw_tree(on: Control):
 	on.draw_circle(c + Vector2(-0.08, -0.03) * s, 0.035 * s, Color(1.0, 0.3, 0.3))
 	on.draw_circle(c + Vector2(0.1, 0.12) * s, 0.035 * s, Color(1.0, 0.85, 0.3))
 	on.draw_circle(c + Vector2(-0.12, 0.2) * s, 0.035 * s, Color(0.45, 0.7, 1.0))
+
+func tg(d:int):
+	G.get_node("Press").play()
+	if G.get("christmas_view"):
+		# (back from the Christmas maps to all maps: the button pressed keeps its state)
+		G.christmas_view = false
+		G.reload_to_current_page()
+		upd()
+		return
+	if G.difficulty_filter.has(d):
+		G.difficulty_filter.remove(G.difficulty_filter.find(d))
+	else: G.difficulty_filter.append(d)
+	G.update_search_dfil(G.difficulty_filter)
 
 func _tg_christmas():
 	G.get_node("Press").play()

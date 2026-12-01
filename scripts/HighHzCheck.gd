@@ -30,6 +30,18 @@ extends Node
 # songs run at 80 (never on a 120 that hasn't been seen to work). Low Power
 # Mode ends the tries (nothing is remembered: it's looked at again next start).
 #
+# Force 120 Hz (Settings, under 120 Hz): for a device this settles on 80 although 120 would
+# do. The other ways of showing frames are then tried again (also ones that were given up on
+# after the game went down during a try) and none has to reach a number of frames: the
+# first whose picture looks right is kept. The engine's own 120 is NOT one of them: on an
+# iPhone that is the delayed 60 this whole check exists to avoid. With no other way (an old
+# helper, or none looks right) it is the usual check, down to 80.
+#
+# A way gets a strike when the game went down while it was being tried, and two strikes
+# end it. Putting the game away or closing it during a try is not going down: the try's
+# note is taken away then (_notification). Strikes from before that was so are forgotten
+# once (bad_v): they stopped a way that worked, which left the device on 80.
+#
 # Another way of showing frames could show them wrongly (black, upside down,
 # flickering) and still count 120, so the first time one passes the player is
 # asked whether the picture looks right. No answer in ASK_S (a black screen
@@ -66,6 +78,16 @@ var _away := false
 var _log := ""
 var _report := ""
 
+static func forced() -> bool:
+	return bool(Rhythia.get("mobile_force_120"))
+
+# asked for while nothing has passed yet
+static func _safe() -> Array:
+	return SAFE.duplicate()
+
+const BAD_V := 2      # (strikes counted differently before: see the top)
+const WRONG := 9      # a way whose picture the player said was wrong (a strike is 1, or 2)
+
 # --- what to ask the phone for (also read by Savia.apply_mobile_tuning) ---
 static func st() -> Dictionary:
 	if not Engine.has_meta("phone_hz"):
@@ -94,6 +116,8 @@ static func st() -> Dictionary:
 			# (a rate that held here before but is due to be checked again: kept
 			# while the check runs, instead of 80, which felt like a step back)
 			s.ask = [int(saved.rate), int(saved.get("present", 0))]
+		if forced() and int(s.ask[0]) >= 120 and int(s.ask[1]) == 0:
+			s.ask = SAFE.duplicate() # (forcing: never the engine's own 120, see the top)
 	return Engine.get_meta("phone_hz")
 
 # [frames a second, way of showing frames] to ask the helper for with 120 Hz on
@@ -133,7 +157,7 @@ static func forget():
 	saved.erase("told")
 	saved.erase("seen") # (the picture is asked about again)
 	_write(saved)
-	s.ask = SAFE.duplicate()
+	s.ask = _safe()
 	s.done = false
 	s.note = ""
 	Directory.new().remove(TRY_FILE)
@@ -177,11 +201,18 @@ func _ready():
 		s.saved.erase("bad")
 		s.saved.erase("seen")
 	s.saved["bad_helper"] = level
+	if int(s.saved.get("bad_v", 0)) != BAD_V:
+		s.saved.erase("bad")
+		s.saved["bad_v"] = BAD_V
+		_write(s.saved)
 	var bad: Dictionary = s.saved.get("bad", {}) if s.saved.get("bad", {}) is Dictionary else {}
 	if level >= 3:
 		for mode in (WAYS_4 if level >= 4 else WAYS_3):
-			if int(bad.get(str(mode), 0)) < 2:
+			# (forcing: every way again but one whose picture was wrong)
+			if int(bad.get(str(mode), 0)) < (WRONG if forced() else 2):
 				ladder.append([120, mode])
+	if forced() and ladder.size() > 1:
+		ladder.pop_front() # (not the engine's own 120: a delayed 60 on an iPhone)
 	ladder.append([80, 0])
 	ladder.append([60, 0])
 	# (a remembered way: only that one and what's under it)
@@ -203,6 +234,13 @@ func _drawn():
 
 func _exit_tree():
 	_close_question()
+
+# The game is put away or closed in the middle of a try: that is not the way going wrong.
+# Without this its note stayed behind and counted as "went down" at the next start; two of
+# those ended a way that worked.
+func _notification(what):
+	if what == MainLoop.NOTIFICATION_WM_FOCUS_OUT or what == MainLoop.NOTIFICATION_WM_QUIT_REQUEST or what == MainLoop.NOTIFICATION_APP_PAUSED or what == MainLoop.NOTIFICATION_WM_GO_BACK_REQUEST:
+		Directory.new().remove(TRY_FILE)
 
 func _close_question():
 	if not _asking:
@@ -234,7 +272,7 @@ func _set_ask(a: Array, trying: bool):
 func _process(delta: float):
 	if not wanted():
 		if not bool(st().done) and _applied:
-			_set_ask(SAFE, false)
+			_set_ask(_safe(), false)
 		queue_free()
 		return
 	if _state == 2:
@@ -246,7 +284,7 @@ func _process(delta: float):
 		# (only a calm stretch of the menu says anything; a song meanwhile runs on the safe rate)
 		if _applied and not _away:
 			_away = true
-			_set_ask(SAFE, false)
+			_set_ask(_safe(), false)
 		_applied = false
 		_state = 0
 		_t = min(_t, 0.0)
@@ -283,7 +321,7 @@ func _process(delta: float):
 	# (120 also passes when it gives clearly more than 80 could: the failure
 	# it's checked for is a phone stuck at 60 when asked for 120; a busy menu
 	# at 100 is still better than 80, and a song is lighter than the menu)
-	if int(cur[0]) <= 60 or fps >= float(cur[0]) * PASS_SHARE or (int(cur[0]) >= 120 and fps >= BETTER_THAN_80):
+	if (forced() and int(cur[1]) > 0) or int(cur[0]) <= 60 or fps >= float(cur[0]) * PASS_SHARE or (int(cur[0]) >= 120 and fps >= BETTER_THAN_80):
 		if int(cur[1]) > 0 and int(st().saved.get("seen", 0)) != int(cur[1]):
 			_ask(fps)
 			return
@@ -341,7 +379,7 @@ func _looks_right(yes: bool, why: String):
 		return
 	# (not this way again with this helper)
 	var bad: Dictionary = s.saved.get("bad", {}) if s.saved.get("bad", {}) is Dictionary else {}
-	bad[str(int(cur[1]))] = 2
+	bad[str(int(cur[1]))] = WRONG
 	s.saved["bad"] = bad
 	_write(s.saved)
 	_log += " (picture not right: %s)" % why
