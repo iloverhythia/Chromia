@@ -6,6 +6,10 @@ extends Node
 # time into user://caches/menu_music/; after that they play from there, also
 # offline. Savia.next_menu_track() plays whichever are here.
 #
+# A song of one month: an entry of the list can say "season": "december". In
+# that month (by this device's clock) the menu plays the month's songs instead
+# of the others; the rest of the year they aren't played, or downloaded.
+#
 # One of it under the scene tree's root (start()), so a download carries on
 # while songs are played and the menu comes and goes.
 #   "track_ready"(path)  a song finished downloading (the menu starts playing
@@ -17,7 +21,9 @@ const BASE := "https://chromia.lol/menu-music/"
 const CACHE := "user://caches/menu_music"
 const MAX_BYTES := 16 * 1024 * 1024
 
-var songs := [] # [{file, size, sha256}] from list.json (or the cache's copy)
+const SEASONS := {"december": 12} # a season's name -> its month
+
+var songs := [] # [{file, size, sha256, season}] from list.json (or the cache's copy); season "" for all year
 var _queue := []
 var _busy := false
 
@@ -38,15 +44,27 @@ func _ready():
 	_load_saved_list()
 	_fetch_list()
 
-# the songs here now (in the list's order)
+# is it this song's time of year? (a song of every month: always)
+static func in_season(s: Dictionary) -> bool:
+	var season := String(s.get("season", ""))
+	return season == "" or int(SEASONS.get(season, 0)) == int(OS.get_date().month)
+
+# the songs to play now, of those that are here (in the list's order): this
+# month's own songs when it has any, otherwise the ones for all year
 func ready_paths() -> Array:
-	var out := []
+	var usual := []
+	var months := []
 	var f := File.new()
 	for s in songs:
+		if not in_season(s):
+			continue
 		var p := cache_dir().plus_file(String(s.file))
 		if f.file_exists(p) and _size(p) == int(s.size):
-			out.append(p)
-	return out
+			if String(s.get("season", "")) != "":
+				months.append(p)
+			else:
+				usual.append(p)
+	return usual if months.empty() else months
 
 static func _size(p: String) -> int:
 	var f := File.new()
@@ -67,8 +85,11 @@ static func _clean(v) -> Array:
 		var size := int(s.get("size", 0))
 		var sha := String(s.get("sha256", "")).to_lower()
 		# (a plain .ogg name only: it's a file name in the cache)
+		var season := String(s.get("season", "")).to_lower()
+		if season != "" and not SEASONS.has(season):
+			continue # (a season this version doesn't know: not played by mistake all year)
 		if file.get_extension().to_lower() == "ogg" and file == file.get_file() and file.is_valid_filename() and size > 0 and size <= MAX_BYTES and sha.length() == 64:
-			out.append({"file": file, "size": size, "sha256": sha})
+			out.append({"file": file, "size": size, "sha256": sha, "season": season})
 	return out
 
 func _load_saved_list():
@@ -97,8 +118,9 @@ func _fetch_list():
 	http.timeout = 20
 	add_child(http)
 	http.connect("request_completed", self, "_on_list", [http])
-	# (?d: a new list at most a day late, whatever caches it on the way)
-	if http.request(BASE + "list.json?d=%d" % int(OS.get_unix_time() / 86400)) != OK:
+	# (?d: a new list at most a day late, whatever caches it on the way. v=2: this
+	# version knows about songs of one month; an older one is sent only what plays now)
+	if http.request(BASE + "list.json?d=%d&v=2" % int(OS.get_unix_time() / 86400)) != OK:
 		http.queue_free()
 		_retry_later()
 
@@ -129,13 +151,21 @@ func _on_list(result, code, _h, body: PoolByteArray, http: HTTPRequest):
 		f.close()
 	_tidy()
 	_queue.clear()
+	var first := []
 	for s in songs:
+		if not in_season(s):
+			continue # (not its month: fetched when it is)
 		var p := cache_dir().plus_file(String(s.file))
 		if _size(p) != int(s.size):
-			_queue.append(s)
-	# (a random one first: the menu has music sooner, and not always the same)
+			if String(s.get("season", "")) != "":
+				first.append(s)
+			else:
+				_queue.append(s)
+	# (a random one first: the menu has music sooner, and not always the same;
+	# this month's own songs before the others)
 	randomize()
 	_queue.shuffle()
+	_queue = first + _queue
 	_next()
 
 # songs no longer in the list go

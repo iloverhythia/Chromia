@@ -50,3 +50,4 @@ in scripts/Savia.gd and empties this list.
 - Casino: a profile with your stats (games, wins, biggest win, best streak, duels, most played games), and anyone else's; leaderboards for highest level and most duels won.
 - Casino in the game (/casino in the chat): all of the above too. Crash has an animated rocket you cash out of live, Plinko shows the ball dropping, and there are pages for Bonuses, Duels, Profile, Achievements and Items & shop. A duel challenge shows as a notice if the casino isn't open.
 - Staff who set the Map of the Day: a new "MOTD list" button on the Maps page with the Maps of the Day to come. Add the map you have selected, drag them into order, sort them or remove one. Each day the first on the list becomes the Map of the Day
+- December: the menu plays a festive song instead of the usual ones, all month. Your own menu song (menu.ogg) still replaces it, and the menu music volume and switch work as always.
