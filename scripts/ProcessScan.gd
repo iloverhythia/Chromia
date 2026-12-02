@@ -34,6 +34,9 @@ const KEY := "chromia_process_scan"
 
 var _thread: Thread = null
 var _go_now := false
+var _in_menu := false
+var _stop := false # (the game is closing: the waiting scan gives up)
+var _done_at := -10000000
 var busy := false
 var result := {}      # the latest scan
 var song_tools := []  # Cheat Engine finds since the song started
@@ -54,10 +57,31 @@ static func song_started():
 	for t in s.result.get("cheat_tools", []):
 		s.song_tools.append(t)
 
-# the menu is open: the scan for the songs that follow (a stall here isn't seen)
+# The menu is open: the scan for the songs that follow. Not at once, and not
+# every time. The scan is two runs of Windows' tasklist, a few seconds in
+# all, and the first one stalls the game in bursts of a tenth of a second and
+# more while it goes through Chromia's own DLLs. Started the moment the menu
+# opened, it was still going when a song was started within a few seconds,
+# which is what someone retrying a map does every time: stutters in the first
+# seconds of each attempt. Now it waits until the menu has been up for
+# MENU_QUIET_MS with no song started (a quick restart puts it off to the next
+# time), and isn't done again within MENU_GAP_MS of the last one. A pass still
+# gets its own fresh scan when it is sent (start(true)).
+const MENU_QUIET_MS := 5000
+const MENU_GAP_MS := 120000
 static func menu_opened():
-	if supported():
-		instance().start()
+	if not supported():
+		return
+	var s = instance()
+	s._in_menu = true
+	if OS.get_ticks_msec() - int(s._done_at) < MENU_GAP_MS:
+		return
+	s.start()
+
+# (menu2.gd, as the menu goes: a song, the editor's playtest, a restart)
+static func menu_closed():
+	if Engine.has_meta(KEY):
+		Engine.get_meta(KEY)._in_menu = false
 
 # now: for a pass that is about to be sent (at once, also when the scan asked
 # for by the menu is still waiting for a song to end)
@@ -73,13 +97,37 @@ func start(now: bool = false):
 		busy = false
 		_thread = null
 
-func _scan(_u):
-	# (the menu's scan, and a song was started before it got going: after the
-	# song, or when its pass is sent. See the top: never while a song plays)
+# (on the scan's thread) until the menu has been up, with no song, for
+# MENU_QUIET_MS in one piece; at once for a pass (_go_now)
+func _wait_for_quiet_menu():
+	var quiet := 0
 	var waited := 0
-	while Rhythia.in_map and not _go_now and waited < 3600:
+	while not _go_now and not _stop and quiet < MENU_QUIET_MS / 250 and waited < 14400:
 		OS.delay_msec(250)
 		waited += 1
+		if _stop:
+			return
+		quiet = quiet + 1 if (_in_menu and not Rhythia.in_map) else 0
+
+# (Savia.gd, as the game closes: a scan still waiting for a quiet menu ends
+# now, before the things it looks at are gone)
+static func closing():
+	if not Engine.has_meta(KEY):
+		return
+	var s = Engine.get_meta(KEY)
+	s._stop = true
+	if s._thread != null and s.busy and not s._started:
+		s._thread.wait_to_finish()
+		s._thread = null
+		s.busy = false
+
+var _started := false # (past the waiting: tasklist is running)
+func _scan(_u):
+	_started = false
+	_wait_for_quiet_menu()
+	if _stop:
+		return
+	_started = true
 	var out := {"os": OS.get_name(), "dlls": [], "cheat_tools": [], "programs": []}
 	if OS.get_name() == "X11":
 		_scan_proc("/proc", out, true)
@@ -117,6 +165,11 @@ func _scan_windows(out: Dictionary):
 			if low.find(k) != -1:
 				out.cheat_tools.append("dll:" + d)
 	# running programs: only Cheat Engine's names are kept
+	# (a song started meanwhile: after it)
+	if not _go_now and not _stop and (Rhythia.in_map or not _in_menu):
+		_started = false
+		_wait_for_quiet_menu()
+		_started = true
 	lines = []
 	OS.execute("tasklist", ["/fo", "csv", "/nh"], true, lines)
 	for chunk in lines:
@@ -253,6 +306,7 @@ func _finished(out: Dictionary):
 		_thread.wait_to_finish()
 		_thread = null
 	result = out
+	_done_at = OS.get_ticks_msec()
 	for t in out.get("cheat_tools", []):
 		if not song_tools.has(t):
 			song_tools.append(t)

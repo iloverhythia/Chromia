@@ -2503,6 +2503,7 @@ func quit_game():
 			load("res://scripts/SettingsBackup.gd").make(Globals.p("user://settings.json"), "settings")
 	_star_quit = true
 	_thumb_quit = true
+	load("res://scripts/ProcessScan.gd").closing()
 	var deadline := OS.get_ticks_msec() + 1500
 	while OS.get_ticks_msec() < deadline and (not _star_done or _thumb_running or (not _sspm_import_done and _sspm_import_progress > 0)):
 		OS.delay_msec(10)
@@ -2536,6 +2537,7 @@ func _exit_tree():
 			Engine.remove_meta(m)
 	_star_quit = true
 	_thumb_quit = true
+	load("res://scripts/ProcessScan.gd").closing()
 	if _thumb_thread and _thumb_thread.is_active():
 		_thumb_thread.wait_to_finish()
 	if _star_thread and _star_thread.is_active():

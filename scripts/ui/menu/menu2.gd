@@ -2544,6 +2544,7 @@ func _refresh_rp():
 
 func _exit_tree():
 	Rhythia.trail("menu: out of the tree") # (everything in it has left; it is deleted next)
+	load("res://scripts/ProcessScan.gd").menu_closed() # (its scan waits for the menu to be back)
 	var rp_store = preload("res://scripts/RhythiaPoints.gd").get_store()
 	if rp_store.is_connected("changed", self, "_refresh_rp"):
 		rp_store.disconnect("changed", self, "_refresh_rp")
