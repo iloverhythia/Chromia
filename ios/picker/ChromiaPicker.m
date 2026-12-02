@@ -15,6 +15,9 @@
 // touch delay in seconds (-1 = leave), how frames are handed to the screen
 // (-1 or missing = leave, 0 = the engine's way, 1 to 5 = see chromia_present).
 // Answered with tune_ok.txt.
+//
+// orient.txt (the map editor, which may be held upright):  all | landscape,
+// see handle_orient.
 
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
@@ -23,6 +26,7 @@
 #import <OpenGLES/ES2/gl.h>
 #import <OpenGLES/ES2/glext.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 
 static NSString *picker_dir(void) {
 	NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
@@ -559,13 +563,64 @@ static void handle_tune(void) {
 	[report writeToFile:[picker_dir() stringByAppendingPathComponent:@"tune_ok.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
+// orient.txt ("all" or "landscape"): the game changed which ways the screen may
+// turn (the map editor can be used upright; everything else is sideways). The
+// engine's view controller answers supportedInterfaceOrientations from that,
+// but iOS only asks when the phone is turned: it is told to ask now, and with
+// "landscape" to turn the screen back sideways if it is upright.
+// (By selector and class name: the app runs from iOS 12, these are iOS 16's.)
+static void handle_orient(void) {
+	NSFileManager *fm = NSFileManager.defaultManager;
+	NSString *req = [picker_dir() stringByAppendingPathComponent:@"orient.txt"];
+	NSString *text = [NSString stringWithContentsOfFile:req encoding:NSUTF8StringEncoding error:nil];
+	if (text == nil) return;
+	[fm removeItemAtPath:req error:nil];
+	BOOL landscape = [text hasPrefix:@"landscape"];
+	UIWindow *win = nil;
+	for (UIWindow *w in UIApplication.sharedApplication.windows) {
+		if (w.isKeyWindow) { win = w; break; }
+	}
+	if (win == nil) win = UIApplication.sharedApplication.windows.firstObject;
+	UIViewController *vc = win.rootViewController;
+	if (vc == nil) return;
+	SEL again = NSSelectorFromString(@"setNeedsUpdateOfSupportedInterfaceOrientations");
+	if ([vc respondsToSelector:again]) {
+		((void (*)(id, SEL))objc_msgSend)(vc, again);
+		if (landscape) {
+			Class prefs_class = NSClassFromString(@"UIWindowSceneGeometryPreferencesIOS");
+			id scene = nil;
+			@try { scene = [win valueForKey:@"windowScene"]; } @catch (NSException *e) { scene = nil; }
+			SEL ask = NSSelectorFromString(@"requestGeometryUpdateWithPreferences:errorHandler:");
+			if (prefs_class != nil && scene != nil && [scene respondsToSelector:ask]) {
+				id prefs = [[prefs_class alloc] init];
+				@try {
+					[prefs setValue:@(UIInterfaceOrientationMaskLandscape) forKey:@"interfaceOrientations"];
+					((void (*)(id, SEL, id, id))objc_msgSend)(scene, ask, prefs, nil);
+				} @catch (NSException *e) {
+				}
+			}
+		}
+		return;
+	}
+	// before iOS 16
+	if (landscape && UIInterfaceOrientationIsPortrait(UIApplication.sharedApplication.statusBarOrientation)) {
+		@try {
+			[UIDevice.currentDevice setValue:@(UIInterfaceOrientationLandscapeRight) forKey:@"orientation"];
+		} @catch (NSException *e) {
+		}
+	}
+	[UIViewController attemptRotationToDeviceOrientation];
+}
+
 __attribute__((visibility("default"))) void godot_gdnative_init(void *options) {
 	if (NSThread.isMainThread) {
 		handle_tune();
+		handle_orient();
 		handle_request();
 	} else {
 		dispatch_async(dispatch_get_main_queue(), ^{
 			handle_tune();
+			handle_orient();
 			handle_request();
 		});
 	}

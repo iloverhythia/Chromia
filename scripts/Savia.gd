@@ -150,9 +150,15 @@ func _clear_fps_cap():
 	fps_cap_rev += 1
 
 var _tuned_once := false
+var _ios_sideways_told := false
 func apply_mobile_tuning():
 	if dev != "mobile":
 		return
+	if not _ios_sideways_told and OS.has_feature("iOS"):
+		# (the app may be turned upright now, for the map editor: an iPhone held
+		# upright when the game starts is told once that the game is sideways)
+		_ios_sideways_told = true
+		load("res://scripts/IosNative.gd").orient(true)
 	if not mobile_tuned_v2:
 		# No Touch Delay is on from the start on phones now (once: turning it
 		# off afterwards stays off)

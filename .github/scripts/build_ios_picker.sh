@@ -18,6 +18,15 @@ with open(path, "rb") as f:
 fmt = plistlib.FMT_BINARY if data.startswith(b"bplist") else plistlib.FMT_XML
 info = plistlib.loads(data)
 info["CADisableMinimumFrameDurationOnPhone"] = True
+# The map editor can be used with the phone upright (SSQEEditor.gd). The app
+# has to list upright among the ways it may turn for that; the game itself
+# keeps everything else sideways (OS.screen_orientation).
+for key in ("UISupportedInterfaceOrientations", "UISupportedInterfaceOrientations~ipad"):
+    ways = list(info.get(key, []))
+    for way in ("UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight", "UIInterfaceOrientationPortrait"):
+        if way not in ways:
+            ways.append(way)
+    info[key] = ways
 with open(path, "wb") as f:
     plistlib.dump(info, f, fmt=fmt)
 PY

@@ -426,7 +426,7 @@ func build():
 		for side in ["left", "right"]:
 			var bg := Panel.new()
 			var sb := StyleBoxFlat.new()
-			sb.bg_color = Color(0.075, 0.065, 0.11, 0.97)
+			sb.bg_color = Color(0.075, 0.065, 0.11, 1.0) # (solid: what it lies over would read through it)
 			sb.border_color = Color(0.78, 0.62, 1.0, 0.45)
 			sb.set_border_width_all(2)
 			sb.set_corner_radius_all(10)
@@ -691,11 +691,49 @@ func build():
 		var tw := (790.0 - 6 * (per - 1)) / per
 		for i in range(acts.size()):
 			var b := _btn(565 + (i % per) * (tw + 6), 890 + (i / per) * 56, tw, 50, acts[i][0], 20, "_kb", [acts[i][1]], "touch")
+			items[items.size() - 1]["act"] = acts[i][1]
 			touch_bar.append(b)
 			if acts[i][1] in ["t:range", "t:ctrl", "t:shift"]:
 				_hold_buttons[acts[i][1]] = b
+	if touch_layout():
+		_build_portrait()
 	_update_nav_text()
 	refresh_values()
+
+# a phone held upright (P_* below): the nine keys that place notes, as on a
+# keyboard (top row for the grid's top row), the beat divisor next to its
+# buttons, and a button that brings back the Extra Objects panel
+var p_keys := []
+var p_div_label: Label
+var p_objects: Button
+var p_objects_open := true
+func _build_portrait():
+	var gk = ed.s.get("gridKeys", SSQESettings.GRID_KEYS)
+	for i in 9:
+		var name := ""
+		if gk is Array and i < gk.size():
+			name = OS.get_scancode_string(int(gk[i])) if typeof(gk[i]) in [TYPE_INT, TYPE_REAL] else str(gk[i])
+		var b := _btn(0, 0, 10, 10, name.to_upper(), 60, "_kb", ["gridKey%d|%d" % [i % 3, i / 3]], "portrait")
+		p_keys.append(b)
+	p_div_label = _label(0, 0, 10, 10, "", 40, "portrait", true, "color2")
+	p_objects = _btn(0, 0, 10, 10, "PANEL", 31, "_toggle_objects_panel", [], "portrait_special")
+
+# upright the menu behind the editor is squeezed into a third of its width:
+# it is covered (sideways it shows through, dimmed); the zoom number stands in
+# the middle of its place between its two buttons
+func _portrait_look():
+	if background == null:
+		return
+	var port: bool = ed.portrait
+	if port:
+		background.color = Color(0.055, 0.05, 0.075, 1.0)
+	if zoom_value_label != null:
+		zoom_value_label.align = Label.ALIGN_CENTER if port else Label.ALIGN_LEFT
+		zoom_value_label.valign = Label.VALIGN_CENTER if port else Label.VALIGN_TOP
+
+func _toggle_objects_panel():
+	p_objects_open = not p_objects_open
+	layout()
 
 func on_map_opened():
 	if replace_id_box:
@@ -709,9 +747,13 @@ func on_map_opened():
 func layout():
 	var mn: float = min(ed.wd, ed.hd)
 	var touch := touch_layout()
+	var port: bool = touch and ed.portrait
+	if touch:
+		_portrait_look()
 	for it in items:
 		var n: Control = it.node
-		var g: Array = _touch_geom(it) if touch else [it.x, it.y, it.w, it.h, it.ts]
+		var g: Array = _portrait_geom(it) if port else (_touch_geom(it) if touch else [it.x, it.y, it.w, it.h, it.ts])
+		it["p_hide"] = port and g[2] <= 0
 		var r: Rect2 = ed.stage_rect(g[0], g[1], g[2], g[3], it.stretch)
 		n.rect_position = r.position
 		n.rect_size = r.size
@@ -861,6 +903,156 @@ func _touch_geom(it: Dictionary) -> Array:
 		return [1680.0 + (it.x - 1772.0) * sx, 520.0 + (it.y - 720.0) * sy, it.w * sx, it.h * (sy if it.h > 60 else 1.3), it.ts * 1.3]
 	return [it.x, it.y, it.w, it.h, it.ts]
 
+# ------------------------------------------------------------------ phones, upright
+# The same controls again on a stage of 1080 x 1920 (SSQEEditor._layout):
+#   a row of buttons on top (back, settings, copy map data, save);
+#   the track under it, then the beat divisor and zoom;
+#   the grid in the middle with the editing shortcuts in a column on its left
+#   and the volumes on its right;
+#   nine keys under the grid that place a note at the cursor, as the
+#   keyboard's do; then scrolling and the held modifiers, the panels' tabs,
+#   and the timeline with play and speed at the bottom.
+#   A panel opens over the grid, nearly twice its size, and closes with its tab.
+const P_W := 1080.0
+const P_H := 1920.0
+const P_M := 12.0 # the margin at the sides
+const P_TOP_Y := 10.0
+const P_TOP_H := 90.0
+const P_TRACK_Y := 108.0
+const P_TRACK_H := 130.0 # (the track is two of these high)
+const P_ROW_Y := 378.0
+const P_ROW_H := 86.0
+const P_GRID_Y := 474.0
+const P_GRID := 580.0
+const P_PAD_Y := 1096.0
+const P_PAD_H := 114.0
+const P_MODE_Y := 1466.0
+const P_TABS_Y := 1562.0
+const P_TL_Y := 1660.0
+const P_TL_H := 100.0
+const P_TEMPO_Y := 1770.0
+const P_TEMPO_H := 80.0
+const P_LEFT := ["undo", "redo", "copy", "cut", "paste", "delete"]
+
+# n of `count` buttons in a row between the margins: [x, w]
+func _p_cell(i: int, count: int, gap := 8.0) -> Array:
+	var w: float = (P_W - 2 * P_M - gap * (count - 1)) / count
+	return [P_M + i * (w + gap), w]
+
+func _p_drawer(panel: String) -> Array:
+	var tall: float = float(T_BOTTOM.get(panel, 900)) - 232.0
+	var bottom: float = P_TABS_Y - 12.0
+	var k: float = (P_W - 2 * P_M - 28.0) / 545.0
+	if tall * k + 28.0 > bottom - 24.0:
+		k = (bottom - 24.0 - 28.0) / tall
+	var w: float = 545.0 * k
+	return [(P_W - w) / 2.0, bottom - 14.0 - tall * k, k]
+
+func _portrait_geom(it: Dictionary) -> Array:
+	var n = it.node
+	var g: String = it.group
+	# the panels' own controls: in the drawer over the grid
+	if g in LEFT_NAVS or g in ["special_nova", "special_lyrics", "lyric", "notenav"]:
+		var d: Array = _p_drawer(g if g in LEFT_NAVS else "special")
+		return [d[0] + (it.x - 10.0) * d[2], d[1] + (it.y - 232.0) * d[2], it.w * d[2], it.h * d[2], it.ts * d[2]]
+	if g in RIGHT_NAVS:
+		var d2: Array = _p_drawer(g)
+		return [d2[0] + (it.x - 1365.0) * d2[2], d2[1] + (it.y - 232.0) * d2[2], it.w * d2[2], it.h * d2[2], it.ts * d2[2]]
+	if g == "drawer_left" or g == "drawer_right":
+		var open: String = right_nav if g == "drawer_right" else ("special" if special_on else left_nav)
+		var d3: Array = _p_drawer(open)
+		var tall: float = (float(T_BOTTOM.get(open, 900)) - 232.0) * d3[2]
+		return [d3[0] - 14.0, d3[1] - 14.0, 545.0 * d3[2] + 28.0, tall + 28.0, 0]
+	if n == background or n == fever_preview:
+		return [0, -300, P_W, P_H + 600, 0] # (behind the notch and the home bar too)
+	# the tabs: the seven panels in a row (Extra Objects: its own three take the left four places)
+	var tabs: Array = LEFT_NAVS + RIGHT_NAVS
+	for i in tabs.size():
+		if nav_buttons.get(tabs[i]) == n:
+			var c: Array = _p_cell(i, tabs.size(), 6.0)
+			return [c[0], P_TABS_Y, c[1], P_ROW_H, 34.0]
+	if g == "special":
+		# (CLOSE EXTRA OBJECTS over two places, the game's name in the third)
+		var close: bool = it.y < 500
+		var c2: Array = _p_cell(0 if close else 2, 7, 6.0)
+		return [c2[0], P_TABS_Y, c2[1] * 2 + 6.0 if close else c2[1], P_ROW_H, 30.0]
+	if n == p_objects:
+		var c3: Array = _p_cell(3, 7, 6.0)
+		return [c3[0], P_TABS_Y, c3[1], P_ROW_H, 30.0]
+	# the top row
+	var top := [back_button, settings_button, copy_button]
+	if n in top:
+		var c4: Array = _p_cell(top.find(n), 4)
+		return [c4[0], P_TOP_Y, c4[1], P_TOP_H, 34.0]
+	# the nine keys
+	var ki: int = p_keys.find(n)
+	if ki != -1:
+		var c5: Array = _p_cell(ki % 3, 3, 9.0)
+		return [c5[0], P_PAD_Y + (ki / 3) * (P_PAD_H + 9.0), c5[1], P_PAD_H, 64.0]
+	if n == p_div_label:
+		return [166, P_ROW_Y, 200, P_ROW_H, 46.0]
+	if g == "touch":
+		var act: String = String(it.get("act", ""))
+		var side: float = (P_W - P_GRID) / 2.0 - P_M - 12.0 # (the columns beside the grid)
+		var li: int = P_LEFT.find(act)
+		if li != -1:
+			var sh: float = (P_GRID - 8.0 * (P_LEFT.size() - 1)) / P_LEFT.size()
+			return [P_M, P_GRID_Y + li * (sh + 8.0), side, sh, 34.0]
+		match act:
+			"save":
+				var c6: Array = _p_cell(3, 4)
+				return [c6[0], P_TOP_Y, c6[1], P_TOP_H, 34.0]
+			"selectAll":
+				return [P_W - P_M - side, P_GRID_Y + P_GRID - 180.0, side, 86.0, 30.0]
+			"t:deselect":
+				return [P_W - P_M - side, P_GRID_Y + P_GRID - 86.0, side, 86.0, 30.0]
+			"t:divDown":
+				return [P_M, P_ROW_Y, 150, P_ROW_H, 34.0]
+			"t:divUp":
+				return [370, P_ROW_Y, 150, P_ROW_H, 34.0]
+			"t:zoomOut":
+				return [560, P_ROW_Y, 150, P_ROW_H, 30.0]
+			"t:zoomIn":
+				return [918, P_ROW_Y, 150, P_ROW_H, 30.0]
+		var mi: int = ["t:back", "t:forward", "t:range", "t:ctrl", "t:shift"].find(act)
+		if mi != -1:
+			var c7: Array = _p_cell(mi, 5)
+			return [c7[0], P_MODE_Y, c7[1], P_ROW_H, 36.0]
+		return [0, 0, 0, 0, 0]
+	# the bottom: play, the timeline, the speed
+	if n == play_pause:
+		return [P_M, P_TL_Y, P_TL_H, P_TL_H, 0]
+	if n == ed.timeline:
+		return [P_M + P_TL_H + 8.0, P_TL_Y, P_W - 2 * P_M - P_TL_H - 8.0, P_TL_H, 0]
+	if n == current_ms_label:
+		return [P_M + P_TL_H + 12.0, P_TL_Y, 130, 34, 30]
+	if n == current_time_label:
+		return [P_M + P_TL_H + 12.0, P_TL_Y + P_TL_H - 36.0, 130, 34, 30]
+	if n == total_time_label:
+		return [P_W - P_M - 134.0, P_TL_Y + P_TL_H - 36.0, 130, 34, 30]
+	if n == notes_label:
+		return [P_M + P_TL_H + 8.0, P_TL_Y + P_TL_H - 36.0, P_W - 2 * P_M - P_TL_H - 8.0, 34, 32]
+	if n.has_meta("tempo"):
+		return [P_M, P_TEMPO_Y, P_W - 2 * P_M, P_TEMPO_H, 0]
+	if n == tempo_label:
+		return [P_M, P_TEMPO_Y + P_TEMPO_H - 38.0, P_W - 2 * P_M, 36, 32]
+	if n == toast_label:
+		return [0, P_TEMPO_Y + P_TEMPO_H + 4.0, P_W, 60, 42]
+	if n == click_mode_label:
+		return [(P_W - P_GRID) / 2.0, P_GRID_Y + P_GRID + 2.0, P_GRID, 36, 34]
+	if n == lyric_preview:
+		return [0, P_GRID_Y + P_GRID - 70.0, P_W, 60, 46]
+	if n == zoom_value_label:
+		return [714, P_ROW_Y, 200, P_ROW_H, 46.0]
+	# the two volume sliders with their icons and numbers: right of the grid
+	if g == "" and it.x >= 1780 and it.y >= 700 and it.y < 1010:
+		var side2: float = (P_W - P_GRID) / 2.0 - P_M - 12.0
+		var sx: float = side2 / 148.0
+		var sy: float = (P_GRID - 200.0) / 306.0
+		return [P_W - P_M - side2 + (it.x - 1772.0) * sx, P_GRID_Y + (it.y - 720.0) * sy, it.w * sx, it.h * (sy if it.h > 60 else 1.3), it.ts * 1.5]
+	# (anything else has no place upright: the "Zoom:" word, ...)
+	return [0, 0, 0, 0, 0]
+
 # Grid Zoom moves the buttons above and below the grid with it
 func _layout_grid_buttons():
 	var size := 300.0 * clamp(float(ed.s.gridZoom) / 100.0, 0.5, 2.0)
@@ -899,13 +1091,13 @@ func _group_visible(g: String) -> bool:
 		"special":
 			return special_on
 		"special_nova":
-			return special_on and SSQEMap.ss(ed.s.modchartGame) == "Novastra"
+			return special_on and SSQEMap.ss(ed.s.modchartGame) == "Novastra" and _objects_shown()
 		"special_lyrics":
-			return special_on and SSQEMap.ss(ed.s.modchartGame) in ["Novastra", "Chromia"]
+			return special_on and SSQEMap.ss(ed.s.modchartGame) in ["Novastra", "Chromia"] and _objects_shown()
 		"lyric":
-			return special_on and special_mode == "Lyrics"
+			return special_on and special_mode == "Lyrics" and _objects_shown()
 		"notenav":
-			return special_on and special_mode == "Modify Notes"
+			return special_on and special_mode == "Modify Notes" and _objects_shown()
 		"lyricpreview":
 			# (also on the main screen while the map has lyrics: GRAPHICS > Lyrics)
 			return (special_on and (special_mode == "Lyrics" or special_mode == "")) or (not special_on and _has_lyrics())
@@ -914,14 +1106,26 @@ func _group_visible(g: String) -> bool:
 		"touch":
 			return true
 		"drawer_left":
+			if ed.portrait and special_on:
+				return p_objects_open
 			return left_nav != "" or special_on
+		"portrait":
+			return ed.portrait
+		"portrait_special":
+			return ed.portrait and special_on
 		"drawer_right":
 			return right_nav != ""
 	return true
 
+# (upright, the Extra Objects panel lies over the grid: it can be put away, P_*)
+func _objects_shown() -> bool:
+	return not ed.portrait or p_objects_open
+
 func _apply_visibility():
 	for it in items:
 		var vis := _group_visible(it.group)
+		if it.get("p_hide", false) and ed.portrait:
+			vis = false
 		if it.node == qx_slider or it.node == qy_slider or it.node == qx_label or it.node == qy_label:
 			vis = vis and not ed.s.oldQuantumSnap
 		if vis and _chromia_nodes.has(it.node):
@@ -997,6 +1201,8 @@ func update():
 	click_mode_label.text = "Click: " + ("Select" if mode == "select" else "Place")
 	click_mode_label.visible = mode != "both"
 	beat_div_label.text = "Beat Divisor: " + SSQEMap.fmt(round(map.beat_divisor * 10) / 10 + 1)
+	if p_div_label != null:
+		p_div_label.text = "1/" + SSQEMap.fmt(round(map.beat_divisor * 10) / 10 + 1)
 	snapping_label.text = "Quantum Divisor: %d" % int(round(float(s.quantumSnapping) + 3))
 	qx_label.text = "Quantum X Offset: " + SSQEMap.fmt(round((float(s.quantumXOffset) - 1) * 100) / 100)
 	qy_label.text = "Quantum Y Offset: " + SSQEMap.fmt(round((float(s.quantumYOffset) - 1) * 100) / 100)
@@ -1076,6 +1282,7 @@ func update():
 		fever_preview.visible = false
 	# background
 	background.color = Color(30 / 255.0, 30 / 255.0, 30 / 255.0, _bg_opacity(s))
+	_portrait_look()
 	# toast
 	if toast_t > 0:
 		toast_t -= ed.get_process_delta_time()
@@ -1216,6 +1423,7 @@ func _set_special(on: bool):
 func on_special_changed(on: bool):
 	special_on = on
 	special_mode = ""
+	p_objects_open = true
 	_update_nav_text()
 	if touch_layout():
 		layout()
@@ -1228,6 +1436,12 @@ func _on_special_mode(name: String):
 	ed.map.object_mode = OBJ_MODES.get(special_mode, SSQEMap.OBJ_DISABLED)
 	ed.map.clear_selected()
 	_update_nav_text()
+	if ed.portrait:
+		# (upright the panel lies over the grid: it steps aside once a kind is
+		# picked, except for the two whose own boxes are in it)
+		p_objects_open = special_mode in ["", "Lyrics", "Modify Notes"]
+		layout()
+		return
 	_apply_visibility()
 
 func _cycle_game():
