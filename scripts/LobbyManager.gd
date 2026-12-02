@@ -230,6 +230,8 @@ func _process(_delta):
 		if _announcement_fade_timer <= 0:
 			_announcement_canvas.visible = false
 
+	if Rhythia.in_map and not _was_in_map and _online_subscribed and _solo_song():
+		_drop_online_list()
 	if _was_in_map and not Rhythia.in_map and not _pending_announcement.empty():
 		_show_announcement_banner(_pending_announcement.text, _pending_announcement.from_name)
 		_pending_announcement = {}
@@ -831,11 +833,25 @@ func _on_conn_error():
 	if was_joining:
 		emit_signal("lobby_state_changed") # the lobby panel kept saying "Connecting..."
 
+# what the server's messages cost in the frame they came in: [types, bytes,
+# microseconds, the frame]. A song's stutter line says so when a slow frame
+# had one (HitchLog.gd).
+var last_msg := ["", 0, 0, -1]
+
 func _on_data():
 	var pkt = _client.get_peer(1).get_packet()
+	var t0 := OS.get_ticks_usec()
 	var parsed = JSON.parse(pkt.get_string_from_utf8())
 	if parsed.error == OK and parsed.result is Dictionary:
 		_handle_message(parsed.result)
+		var frame := Engine.get_frames_drawn()
+		var kind: String = Globals.s(parsed.result.get("type", "?"))
+		if last_msg[3] == frame:
+			last_msg[0] = String(last_msg[0]) + "+" + kind
+			last_msg[1] = int(last_msg[1]) + pkt.size()
+			last_msg[2] = int(last_msg[2]) + int(OS.get_ticks_usec() - t0)
+		else:
+			last_msg = [kind, pkt.size(), int(OS.get_ticks_usec() - t0), frame]
 
 func _send(payload: Dictionary) -> int:
 	if not payload.has("version"):
@@ -2488,6 +2504,8 @@ func _handle_message(msg: Dictionary):
 		"online_players":
 			var lst = msg.get("players", [])
 			online_players = lst if lst is Array else []
+			if _solo_song():
+				_drop_online_list() # (see there)
 			# (a list without "you" doesn't make you nobody: the number is kept)
 			if msg.get("you") != null and int(msg.get("you")) > 0:
 				my_player_number = int(msg.get("you"))
@@ -3105,6 +3123,25 @@ func _check_follow(list: Array):
 		Globals.notify(Globals.NOTIFY_INFO, "%s is playing again: watching." % Globals.s(p.get("name", "They")), "Spectating")
 		spectate_player(follow_number)
 		return
+
+# Playing a map by yourself: the list of who's online isn't wanted, and it is
+# the server's biggest message (every player online, their card, frame and
+# song: tens of kilobytes on a busy evening, about once a second), read and
+# taken apart in the middle of the song's frames: a small stutter each time.
+# It kept coming for the rest of the session after you had watched or followed
+# someone, or started a song with the Spectate window open (nothing told the
+# server to stop). It is stopped when a song starts and whenever one arrives
+# in a song; the Spectate window asks for it again when it is opened.
+func _solo_song() -> bool:
+	return Rhythia.in_map and not lobby_active and not watch_mode and OS.get_ticks_msec() - _follow_ended_at > 8000
+
+func _drop_online_list():
+	if not _online_subscribed and not _connected():
+		return
+	_online_subscribed = false
+	follow_number = -1 # (you're playing yourself)
+	if _connected():
+		_send({"type": "unsubscribe_online"})
 
 func subscribe_online():
 	_online_subscribed = true

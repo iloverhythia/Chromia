@@ -33,6 +33,7 @@ const CE_DLLS := ["speedhack-", "vehdebug-", "allochook-", "luaclient-", "winhoo
 const KEY := "chromia_process_scan"
 
 var _thread: Thread = null
+var _go_now := false
 var busy := false
 var result := {}      # the latest scan
 var song_tools := []  # Cheat Engine finds since the song started
@@ -58,16 +59,27 @@ static func menu_opened():
 	if supported():
 		instance().start()
 
-func start():
+# now: for a pass that is about to be sent (at once, also when the scan asked
+# for by the menu is still waiting for a song to end)
+func start(now: bool = false):
+	if now:
+		_go_now = true
 	if busy or not supported():
 		return
 	busy = true
+	_go_now = now
 	_thread = Thread.new()
 	if _thread.start(self, "_scan", null, Thread.PRIORITY_LOW) != OK:
 		busy = false
 		_thread = null
 
 func _scan(_u):
+	# (the menu's scan, and a song was started before it got going: after the
+	# song, or when its pass is sent. See the top: never while a song plays)
+	var waited := 0
+	while Rhythia.in_map and not _go_now and waited < 3600:
+		OS.delay_msec(250)
+		waited += 1
 	var out := {"os": OS.get_name(), "dlls": [], "cheat_tools": [], "programs": []}
 	if OS.get_name() == "X11":
 		_scan_proc("/proc", out, true)

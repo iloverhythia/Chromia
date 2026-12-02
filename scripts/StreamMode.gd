@@ -73,6 +73,8 @@ const MENU_MOST := 144
 const MENU_LEAST := 60
 const MENU_BACKGROUND := 30
 var _menu_hold := false
+var _cap := MENU_MOST
+var _cap_at := -10.0
 
 func menu_limit_usable() -> bool:
 	return bool(Rhythia.menu_fps_limit) and not Rhythia.vr and Rhythia.dev != "mobile" \
@@ -99,7 +101,12 @@ func _menu_tick() -> bool:
 	elif _applied >= 0 and Engine.target_fps != _applied:
 		Rhythia.stream_user_fps = Engine.target_fps # (changed elsewhere: Max FPS, a profile. That's yours now)
 	var mine: int = Rhythia.stream_user_fps
-	var cap: int = menu_cap()
+	# (four times a second: asking the system whether the window is in front
+	# and minimized on every frame was 3 ms of each one on Linux)
+	if _clock - _cap_at >= 0.25 or _clock < _cap_at:
+		_cap_at = _clock
+		_cap = menu_cap()
+	var cap: int = _cap
 	var want: int = cap if mine <= 0 else int(min(cap, mine))
 	if Engine.target_fps != want or _applied != want:
 		_set_limit(want)

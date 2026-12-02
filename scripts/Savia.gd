@@ -830,7 +830,7 @@ func _send_pass_env(for_cid: String):
 	if not scan.supported() or for_cid == "":
 		return
 	var s = scan.instance()
-	s.start()
+	s.start(true)
 	var waited := 0.0
 	while s.busy and waited < 4.0:
 		yield(get_tree(), "idle_frame")

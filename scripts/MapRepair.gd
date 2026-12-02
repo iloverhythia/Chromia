@@ -87,6 +87,10 @@ func _job(args) -> Dictionary:
 	var looked := 0
 	var fixed := 0
 	for path in list:
+		# (not while a map is played: thousands of files asked about and
+		# opened, with the virus scanner behind each, is felt in a song)
+		while Rhythia.in_map and not _stop:
+			OS.delay_msec(250)
 		if _stop:
 			break
 		var mt: int = f.get_modified_time(path)
