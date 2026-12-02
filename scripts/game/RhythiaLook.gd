@@ -53,6 +53,7 @@ const HEALTH_H := 0.0605
 const MODS_Y := -1.791
 const TOP_SLOT := 76.0 # the right panel's first title, in panel pixels from the top
 const BOTTOM_SLOT := 705.0 # and its last (the left panel's accuracy too)
+const SIMPLE_SLOT := 388.0 # Simple HUD: Pauses and Misses, both at the grid's middle
 const COMBO_FONT_K := 0.57 # PlayfieldComboTextFontSize to this game's panel pixels
 const PANEL_FROM := 1.49 # the side panels' gap is counted from here (Rhythia's grid is 3 across)
 const NAME_PX := 33.0 # the font sizes, in panel pixels
@@ -246,38 +247,65 @@ func _build():
 		_style(l, TITLE_PX, FONT_TITLE, Color(text_col.r, text_col.g, text_col.b, TITLE_A))
 	for l in [L.get_node("Accuracy"), L.get_node("Pauses"), R.get_node("Notes"), R.get_node("Misses"), R.get_node("Score"), L.get_node("LetterGrade")]:
 		_style(l, vs, FONT_VALUE, text_col)
+	# Settings > UI still has the last word over the skin: with Simple HUD on
+	# there is only Pauses on the left and Misses on the right, level with each
+	# other (as the settings' preview shows it), no ring, grade, accuracy, score,
+	# notes or combo in the grid; Show Letter Grade and Display True Combo off
+	# take those away. (The look used to show everything its skin had on,
+	# whatever those switches said, and SP on top of the score.)
+	var simple: bool = bool(Rhythia.simple_hud)
 	# left: the ring on top; pauses, the grade and accuracy in their places under it
 	L.get_node("AccuracyBar").visible = false
-	var ring_on: bool = on("LeftPanelComboRingEnabled", true)
-	_set_pair(L.get_node("PausesTitle"), L.get_node("Pauses"), on("LeftPanelPausesEnabled", true), 320)
-	L.get_node("LetterGrade").visible = on("LeftPanelGradeEnabled", true)
-	_set_pair(L.get_node("AccuracyTitle"), L.get_node("Accuracy"), on("LeftPanelAccuracyEnabled", true), BOTTOM_SLOT)
+	var ring_on: bool = on("LeftPanelComboRingEnabled", true) and not simple
+	_set_pair(L.get_node("PausesTitle"), L.get_node("Pauses"), simple or on("LeftPanelPausesEnabled", true), SIMPLE_SLOT if simple else 320.0)
+	L.get_node("LetterGrade").visible = on("LeftPanelGradeEnabled", true) and bool(Rhythia.show_letter_grade) and not simple
+	_set_pair(L.get_node("AccuracyTitle"), L.get_node("Accuracy"), on("LeftPanelAccuracyEnabled", true) and not simple, BOTTOM_SLOT)
 	# right: what is on, spread from the top to the bottom
 	var items := []
-	if on("RightPanelScoreEnabled", false):
+	if on("RightPanelScoreEnabled", false) and not simple:
 		items.append([R.get_node("ScoreTitle"), R.get_node("Score"), "SCORE"])
-	elif on("RightPanelPointsEnabled", true):
+	elif on("RightPanelPointsEnabled", true) and not simple:
 		items.append([R.get_node("ScoreTitle"), R.get_node("Score"), "POINTS"])
 	else:
 		R.get_node("ScoreTitle").visible = false
 		R.get_node("Score").visible = false
-	if on("RightPanelMissesEnabled", true):
+	if simple or on("RightPanelMissesEnabled", true):
 		items.append([R.get_node("MissesTitle"), R.get_node("Misses"), "MISSES"])
 	else:
 		R.get_node("MissesTitle").visible = false
 		R.get_node("Misses").visible = false
-	if on("RightPanelNotesEnabled", true):
+	if on("RightPanelNotesEnabled", true) and not simple:
 		items.append([R.get_node("NoteTitle"), R.get_node("Notes"), "NOTES"])
 	else:
 		R.get_node("NoteTitle").visible = false
 		R.get_node("Notes").visible = false
+	var sp_under: float = TOP_SLOT # (the title SP goes under: the first one)
 	for i in items.size():
 		var y: float = TOP_SLOT if items.size() == 1 else lerp(TOP_SLOT, BOTTOM_SLOT, float(i) / float(items.size() - 1))
+		if simple:
+			y = SIMPLE_SLOT
+		if i == 0:
+			sp_under = y
 		_slot(items[i][0], items[i][1], y, items[i][2])
-	for n in ["FPS", "FPSTitle", "SP"]:
+	for n in ["FPS", "FPSTitle"]:
 		var x = R.get_node_or_null(n)
 		if x != null:
 			x.visible = false
+	# SP (Settings > UI > Show SP): small, under the first value (HUD.gd shows
+	# it again whenever it changes, so it is given a place, not put away)
+	var sp = R.get_node_or_null("SP")
+	if sp is Label:
+		_style(sp, vs * 0.55, FONT_VALUE, Color(text_col.r, text_col.g, text_col.b, TITLE_A))
+		sp.anchor_left = 0
+		sp.anchor_right = 1
+		sp.anchor_top = 0
+		sp.anchor_bottom = 0
+		sp.margin_left = 0
+		sp.margin_right = 0
+		sp.margin_top = sp_under + 62 + 34
+		sp.margin_bottom = sp_under + 62 + 74
+		sp.align = Label.ALIGN_CENTER
+		sp.valign = Label.VALIGN_CENTER
 
 	# --- the combo ring: Rhythia's eight-sided ring (a corner up, wider than
 	# high), all of it one colour, the combo in it. (Chromia's own ring and its
@@ -379,7 +407,7 @@ func _build():
 	var ca: float = clamp(num("PlayfieldComboTextOpacity", 0.0), 0.0, 1.0)
 	var ch = hud.get_node_or_null("ComboHud")
 	if ch is Sprite3D and hud.truecombo != null:
-		ch.visible = ca > 0.001
+		ch.visible = ca > 0.001 and bool(Rhythia.display_true_combo) and not simple
 		ch.opacity = 1.0
 		ch.modulate = Color(1, 1, 1, 1)
 		ch.pixel_size = PX
