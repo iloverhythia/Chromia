@@ -1,0 +1,284 @@
+extends Spatial
+
+# Siamese Dungeon: one enemy. What it is comes from Siamese.KINDS (how it
+# behaves, how much it takes and gives) and from the world it is on (its
+# colours, how much tougher it is there). It is the enemy's picture standing
+# up and facing you (see _build), walks on the flat ground by hand (no
+# physics) and is hit as a ball (tpos, trad).
+#
+#   chase   walks at you and hits when close (a moment of wind-up: step back)
+#   zig     the same, weaving
+#   shoot   keeps its distance, strafes, spits slow shots
+#   fly     circles overhead and shoots
+#   bomb    runs at you, flashes, blows up (also when shot: it hurts its friends)
+#   brute   slow, a lot of health, slams the ground around it
+#   snipe   stands far off, charges up, one fast shot
+
+const Siamese = preload("res://scripts/siamese/Siamese.gd")
+
+var planet
+var game
+var art
+var kind := ""
+var K := {}
+var ai := ""
+var pos := Vector3()
+var vel := Vector3()
+var hp := 1.0
+var max_hp := 1.0
+var dmg := 1.0
+var spd := 1.0
+var r := 0.5
+var h := 1.0
+var tpos := Vector3()
+var trad := 0.5
+var dead := false
+var t := 0.0
+var cd := 0.0
+var wind := 0.0
+var st := 0.0
+var mode := 0
+var side := 1.0
+var side_t := 0.0
+var spawn_t := 0.7
+var phase := 0.0
+var _parts := []
+var _flash := 0.0
+var _white: Material
+var _eye: MeshInstance = null
+var _shadow: MeshInstance = null
+var _wings := []
+var tpos_y := 0.5
+var _c0: Color
+var _c1: Color
+
+func setup(planet_, kind_: String, at: Vector3, hp_scale: float, dmg_scale: float):
+	planet = planet_
+	game = planet.game
+	art = planet.art
+	kind = kind_
+	K = Siamese.KINDS[kind]
+	ai = K.ai
+	r = K.r
+	h = K.h
+	max_hp = K.hp * hp_scale
+	hp = max_hp
+	dmg = K.dmg * dmg_scale
+	spd = K.spd * planet.rng.randf_range(0.9, 1.1)
+	pos = at
+	if ai == "fly":
+		pos.y = 2.8
+	phase = planet.rng.randf() * TAU
+	side = 1.0 if planet.rng.randf() < 0.5 else -1.0
+	cd = planet.rng.randf_range(1.0, float(K.get("cd", 2.0)))
+	trad = max(r, h * 0.5) * 1.05
+	_c0 = planet.P.enemy[0]
+	_c1 = planet.P.enemy[1]
+	_build()
+	translation = pos
+	scale = Vector3.ONE * 0.05
+	_aim_point()
+
+func _aim_point():
+	tpos = pos + Vector3(0, tpos_y, 0)
+
+# what each kind looks like: [tint of the picture, how tall it stands (in its own heights), how many pictures]
+const LOOKS := {
+	"grunt": [Color(1, 1, 1), 1.25, 1],
+	"runner": [Color(1.0, 0.72, 0.5), 1.35, 1],
+	"spitter": [Color(0.66, 1.0, 0.55), 1.3, 1],
+	"floater": [Color(0.68, 0.88, 1.0), 1.45, 1],
+	"bomber": [Color(1.0, 0.42, 0.36), 1.4, 1],
+	"brute": [Color(0.72, 0.56, 0.9), 1.25, 1],
+	"splitter": [Color(0.55, 1.0, 0.86), 1.2, 2],
+	"mite": [Color(0.55, 1.0, 0.86), 1.5, 1],
+	"sniper": [Color(1.0, 0.6, 1.0), 1.3, 1],
+}
+
+# Every enemy is the enemy's picture, always facing you; the kinds differ in
+# size and colour and in what they carry (wings, a glowing mouth, a fuse...).
+func _build():
+	var L: Array = LOOKS.get(kind, LOOKS.grunt)
+	var tex: Texture = art.enemy
+	var asp: float = float(tex.get_width()) / float(tex.get_height())
+	var sh: float = h * float(L[1])
+	var sw: float = sh * asp * (0.8 if kind == "sniper" else 1.0)
+	var m = art.sprite_mat(tex, L[0])
+	_white = art.sprite_mat(tex, Color(1, 1, 1), true)
+	var glow = art.mat(_c1, 2.6)
+	for n in int(L[2]):
+		var off := 0.0 if int(L[2]) == 1 else (n * 2 - 1) * sw * 0.42
+		var mi: MeshInstance = art.part("quad", m, Vector3(off, sh * (0.5 if n == 0 else 0.44), 0.02 * n), Vector3(sw, sh * (1.0 if n == 0 else 0.88), 1.0))
+		add_child(mi)
+		_parts.append([mi, m])
+	# its shadow, and a glow of this world's colour so it is seen from far off
+	_shadow = art.spot(Color(0, 0, 0, 0.5), max(r * 2.6, sw * 1.5))
+	add_child(_shadow)
+	add_child(art.spot(Color(_c1.r, _c1.g, _c1.b, 0.3), max(r * 4.2, sw * 2.4), true, 0.05))
+	match kind:
+		"spitter": # (what it spits glows in front of it)
+			_eye = art.part("sphere", glow, Vector3(0, sh * 0.62, r * 0.55), Vector3.ONE * r * 0.5)
+			add_child(_eye)
+		"floater":
+			var wm = art.pic_mat(art.wing)
+			for sx in [-1.0, 1.0]:
+				var w: MeshInstance = art.part("quad", wm, Vector3(sx * sw * 0.95, sh * 0.62, -0.05), Vector3(sx * sw * 1.5, sw * 1.5, 1.0))
+				add_child(w)
+				_wings.append([w, sx])
+			_eye = art.part("sphere", glow, Vector3(0, sh * 0.08, 0), Vector3(r * 0.7, r * 0.35, r * 0.7))
+			add_child(_eye)
+		"bomber": # (a lit ball around it that swells before it goes off)
+			_eye = art.part("sphere", art.mat(Color(1.0, 0.25, 0.1, 0.45), 2.4), Vector3(0, sh * 0.5, 0), Vector3.ONE * r * 1.5)
+			add_child(_eye)
+			add_child(art.part("sphere", art.mat(Color(1.0, 0.9, 0.4), 3.0), Vector3(0, sh * 1.02, 0), Vector3.ONE * 0.14))
+		"brute":
+			_eye = art.part("sphere", glow, Vector3(0, sh * 0.2, r * 0.5), Vector3.ONE * r * 0.5)
+			add_child(_eye)
+			for a in 6:
+				var an: float = a * TAU / 6.0
+				add_child(art.part("cone", art.mat(_c0.darkened(0.3)), Vector3(cos(an) * r * 1.1, 0.25, sin(an) * r * 1.1), Vector3(0.3, 0.6, 0.3)))
+		"sniper": # (the light over its head grows as it takes aim)
+			_eye = art.part("sphere", glow, Vector3(0, sh + r * 0.5, 0), Vector3.ONE * r * 0.9)
+			add_child(_eye)
+	tpos_y = sh * 0.5
+	trad = max(sh * 0.46, r)
+
+func shot(damage: float, point: Vector3):
+	if dead:
+		return
+	hp -= damage
+	_flash = 0.09
+	for p in _parts:
+		p[0].material_override = _white
+	game.puff(point, _c1, 0.5, 0.18)
+	if hp <= 0.0:
+		die(true)
+	else:
+		game.sfx("hit", -10.0, rand_range(0.9, 1.1))
+
+func die(by_player: bool = false):
+	if dead:
+		return
+	dead = true
+	planet.enemy_died(self, by_player)
+
+func step(dt: float):
+	t += dt
+	if _flash > 0.0:
+		_flash -= dt
+		if _flash <= 0.0:
+			for p in _parts:
+				p[0].material_override = p[1]
+	if spawn_t > 0.0:
+		spawn_t -= dt
+		scale = Vector3.ONE * clamp(1.0 - spawn_t / 0.7, 0.05, 1.0)
+		translation = pos
+		return
+	var pp: Vector3 = game.ppos
+	var to := Vector3(pp.x - pos.x, 0, pp.z - pos.z)
+	var dist := to.length()
+	var dir := to / max(dist, 0.001)
+	var perp := Vector3(-dir.z, 0, dir.x)
+	var want := Vector3()
+	cd -= dt
+	var can_see: bool = game.alive
+	match ai:
+		"chase", "zig":
+			want = dir * spd
+			if ai == "zig":
+				want = (dir + perp * sin(t * 4.0 + phase) * 0.9).normalized() * spd
+			if wind > 0.0:
+				want = Vector3()
+				wind -= dt
+				if wind <= 0.0:
+					cd = 0.9
+					if dist < r + 1.5 and abs(pp.y - pos.y) < 2.3 and can_see:
+						game.hurt(dmg, pos, 5.0, kind)
+			elif dist < r + 0.95 and cd <= 0.0 and can_see:
+				wind = 0.32
+			elif dist < r + 0.6:
+				want = Vector3()
+		"shoot":
+			side_t -= dt
+			if side_t <= 0.0:
+				side_t = planet.rng.randf_range(1.5, 3.5)
+				side = -side
+			if dist > 17.0:
+				want = dir * spd
+			elif dist < 9.0:
+				want = -dir * spd
+			else:
+				want = perp * side * spd * 0.8
+			if cd <= 0.0 and dist < 36.0 and can_see:
+				var muzzle := pos + Vector3(0, h * 0.6, 0) + dir * r
+				if not planet.blocked(muzzle, pp + Vector3(0, 1.0, 0)):
+					_shoot(muzzle, pp, float(K.shot), 0.5)
+				cd = float(K.cd) * planet.rng.randf_range(0.8, 1.25)
+		"fly":
+			var ty := 2.9 + sin(t * 1.3 + phase) * 0.9
+			pos.y += (ty - pos.y) * min(1.0, dt * 2.0)
+			want = perp * side * spd * 0.85 + dir * clamp(dist - 10.0, -1.0, 1.0) * spd * 0.7
+			if cd <= 0.0 and dist < 34.0 and can_see:
+				_shoot(pos + Vector3(0, h * 0.2, 0), pp, float(K.shot), 0.35)
+				cd = float(K.cd) * planet.rng.randf_range(0.8, 1.25)
+		"bomb":
+			if mode == 0:
+				want = dir * spd
+				if dist < 2.5 and can_see:
+					mode = 1
+					st = 0.7
+					game.sfx("warn", -10.0, 1.4)
+			else:
+				st -= dt
+				if _eye != null:
+					_eye.scale = Vector3.ONE * r * (1.5 + sin(t * 40.0) * 0.4)
+				if st <= 0.0:
+					die(false)
+					return
+		"brute":
+			if st > 0.0:
+				st -= dt
+			else:
+				want = dir * spd
+				if dist < 4.0 and cd <= 0.0 and can_see:
+					planet.zone(pos, 4.6, 0.85, dmg, _c1)
+					st = 1.3
+					cd = 3.2
+		"snipe":
+			if dist < 16.0:
+				want = -dir * spd
+			elif dist > 30.0:
+				want = dir * spd
+			if _eye != null:
+				_eye.scale = Vector3.ONE * r * (0.9 + clamp(1.2 - cd, 0.0, 1.2) * 0.9)
+			if cd <= 0.0 and can_see:
+				var m2 := pos + Vector3(0, h * 0.95, 0) + dir * r * 2.0
+				if dist < 60.0 and not planet.blocked(m2, pp + Vector3(0, 1.0, 0)):
+					_shoot(m2, pp, float(K.shot), 0.0)
+					game.sfx("zap", -12.0, 1.5)
+				cd = float(K.cd) * planet.rng.randf_range(0.85, 1.2)
+	vel = vel.move_toward(want, 22.0 * dt)
+	pos.x += vel.x * dt
+	pos.z += vel.z * dt
+	pos = planet.resolve(pos, r)
+	translation = pos
+	if dist > 0.3:
+		rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), min(1.0, dt * 8.0))
+	if ai == "chase" or ai == "zig" or ai == "brute":
+		# (a little hop in the walk)
+		translation.y = pos.y + abs(sin(t * spd * 1.6 + phase)) * 0.12 * (1.0 if want != Vector3() else 0.0)
+	if _shadow != null and pos.y > 0.01:
+		_shadow.translation.y = 0.03 - translation.y
+	for w in _wings:
+		w[0].rotation.z = w[1] * sin(t * 18.0 + phase) * 0.45
+	_aim_point()
+
+# a shot at where the player is (lead 0..1: how much of their walking is allowed for)
+func _shoot(from: Vector3, pp: Vector3, speed: float, lead: float):
+	var target := pp + Vector3(0, 1.05, 0)
+	var tt: float = from.distance_to(target) / speed
+	target += game.pvel * tt * lead
+	var d := (target - from).normalized()
+	d = (d + Vector3(planet.rng.randf_range(-0.03, 0.03), planet.rng.randf_range(-0.015, 0.015), planet.rng.randf_range(-0.03, 0.03))).normalized()
+	planet.shoot(from, d, speed, dmg, _c1, 0.24, 0.0, 6.0, kind)
+	game.sfx("spit", -13.0, rand_range(0.85, 1.15))

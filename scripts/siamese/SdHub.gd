@@ -1,0 +1,360 @@
+extends "res://scripts/siamese/SdScene.gd"
+
+# Siamese Dungeon: the hall. A stone room: at its far end a gate with five
+# locks and, floating in front of it on two wings, the face. Along the other
+# walls five portals, one to each world. The face explains the place the first
+# time; with all five keis the locks open with a click each, the gate slides
+# apart, and behind it is nothing.
+
+const Siamese = preload("res://scripts/siamese/Siamese.gd")
+
+const HX := 15.0
+const HZ := 12.0
+const HH := 8.0
+const PORTALS := [
+	[Vector3(-14.3, 0, -3.5), PI * 0.5],
+	[Vector3(-14.3, 0, 5.0), PI * 0.5],
+	[Vector3(0, 0, 11.3), PI],
+	[Vector3(14.3, 0, 5.0), -PI * 0.5],
+	[Vector3(14.3, 0, -3.5), -PI * 0.5]]
+
+class Clickable:
+	var tpos := Vector3()
+	var trad := 0.5
+	var what := ""
+	var i := 0
+	func shot(_d, _p):
+		pass
+
+var npc: Spatial
+var _wings := []
+var _npc_t := 0.0
+var _npc := Clickable.new()
+var _locks := []
+var _lock_nodes := []
+var _lock_keis := []
+var _portal_labels := []
+var _orbs := []
+var _doors := []
+var _bar: Spatial
+var _gate := 0.0 # 0 shut .. 1 open
+var _gate_going := false
+var _t := 0.0
+var _aim = null
+var _near := -1
+var _ending := 0 # 0 not, 1 the gate is opening, 2 said
+
+func _ready():
+	gravity = 1.0
+	bound_box = Rect2(-HX, -HZ, HX * 2.0, HZ * 2.0)
+	var e: Environment = game.env
+	e.background_color = Color("050408")
+	e.ambient_light_color = Color("6a5f80")
+	e.ambient_light_energy = 0.85
+	e.fog_color = Color("0a0810")
+	e.fog_depth_begin = 12.0
+	e.fog_depth_end = 70.0
+
+	var g: Array = art.ground("hub", [Color("3a3644"), Color("5a5566"), Color("26232e")], Color(0, 0, 0, 0), 11)
+	var stone := SpatialMaterial.new()
+	stone.albedo_texture = g[0]
+	stone.uv1_scale = Vector3(6, 5, 1)
+	stone.roughness = 0.95
+	var wall := SpatialMaterial.new()
+	wall.albedo_texture = g[0]
+	wall.albedo_color = Color(0.72, 0.68, 0.8)
+	wall.uv1_scale = Vector3(5, 2, 1)
+	wall.roughness = 1.0
+	var dark = art.mat(Color("17141d"))
+	var gold = art.mat(Color("d9a93a"), 0.25)
+	var iron = art.mat(Color("2b2a33"))
+	add_child(art.part("cube", stone, Vector3(0, -0.25, 0), Vector3(HX * 2.0, 0.5, HZ * 2.0)))
+	add_child(art.part("cube", dark, Vector3(0, HH + 0.25, 0), Vector3(HX * 2.0, 0.5, HZ * 2.0)))
+	add_child(art.part("cube", wall, Vector3(-HX - 0.25, HH * 0.5, 0), Vector3(0.5, HH, HZ * 2.0)))
+	add_child(art.part("cube", wall, Vector3(HX + 0.25, HH * 0.5, 0), Vector3(0.5, HH, HZ * 2.0)))
+	add_child(art.part("cube", wall, Vector3(0, HH * 0.5, HZ + 0.25), Vector3(HX * 2.0, HH, 0.5)))
+	# the far wall, with the gate's opening in it
+	add_child(art.part("cube", wall, Vector3(-9.5, HH * 0.5, -HZ - 0.25), Vector3(11.0, HH, 0.5)))
+	add_child(art.part("cube", wall, Vector3(9.5, HH * 0.5, -HZ - 0.25), Vector3(11.0, HH, 0.5)))
+	add_child(art.part("cube", wall, Vector3(0, 7.0, -HZ - 0.25), Vector3(8.0, 2.0, 0.5)))
+	# the room behind the gate: black, and empty
+	var black = art.mat(Color("020203"))
+	add_child(art.part("cube", black, Vector3(0, 3.0, -HZ - 6.3), Vector3(8.4, 6.4, 0.4)))
+	add_child(art.part("cube", black, Vector3(-4.2, 3.0, -HZ - 3.2), Vector3(0.4, 6.4, 6.4)))
+	add_child(art.part("cube", black, Vector3(4.2, 3.0, -HZ - 3.2), Vector3(0.4, 6.4, 6.4)))
+	add_child(art.part("cube", black, Vector3(0, 6.2, -HZ - 3.2), Vector3(8.4, 0.4, 6.4)))
+	add_child(art.part("cube", art.mat(Color("1b1922")), Vector3(0, -0.2, -HZ - 3.2), Vector3(8.4, 0.4, 6.4)))
+	add_child(art.part("cube", art.mat(Color("2a2732")), Vector3(0, 0.5, -HZ - 3.4), Vector3(1.2, 1.0, 1.2)))
+	var nothing := _label("NOTHING", 30, Color(1, 1, 1, 0.8))
+	nothing.translation = Vector3(0, 1.75, -HZ - 3.4)
+	nothing.pixel_size = 0.012
+	add_child(nothing)
+
+	# pillars, and torches on four of them
+	for x in [-7.0, 7.0]:
+		for z in [-6.0, 0.5, 7.0]:
+			add_child(art.part("cyl", wall, Vector3(x, HH * 0.5, z), Vector3(1.4, HH, 1.4)))
+			add_child(art.part("cyl", iron, Vector3(x, 0.25, z), Vector3(1.8, 0.5, 1.8)))
+			solids.append([x, z, 0.75, HH])
+			if z != 0.5:
+				var tx: float = x - sign(x) * 0.85
+				add_child(art.part("cube", iron, Vector3(tx, 3.0, z), Vector3(0.12, 0.5, 0.12)))
+				add_child(art.part("sphere", art.mat(Color("ff9a2a"), 3.0), Vector3(tx, 3.4, z), Vector3(0.34, 0.46, 0.34)))
+				var l := OmniLight.new()
+				l.translation = Vector3(tx - sign(x) * 0.4, 3.6, z)
+				l.light_color = Color("ffa040")
+				l.light_energy = 1.5
+				l.omni_range = 13.0
+				l.set_meta("torch", true)
+				add_child(l)
+	var glow := OmniLight.new()
+	glow.translation = Vector3(0, 4.5, -8.0)
+	glow.light_color = Color("fff0c0")
+	glow.light_energy = 1.1
+	glow.omni_range = 12.0
+	add_child(glow)
+
+	# the gate: two slabs, a bar across them with the five locks
+	for sx in [-1.0, 1.0]:
+		var door := Spatial.new()
+		door.translation = Vector3(sx * 2.0, 3.0, -HZ + 0.05)
+		door.add_child(art.part("cube", iron, Vector3(), Vector3(4.0, 6.0, 0.35)))
+		for yy in [-2.2, 0.0, 2.2]:
+			door.add_child(art.part("cube", gold, Vector3(0, yy, 0.19), Vector3(3.7, 0.12, 0.04)))
+		door.add_child(art.part("cube", gold, Vector3(-sx * 1.9, 0, 0.19), Vector3(0.1, 5.8, 0.04)))
+		add_child(door)
+		_doors.append(door)
+	add_child(art.part("cube", gold, Vector3(-4.15, 3.0, -HZ + 0.1), Vector3(0.3, 6.3, 0.5)))
+	add_child(art.part("cube", gold, Vector3(4.15, 3.0, -HZ + 0.1), Vector3(0.3, 6.3, 0.5)))
+	add_child(art.part("cube", gold, Vector3(0, 6.15, -HZ + 0.1), Vector3(8.6, 0.3, 0.5)))
+	_bar = Spatial.new()
+	_bar.translation = Vector3(0, 1.7, -HZ + 0.4)
+	_bar.add_child(art.part("cube", art.mat(Color("3a3844")), Vector3(), Vector3(7.6, 1.0, 0.3)))
+	add_child(_bar)
+	for i in 5:
+		var x: float = (i - 2) * 1.45
+		var col: Color = Siamese.PLANETS[i].kei
+		var lock := Spatial.new()
+		lock.translation = Vector3(x, 0, 0.17)
+		lock.add_child(art.part("cube", art.mat(col.darkened(0.25), 0.3), Vector3(), Vector3(0.9, 0.9, 0.06)))
+		lock.add_child(art.part("cube", art.mat(Color("15141a")), Vector3(0, 0, 0.02), Vector3(0.74, 0.74, 0.06)))
+		lock.add_child(art.part("cyl", black, Vector3(0, 0.1, 0.05), Vector3(0.24, 0.04, 0.24), Vector3(PI * 0.5, 0, 0)))
+		lock.add_child(art.part("cube", black, Vector3(0, -0.12, 0.05), Vector3(0.1, 0.3, 0.02)))
+		_bar.add_child(lock)
+		_lock_nodes.append(lock)
+		var kq = art.part("quad", art.pic_mat(art.keis[i]), Vector3(0, 0, 0.12), Vector3(0.8, 0.8, 0.8))
+		kq.visible = game.data.open[i]
+		lock.add_child(kq)
+		_lock_keis.append(kq)
+		var c := Clickable.new()
+		c.what = "lock"
+		c.i = i
+		c.trad = 0.6
+		c.tpos = Vector3(x, 1.7, -HZ + 0.6)
+		_locks.append(c)
+		targets.append(c)
+
+	# the face
+	npc = Spatial.new()
+	npc.translation = Vector3(0, 2.4, -7.6)
+	add_child(npc)
+	npc.add_child(art.part("quad", art.pic_mat(art.face), Vector3(), Vector3(1.7, 1.7, 1.7)))
+	var wm = art.pic_mat(art.wing)
+	for sx in [-1.0, 1.0]:
+		var hinge := Spatial.new()
+		hinge.translation = Vector3(sx * 0.62, 0.1, -0.06)
+		var w = art.part("quad", wm, Vector3(sx * 0.95, 0.45, 0), Vector3(sx * 2.0, 2.0, 2.0))
+		hinge.add_child(w)
+		npc.add_child(hinge)
+		_wings.append(hinge)
+	var halo = art.part("cyl", art.mat(Color("ffe27a"), 2.5), Vector3(0, 1.15, 0), Vector3(1.0, 0.03, 1.0))
+	npc.add_child(halo)
+	_npc.what = "npc"
+	_npc.trad = 1.1
+	targets.append(_npc)
+
+	# the portals
+	for i in 5:
+		var P: Dictionary = Siamese.PLANETS[i]
+		var root := Spatial.new()
+		root.translation = PORTALS[i][0]
+		root.rotation.y = PORTALS[i][1]
+		add_child(root)
+		root.add_child(art.part("cube", iron, Vector3(-1.45, 2.2, 0), Vector3(0.5, 4.4, 0.6)))
+		root.add_child(art.part("cube", iron, Vector3(1.45, 2.2, 0), Vector3(0.5, 4.4, 0.6)))
+		root.add_child(art.part("cube", iron, Vector3(0, 4.6, 0), Vector3(3.6, 0.5, 0.7)))
+		root.add_child(art.part("cube", art.mat(P.kei, 1.2), Vector3(0, 4.6, 0.36), Vector3(3.2, 0.12, 0.04)))
+		var cleared: bool = game.data.keis[i]
+		var sw = art.part("quad", art.portal_mat(P.kei, P.sky.lightened(0.1)) if not cleared else art.mat(Color("0c0b10")), Vector3(0, 2.2, 0.1), Vector3(2.5, 4.2, 1.0))
+		root.add_child(sw)
+		var orb = art.part("ball", art.mat(P.ground[1].linear_interpolate(P.kei, 0.35), 0.35), Vector3(0, 5.7, 0.2), Vector3.ONE * 1.1)
+		root.add_child(orb)
+		_orbs.append(orb)
+		if not cleared:
+			var pl := OmniLight.new()
+			pl.translation = Vector3(0, 2.2, 1.6)
+			pl.light_color = P.kei
+			pl.light_energy = 0.9
+			pl.omni_range = 6.0
+			root.add_child(pl)
+		var lb := _label(P.name, 44, P.kei.lightened(0.3))
+		lb.translation = Vector3(0, 7.0, 0.3)
+		root.add_child(lb)
+		var st := _label("", 22, Color(1, 1, 1, 0.85))
+		st.translation = Vector3(0, 6.55, 0.3)
+		root.add_child(st)
+		var stage := int(game.data.stage[i])
+		st.text = "CLEARED" if cleared else ("the boss is waiting" if stage >= Siamese.STAGES else "stage %d of %d" % [stage + 1, Siamese.STAGES])
+		_portal_labels.append(st)
+
+	if _all_open():
+		_gate = 1.0
+		_ending = 2
+	_place_gate()
+
+func _label(text: String, size: int, col: Color) -> Label3D:
+	var l := Label3D.new()
+	l.text = text
+	l.font = art.font(size, true)
+	l.pixel_size = 0.014
+	l.modulate = col
+	l.outline_modulate = Color(0, 0, 0, 0.9)
+	l.billboard = SpatialMaterial.BILLBOARD_FIXED_Y
+	return l
+
+func _all_open() -> bool:
+	for o in game.data.open:
+		if not o:
+			return false
+	return true
+
+# the first time in: the face explains
+func arrive():
+	if not game.data.intro:
+		game.hud.say([
+			"Oh. Somebody found the button.",
+			"This is SIAMESE DUNGEON. Behind me is a gate with five locks. Five locks want five keis. That is K, E, I, S. I did not choose the spelling.",
+			"You need to look all around the game for the 5 hidden keis. They are on Mercury, Venus, Mars, Uranus and Jupiter. The portals in this hall go there.",
+			"Each world is full of things that want you gone, and a boss that is holding the kei. You get a pistol. Destroy all the enemies, destroy the boss, take the kei.",
+			"Bring all five back here and click the locks. Something is behind the gate. Probably.",
+			"It takes about five hours. Good luck."], [self, "_intro_done"])
+
+func _intro_done():
+	game.data.intro = true
+	game.save_now()
+
+func _talk():
+	var n: int = game.keis_owned()
+	if _ending == 2:
+		game.hud.say(["There is still nothing in there.", "You can leave now. Esc, then Leave."])
+	elif n >= 5:
+		game.hud.say(["You have all five keis. Click the locks.", "And that was not me on Jupiter. That was another Siamese."])
+	elif n == 0:
+		game.hud.say(["No keis yet. Five portals, five worlds, five bosses, five keis.", "Walk into a portal. Mercury is the gentlest. Jupiter is not.", "Dying is not the end: you go back a wave, not a world."])
+	else:
+		var left := []
+		for i in 5:
+			if not game.data.keis[i]:
+				left.append(Siamese.PLANETS[i].name.capitalize())
+		game.hud.say(["%d of 5 keis. Still out there: %s." % [n, PoolStringArray(left).join(", ")]])
+
+func _click_lock(i: int):
+	if game.data.open[i]:
+		return
+	if game.keis_owned() < 5:
+		game.hud.say(["That lock wants a kei, and you open them when you have all five. You have %d." % game.keis_owned()])
+		return
+	game.data.open[i] = true
+	_lock_keis[i].visible = true
+	game.sfx("unlock")
+	game.puff(_locks[i].tpos, Siamese.PLANETS[i].kei, 1.6, 0.4)
+	game.save_now()
+	if _all_open():
+		_ending = 1
+		_gate_going = true
+		game.sfx("roar", -8.0, 0.6)
+
+func use_at(o: Vector3, d: Vector3) -> bool:
+	var res := raycast(o, d, 9.0)
+	var tg = res.target
+	if tg == null:
+		return false
+	if game.hud.talking():
+		return true
+	if tg.what == "npc":
+		_talk()
+		return true
+	if tg.what == "lock":
+		if _ending == 0:
+			_click_lock(tg.i)
+		return true
+	return false
+
+func prompt() -> String:
+	if _aim != null:
+		if _aim.what == "npc":
+			return "click: talk"
+		if _aim.what == "lock" and _ending == 0 and not game.data.open[_aim.i]:
+			return "click: open the lock" if game.keis_owned() >= 5 else "a lock (%d of 5 keis)" % game.keis_owned()
+	if _near >= 0:
+		var P: Dictionary = Siamese.PLANETS[_near]
+		if game.data.keis[_near]:
+			return "%s: cleared. Its kei is yours." % P.name
+		return "%s, %s. Walk in." % [P.name, P.title]
+	return ""
+
+func hud_info() -> Dictionary:
+	return {"title": "SIAMESE DUNGEON", "line": "", "boss": null}
+
+func _place_gate():
+	var k := _gate * _gate * (3.0 - 2.0 * _gate)
+	_doors[0].translation.x = -2.0 - k * 3.6
+	_doors[1].translation.x = 2.0 + k * 3.6
+	_bar.translation.y = 1.7 + min(1.0, _gate * 3.0) * 6.5
+	for c in _locks:
+		c.tpos.y = _bar.translation.y
+
+func step(dt: float):
+	_t += dt
+	_npc_t += dt
+	var p: Vector3 = game.ppos
+	# the face: up and down, wings, looking at you
+	var base := Vector3(0, 2.4, -7.6)
+	if _ending >= 1:
+		base = Vector3(-5.2, 2.6, -8.6)
+	npc.translation = npc.translation.linear_interpolate(base + Vector3(0, sin(_npc_t * 2.1) * 0.28, 0), min(1.0, dt * 2.0))
+	npc.rotation.y = atan2(p.x - npc.translation.x, p.z - npc.translation.z)
+	var flap := sin(_npc_t * 7.0) * 0.55
+	_wings[0].rotation = Vector3(0, -flap - 0.2, 0.15)
+	_wings[1].rotation = Vector3(0, flap + 0.2, -0.15)
+	_npc.tpos = npc.translation
+	for i in _orbs.size():
+		_orbs[i].rotation.y = _t * 0.5 + i
+	if _gate_going:
+		_gate = min(1.0, _gate + dt / 3.5)
+		_place_gate()
+		if _gate >= 1.0:
+			_gate_going = false
+			_ending = 2
+			game.data.done = true
+			game.save_now()
+			var secs := int(game.data.played)
+			game.hud.banner("NOTHING", "you wasted your time", 6.0)
+			game.hud.say([
+				"...",
+				"You receive: nothing.",
+				"You wasted your time. %d hours and %d minutes of it." % [secs / 3600, (secs / 60) % 60],
+				"The keis were nice though."])
+	# what is aimed at (for the hint), and a portal that is walked into
+	var res := raycast(game.eye(), game.aim_dir(), 9.0)
+	_aim = res.target
+	_near = -1
+	for i in 5:
+		var c: Vector3 = PORTALS[i][0]
+		var dx: float = p.x - c.x
+		var dz: float = p.z - c.z
+		var d2 := dx * dx + dz * dz
+		if d2 < 30.0:
+			_near = i
+			if d2 < 2.4 and not game.data.keis[i] and not game.hud.talking():
+				game.go("planet", i)
