@@ -59,6 +59,7 @@ var burst_t := 0.0
 var shop_on := false
 var shop_kind := "shop" # which window is open: "shop" (guns, avatars), "ups" (Breckens Upgrades), "punch" (Jarv a Punch)
 var net = null # (the other players: SdNet.gd)
+var cloud = null # (the save on the server, for your account: SdCloud.gd)
 # Solo or multiplayer: asked when the dungeon opens (hud.show_mode, pick_mode).
 # Solo: nobody else, your own stage and wave in each world, kept in your save.
 # Multiplayer: everybody in the same place, and each world is where the server
@@ -198,6 +199,9 @@ func _ready():
 		net = load(Siamese.DIR + "SdNet.gd").new()
 		net.game = self
 		add_child(net)
+		cloud = load(Siamese.DIR + "SdCloud.gd").new()
+		cloud.game = self
+		add_child(cloud)
 	enter_hub(true)
 	if net != null and net.can():
 		# (the choice is on the screen until one is taken: nothing moves behind it)
@@ -275,6 +279,10 @@ func _load():
 		f.close()
 		if v is Dictionary:
 			data = v
+	_fix_data()
+
+# the save made whole and safe (also after the server's came in: cloud_loaded)
+func _fix_data():
 	for k in ["keis", "open"]:
 		var a = data.get(k)
 		if not (a is Array) or a.size() != 5:
@@ -342,7 +350,19 @@ func _load():
 		gun = gun_now(Siamese.GUNS[0].id)
 	ammo = int(gun.mag)
 
+# the server's save is in (SdCloud): what is in your hand and on you follows it
+func cloud_loaded():
+	_fix_data()
+	set_gun(String(data.gun))
+	max_hp = _max_hp()
+	hp = min(hp, max_hp)
+	save_now()
+	if net != null:
+		net.changed()
+
 func save_now():
+	if cloud != null:
+		cloud.changed()
 	if headless:
 		return
 	var f := File.new()
@@ -353,13 +373,19 @@ func save_now():
 # --- coins, and what they buy -----------------------------------------------------
 
 # (`raw`: as given, without Breckens Upgrades' coin multiplier)
-func add_coins(n: int, raw: bool = false):
+# (raw: no Coin Multi; from_cheat: the cheats page's, which the server checks)
+func add_coins(n: int, raw: bool = false, from_cheat: bool = false):
 	if n <= 0:
 		return
 	if not raw:
 		n = int(round(n * up_mul("coin")))
 	data.coins += n
 	data.earned += n
+	if cloud != null:
+		if from_cheat:
+			cloud.cheat(n)
+		else:
+			cloud.earned(n)
 	if hud != null:
 		hud.coin_pop(n)
 	if _coin_snd <= 0.0:
@@ -384,6 +410,8 @@ func take(what: String, id: String) -> String:
 			return "You need %d more Jarvis coins." % (int(it.price) - int(data.coins))
 		data.coins -= int(it.price)
 		(data.guns if what == "gun" else data.avatars).append(id)
+		if cloud != null:
+			cloud.spent(what, id, int(it.price))
 		sfx("unlock", -3.0)
 	if what == "gun":
 		set_gun(id)
@@ -454,6 +482,8 @@ func _take_up(id: String) -> String:
 		return "You need %d more Jarvis coins." % (cost - int(data.coins))
 	data.coins -= cost
 	data.ups[id] = lv + 1
+	if cloud != null:
+		cloud.spent("up", id, cost, lv)
 	sfx("unlock", -3.0, 1.0 + 0.03 * lv)
 	_regun()
 	save_now()
@@ -470,6 +500,8 @@ func _take_punch(id: String) -> String:
 		return "You need %d more Jarvis coins." % (cost - int(data.coins))
 	data.coins -= cost
 	data.punch[id] = lv + 1
+	if cloud != null:
+		cloud.spent("punch", id, cost, lv)
 	sfx("unlock", -2.0, 0.6)
 	sfx("zap", -6.0, 0.5)
 	if String(gun.id) == id:
@@ -688,9 +720,14 @@ func step(dt: float):
 #   rapid   fires three times as fast   dmg    damage x1..x50
 const AIMBOT_TRIES := 6 # (lines of sight checked a step at most)
 
+# (staff with Dungeon cheats, or a game admin: the owner's switch on the player)
 func cheats_ok() -> bool:
 	var lm = get_node_or_null("/root/LobbyManager")
-	return lm != null and lm.has_method("has_perm") and lm.has_perm("dungeon_cheats")
+	if lm == null:
+		return false
+	if bool(lm.get("game_admin")):
+		return true
+	return lm.has_method("has_perm") and lm.has_perm("dungeon_cheats")
 
 func cheat(id: String):
 	if not cheats_ok():
@@ -728,7 +765,7 @@ func toggle_aimbot():
 # the CHEATS page's buttons
 func cheat_coins(n: int):
 	if cheats_ok():
-		add_coins(n, true)
+		add_coins(n, true, true)
 
 func cheat_dj_gun():
 	if cheats_ok():

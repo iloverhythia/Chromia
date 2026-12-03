@@ -113,6 +113,7 @@ var _admin_key: String = ""
 # "announce", ... The admin tools show when there's any; the server checks
 # each action again. (The old admin key isn't used any more.)
 var my_perms: Array = []
+var game_admin := false # (Siamese Dungeon's cheats without being staff: the server's players.js gameAdmin)
 func has_perm(p: String) -> bool:
 	return my_perms.has(p)
 
@@ -2304,6 +2305,8 @@ func _handle_message(msg: Dictionary):
 				Rhythia.set_site_tester(bool(msg.get("tester"))) # (a tester on the website: test builds)
 			if msg.has("perms"):
 				_set_perms(msg.get("perms"))
+			if msg.has("game_admin"):
+				game_admin = bool(msg.get("game_admin"))
 			if msg.get("player_number") != null:
 				my_player_number = int(msg.get("player_number")) # (the Profile page falls back to it)
 			_apply_server_name(msg)
@@ -2701,6 +2704,8 @@ func _handle_message(msg: Dictionary):
 				Globals.notify(Globals.NOTIFY_SUCCEED, "Invited %s to your lobby." % Globals.s(msg.get("name", "them")), "Lobby invite")
 			else:
 				Globals.notify(Globals.NOTIFY_WARN, Globals.s(msg.get("reason", "Couldn't invite them.")), "Lobby invite")
+		"game_admin":
+			game_admin = bool(msg.get("on", false)) # (an owner gave or took it: at once)
 		"ranker_status":
 			if msg.has("staff"):
 				i_am_staff = bool(msg.get("staff"))
@@ -2709,6 +2714,8 @@ func _handle_message(msg: Dictionary):
 				Rhythia.set_site_tester(bool(msg.get("tester")))
 			if msg.has("perms"):
 				_set_perms(msg.get("perms"))
+			if msg.has("game_admin"):
+				game_admin = bool(msg.get("game_admin"))
 			emit_signal("ranker_status_received", bool(msg.get("is_ranker", false)))
 			if bool(msg.get("is_ranker", false)) and not _stale_asked_once:
 				_stale_asked_once = true
