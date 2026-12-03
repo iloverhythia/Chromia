@@ -564,6 +564,12 @@ func _own_background() -> bool:
 func _plain_background() -> bool:
 	if not _own_background():
 		return true # (one of Rhythia's backgrounds is on: your own background stays)
+	# The skin's import picked VOID for this plain colour. A background you
+	# picked afterwards is yours and shows: this used to hide every background
+	# (whatever was picked, the song was the skin's plain colour).
+	var sel = Rhythia.selected_space
+	if sel != null and String(sel.id) != "ssp_void":
+		return true
 	var root = hud.get_parent().get_parent() if hud.get_parent() != null else null
 	var space = root.get_node_or_null("Space") if root != null else null
 	if space == null:
