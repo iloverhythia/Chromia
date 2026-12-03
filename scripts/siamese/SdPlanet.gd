@@ -546,6 +546,34 @@ func nest_died(n):
 	keep()
 	game.hud.banner("", "%d nests left" % nests.size() if nests.size() > 0 else "the nests are gone: finish them off", 2.0)
 
+# the cheats page (staff: SdGame.cheats_ok): every enemy and nest gone, or the
+# stage counted as done
+func cheat_kill_all():
+	for e in enemies.duplicate():
+		if not e.dead:
+			e.die(true)
+	for n in nests.duplicate():
+		n.shot(n.hp + 1.0, n.tpos)
+	for b in bosses.duplicate():
+		if not b.dead:
+			b.spawn_t = 0.0
+			b.shot(b.hp + 1.0, b.tpos)
+
+func cheat_skip():
+	if endless or kind == "boss" or phase == "clear" or phase == "kei" or phase == "won" or phase == "gone":
+		cheat_kill_all() # (a boss: its kei drops as usual)
+		return
+	for e in enemies.duplicate():
+		if not e.dead:
+			e.die(false)
+	for b in bosses.duplicate():
+		targets.erase(b)
+		b.cleanup()
+		b.queue_free()
+	bosses.clear()
+	queue = []
+	_stage_clear()
+
 func alive_count() -> int:
 	return enemies.size()
 

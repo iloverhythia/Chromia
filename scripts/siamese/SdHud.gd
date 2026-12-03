@@ -373,7 +373,8 @@ func show_pause(on: bool):
 	if game.scene_kind == "planet":
 		v.add_child(_btn("BACK TO THE DUNGEON", "_p_hub"))
 	v.add_child(_btn("LEAVE TO CHROMIA", "_p_leave"))
-	v.add_child(_btn("AIMBOT: ON" if game.aimbot_on() else "AIMBOT: OFF", "_p_aimbot"))
+	if game.cheats_ok():
+		v.add_child(_btn("CHEATS", "_p_cheats"))
 	var sl := Label.new()
 	sl.text = "look speed"
 	sl.align = Label.ALIGN_CENTER
@@ -388,7 +389,7 @@ func show_pause(on: bool):
 	_sens.connect("value_changed", self, "_p_sens")
 	v.add_child(_sens)
 	var help := Label.new()
-	help.text = "drag on the left to walk, on the right to look" if game.touch_mode else "WASD walk    mouse look    click fire    space jump    R reload    Q or wheel: next gun    E use    T aimbot    Esc pause"
+	help.text = "drag on the left to walk, on the right to look" if game.touch_mode else "WASD walk    mouse look    click fire    space jump    R reload    Q or wheel: next gun    E use    Esc pause" + ("    T aimbot" if game.cheats_ok() else "")
 	help.align = Label.ALIGN_CENTER
 	help.add_font_override("font", _f(14))
 	help.modulate.a = 0.7
@@ -412,9 +413,105 @@ func _p_leave():
 	game.save_now()
 	game.leave()
 
-func _p_aimbot():
-	game.toggle_aimbot()
-	show_pause(true) # (the button says which it is now)
+func _p_cheats():
+	show_cheats()
+
+# --- cheats (staff with the "dungeon_cheats" permission: SdGame.cheats_ok) ------------
+# A page in place of the pause menu: switches, sliders and a few buttons.
+const CHEAT_SWITCHES := [["aimbot", "Aimbot (T)"], ["god", "God mode"], ["ammo", "Infinite ammo"], ["rapid", "Rapid fire (x3)"], ["fly", "Fly (Space up, Shift down)"]]
+const CHEAT_SLIDERS := [["speed", "Speed", 1.0, 6.0], ["jump", "Jump", 1.0, 4.0], ["dmg", "Damage", 1.0, 50.0]]
+
+func show_cheats():
+	show_pause(false)
+	if not game.cheats_ok():
+		return
+	k = max(0.3, rect_size.y / 720.0)
+	_pause = ColorRect.new()
+	_pause.color = Color(0, 0, 0, 0.78)
+	_pause.anchor_right = 1.0
+	_pause.anchor_bottom = 1.0
+	add_child(_pause)
+	var cc := CenterContainer.new()
+	cc.anchor_right = 1.0
+	cc.anchor_bottom = 1.0
+	_pause.add_child(cc)
+	var v := VBoxContainer.new()
+	v.add_constant_override("separation", int(8 * k))
+	cc.add_child(v)
+	var t := Label.new()
+	t.text = "CHEATS"
+	t.align = Label.ALIGN_CENTER
+	t.add_font_override("font", _f(36, true))
+	t.add_color_override("font_color", Color("ff5a4a"))
+	v.add_child(t)
+	var sub := Label.new()
+	sub.text = "staff only (admins). They change only your own game."
+	sub.align = Label.ALIGN_CENTER
+	sub.add_font_override("font", _f(14))
+	sub.modulate.a = 0.7
+	v.add_child(sub)
+	for c in CHEAT_SWITCHES:
+		var cb := CheckBox.new()
+		cb.text = c[1]
+		cb.focus_mode = FOCUS_NONE
+		cb.pressed = game.cheat_on(c[0])
+		cb.add_font_override("font", _f(18))
+		cb.connect("toggled", self, "_c_switch", [c[0]])
+		v.add_child(cb)
+	for s in CHEAT_SLIDERS:
+		var h := HBoxContainer.new()
+		var l := Label.new()
+		l.rect_min_size = Vector2(150, 0) * k
+		l.add_font_override("font", _f(16))
+		h.add_child(l)
+		var sl := HSlider.new()
+		sl.min_value = s[2]
+		sl.max_value = s[3]
+		sl.step = 0.5
+		sl.rect_min_size = Vector2(260, 24) * k
+		sl.focus_mode = FOCUS_NONE
+		sl.value = game.cheat_num(s[0], s[2], s[3])
+		l.text = "%s  x%s" % [s[1], str(sl.value)]
+		sl.connect("value_changed", self, "_c_slider", [s[0], s[1], l])
+		h.add_child(sl)
+		v.add_child(h)
+	var row := HBoxContainer.new()
+	row.add_constant_override("separation", int(8 * k))
+	row.add_child(_small_btn("+1,000 coins", "_c_coins", [1000]))
+	row.add_child(_small_btn("+10,000 coins", "_c_coins", [10000]))
+	row.add_child(_small_btn("Full health", "_c_heal"))
+	v.add_child(row)
+	if game.scene_kind == "planet":
+		var row2 := HBoxContainer.new()
+		row2.add_constant_override("separation", int(8 * k))
+		row2.add_child(_small_btn("Kill everything", "_c_kill"))
+		row2.add_child(_small_btn("Skip this stage", "_c_skip"))
+		v.add_child(row2)
+	v.add_child(_btn("BACK", "_c_back"))
+
+func _c_switch(on: bool, id: String):
+	game.set_cheat(id, on)
+
+func _c_slider(val: float, id: String, label: String, l: Label):
+	game.set_cheat(id, val)
+	l.text = "%s  x%s" % [label, str(val)]
+
+func _c_coins(n: int):
+	game.cheat_coins(n)
+
+func _c_heal():
+	game.cheat_heal()
+
+func _c_kill():
+	game.cheat_kill_all()
+	game.set_paused(false)
+
+func _c_skip():
+	game.cheat_skip()
+	game.set_paused(false)
+
+func _c_back():
+	show_pause(true)
 
 func _p_sens(v: float):
 	game.data.sens = v

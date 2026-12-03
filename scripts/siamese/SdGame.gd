@@ -531,19 +531,71 @@ func step(dt: float):
 		_step_rockets(dt)
 	_coin_snd = max(0.0, _coin_snd - dt)
 
-# --- aimbot (T, or the pause menu): the aim snaps onto the thing to shoot
-# nearest the middle of the screen that the gun can reach and see. With
-# nothing in sight you look around as usual. (Each game runs its own enemies:
-# nobody else's game is changed by it.)
+# --- cheats: only for staff with the "dungeon_cheats" permission (the
+# server's perms.js: the Admin role has it, Moderator doesn't; owners have
+# everything). The pause menu's CHEATS page (SdHud.show_cheats) sets them;
+# they are kept in data.cheats but do nothing for anyone without the permission.
+#   aimbot  the aim snaps onto the thing to shoot nearest the middle of the
+#           screen that the gun can reach and see (T turns it on and off)
+#   speed   walking speed x1..x6        jump   jump height x1..x4
+#   fly     no falling: Space goes up, Shift down
+#   god     nothing hurts               ammo   no running out, no reloading
+#   rapid   fires three times as fast   dmg    damage x1..x50
 const AIMBOT_TRIES := 6 # (lines of sight checked a step at most)
 
+func cheats_ok() -> bool:
+	var lm = get_node_or_null("/root/LobbyManager")
+	return lm != null and lm.has_method("has_perm") and lm.has_perm("dungeon_cheats")
+
+func cheat(id: String):
+	if not cheats_ok():
+		return null
+	var c = data.get("cheats", {})
+	return c.get(id, null) if c is Dictionary else null
+
+func cheat_on(id: String) -> bool:
+	var v = cheat(id)
+	return typeof(v) == TYPE_BOOL and v
+
+func cheat_num(id: String, lo: float, hi: float) -> float:
+	var v = cheat(id)
+	if typeof(v) != TYPE_REAL and typeof(v) != TYPE_INT:
+		return lo
+	return clamp(float(v), lo, hi)
+
+func set_cheat(id: String, v):
+	if not cheats_ok():
+		return
+	if not (data.get("cheats") is Dictionary):
+		data["cheats"] = {}
+	data.cheats[id] = v
+
 func aimbot_on() -> bool:
-	return bool(data.get("aimbot", false))
+	return cheat_on("aimbot")
 
 func toggle_aimbot():
-	data["aimbot"] = not aimbot_on()
+	if not cheats_ok():
+		return
+	set_cheat("aimbot", not aimbot_on())
 	if hud != null:
 		hud.banner("AIMBOT ON" if aimbot_on() else "AIMBOT OFF", "T turns it " + ("off" if aimbot_on() else "on"), 1.4)
+
+# the CHEATS page's buttons
+func cheat_coins(n: int):
+	if cheats_ok():
+		add_coins(n)
+
+func cheat_heal():
+	if cheats_ok():
+		heal(9999.0)
+
+func cheat_kill_all():
+	if cheats_ok() and scene != null and scene.has_method("cheat_kill_all"):
+		scene.cheat_kill_all()
+
+func cheat_skip():
+	if cheats_ok() and scene != null and scene.has_method("cheat_skip"):
+		scene.cheat_skip()
 
 # where to aim at a target: the middle of something tall, else its centre
 func _aim_point(tg) -> Vector3:
@@ -604,15 +656,26 @@ func _move(dt: float):
 	var want := f * in_move.y + r * in_move.x
 	if want.length() > 1.0:
 		want = want.normalized()
-	want *= SPEED * (0.7 if slow_t > 0.0 else 1.0)
-	var acc: float = lerp(70.0, 7.0, scene.slip) if grounded else 16.0
+	var fast := cheat_num("speed", 1.0, 6.0)
+	want *= SPEED * fast * (0.7 if slow_t > 0.0 else 1.0)
+	var acc: float = (lerp(70.0, 7.0, scene.slip) if grounded else 16.0) * fast
+	var flying := cheat_on("fly")
+	if flying:
+		acc = 70.0 * fast
 	pvel = pvel.move_toward(want, acc * dt)
-	if grounded and in_jump:
+	if flying:
+		# (Space up, Shift down, otherwise it stays where it is)
+		var up := 1.0 if in_jump else 0.0
+		if _keys.get(KEY_SHIFT, false):
+			up -= 1.0
+		vy = up * SPEED * fast
+	elif grounded and in_jump:
 		# (enough to clear what has to be jumped, however heavy the world)
-		vy = max(JUMP, sqrt(2.0 * Siamese.G * scene.gravity * 1.5))
+		vy = max(JUMP, sqrt(2.0 * Siamese.G * scene.gravity * 1.5)) * sqrt(cheat_num("jump", 1.0, 4.0))
 		grounded = false
 		sfx("step", -8.0, 0.7)
-	vy -= Siamese.G * scene.gravity * dt
+	if not flying:
+		vy -= Siamese.G * scene.gravity * dt
 	var np := ppos + (pvel + push) * dt
 	np.y = ppos.y + vy * dt
 	var fl: float = scene.floor_under(Vector3(np.x, ppos.y, np.z))
@@ -628,7 +691,7 @@ func _move(dt: float):
 		bob += dt * pvel.length() * 1.5
 
 func damage() -> float:
-	return float(gun.dmg) * (1.0 + 0.15 * keis_owned()) * (2.0 if double_t > 0.0 else 1.0)
+	return float(gun.dmg) * (1.0 + 0.15 * keis_owned()) * (2.0 if double_t > 0.0 else 1.0) * cheat_num("dmg", 1.0, 50.0)
 
 func _gun_step(dt: float):
 	cool = max(0.0, cool - dt)
@@ -665,7 +728,7 @@ func _fire():
 	if scene.use_at(eye(), aim_dir()):
 		cool = 0.3
 		return
-	cool = float(gun.gap) * (0.55 if rapid_t > 0.0 else 1.0)
+	cool = float(gun.gap) * (0.55 if rapid_t > 0.0 else 1.0) / (3.0 if cheat_on("rapid") else 1.0)
 	burst_left = int(gun.get("burst", 1)) - 1
 	burst_t = 0.07
 	_shoot_once()
@@ -701,7 +764,8 @@ func _line(o: Vector3, d: Vector3, reach: float, pierce: int, dmg: float) -> Arr
 func _shoot_once():
 	var o := eye()
 	var d := aim_dir()
-	ammo -= 1
+	if not cheat_on("ammo"):
+		ammo -= 1
 	shots_fired += 1
 	var spread: float = gun.get("spread", 0.0)
 	var hit := false
@@ -823,7 +887,7 @@ func burst(at: Vector3, dmg: float, radius: float):
 
 # why: what did it (kept in hurt_by, which the balance test reads)
 func hurt(dmg: float, from: Vector3 = Vector3(), knock: float = 0.0, why: String = ""):
-	if not alive or scene_kind != "planet":
+	if not alive or scene_kind != "planet" or cheat_on("god"):
 		return
 	if shield_t > 0.0:
 		dmg *= 0.3
