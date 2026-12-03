@@ -424,6 +424,11 @@ func _card(it: Dictionary) -> Control:
 	var by := _label("by %s" % Globals.s(it.get("by_name", "?")), f_small, LILAC)
 	by.clip_text = true
 	by.visible = Globals.s(it.get("by_name", "")) != ""
+	# (a player's map: by_name is who mapped it, uploader the account that uploaded it)
+	by.hint_tooltip = by.text
+	by.mouse_filter = Control.MOUSE_FILTER_PASS # (a Label takes no mouse: no tooltip otherwise)
+	if Globals.s(it.get("uploader", "")) != "":
+		by.hint_tooltip += "\nUploaded by %s" % Globals.s(it.get("uploader", ""))
 	v.add_child(by)
 	var dl := int(it.get("downloads", 0))
 	if bool(it.get("gone", false)):
