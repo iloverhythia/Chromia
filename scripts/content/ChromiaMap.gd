@@ -30,7 +30,7 @@ extends Reference
 # a time on. 1 is normal, 2 twice as fast, 0.5 half, 0 stops them where they
 # are. A change can ease in over a time (transition_ms, with an easing from
 # SSQEMap.EASING_STYLES / EASING_DIRECTIONS). Only how the notes are drawn
-# changes: when to hit them stays the same. SvCurve below works out where
+# changes: when to hit them stays the same. SvCurve.gd works out where
 # a time is along the way (the speed added up), for the game and the editor.
 
 const KEY := "chromia"
@@ -41,6 +41,7 @@ const SV_MIN := 0.0
 const SV_MAX := 10.0
 const MAX_SV_POINTS := 20000
 const SSQE_MAP := "res://scripts/editor/ssqe/SSQEMap.gd"
+const SSQEMapScript = preload("res://scripts/editor/ssqe/SSQEMap.gd") # (its easing)
 
 # a lyric's style: what each part is when the lyric doesn't say.
 #   x, y: the middle of the line on the grid (-1 left / bottom edge, 1 right / top edge)
@@ -222,7 +223,7 @@ static func font_path(font_id: String, weight: String) -> String:
 	return "res://assets/font/Noto_Sans_JP/NotoSansJP-Medium.otf"
 
 static func ease01(t: float, style: int, direction: int) -> float:
-	return load(SSQE_MAP).ease_value(0.0, 1.0, clamp(t, 0.0, 1.0), style, direction)
+	return SSQEMapScript.ease_value(0.0, 1.0, clamp(t, 0.0, 1.0), style, direction)
 
 # --- reading them from a map file ---------------------------------------------------
 
@@ -362,118 +363,3 @@ static func lyric_state(lyrics: Array, ms: float) -> Dictionary:
 	out.rot = rot
 	out.offset = offset
 	return out
-
-# --- SV: where a time is along the way -----------------------------------------------
-
-# The speed added up over time: pos(ms) = the speed from the start to ms. A note
-# is (pos(note) - pos(now)) away instead of (note - now). Built from the SV
-# points as straight pieces (an eased change in up to 64 of them), so pos is
-# exact between them; speed(ms) is the speed at a time.
-class SvCurve extends Reference:
-	var ts := PoolRealArray() # times of the pieces' starts
-	var vs := PoolRealArray() # the speed there (straight between one and the next)
-	var ps := PoolRealArray() # pos there
-	var empty := true
-
-	func _init(points: Array):
-		if points.empty():
-			return
-		empty = false
-		var t := []
-		var v := []
-		t.append(-1000000.0)
-		v.append(1.0)
-		for p in points:
-			var at := float(p[0])
-			var to := float(p[1])
-			var dur := float(p[2])
-			# what's after this point's start is replaced by it
-			var now := _speed_in(t, v, at)
-			while t.size() > 1 and float(t[t.size() - 1]) >= at:
-				t.pop_back()
-				v.pop_back()
-			t.append(at)
-			v.append(now)
-			if dur <= 0:
-				t.append(at)
-				v.append(to)
-			else:
-				var n := int(clamp(dur / 8.0, 2, 64))
-				for k in range(1, n + 1):
-					var e: float = load("res://scripts/content/ChromiaMap.gd").ease01(float(k) / n, int(p[3]), int(p[4]))
-					t.append(at + dur * float(k) / n)
-					v.append(lerp(now, to, e))
-		var pos := 0.0
-		for i in range(t.size()):
-			if i > 0:
-				pos += (float(v[i - 1]) + _end_speed(t, v, i - 1)) * 0.5 * (float(t[i]) - float(t[i - 1]))
-			ts.append(float(t[i]))
-			vs.append(float(v[i]))
-			ps.append(pos)
-
-	# the speed just before piece i+1 starts (a jump at the same time: no width)
-	static func _end_speed(t: Array, v: Array, i: int) -> float:
-		if i + 1 < t.size() and float(t[i + 1]) == float(t[i]):
-			return float(v[i])
-		return float(v[i + 1]) if i + 1 < v.size() else float(v[i])
-
-	static func _speed_in(t: Array, v: Array, at: float) -> float:
-		var n := t.size()
-		if n == 0:
-			return 1.0
-		if at >= float(t[n - 1]):
-			return float(v[n - 1])
-		for i in range(n - 1, -1, -1):
-			if float(t[i]) <= at:
-				var t0 := float(t[i])
-				var t1 := float(t[i + 1])
-				if t1 <= t0:
-					return float(v[i + 1])
-				return lerp(float(v[i]), float(v[i + 1]), (at - t0) / (t1 - t0))
-		return float(v[0])
-
-	func _piece(ms: float) -> int:
-		var lo := 0
-		var hi := ts.size() - 1
-		if ms >= ts[hi]:
-			return hi
-		while lo < hi:
-			var mid := (lo + hi + 1) / 2
-			if ts[mid] <= ms:
-				lo = mid
-			else:
-				hi = mid - 1
-		return lo
-
-	func speed(ms: float) -> float:
-		if empty:
-			return 1.0
-		var i := _piece(ms)
-		if i + 1 >= ts.size() or ts[i + 1] <= ts[i]:
-			return vs[i]
-		return lerp(vs[i], vs[i + 1], (ms - ts[i]) / (ts[i + 1] - ts[i]))
-
-	# the time from from_ms on when pos gets to target (cap_ms: it never does,
-	# the speed staying 0)
-	func time_at(target: float, from_ms: float, cap_ms: float) -> float:
-		if empty:
-			return target
-		if pos(cap_ms) < target:
-			return cap_ms
-		var lo := from_ms
-		var hi := cap_ms
-		for _i in range(30):
-			var mid := (lo + hi) * 0.5
-			if pos(mid) < target:
-				lo = mid
-			else:
-				hi = mid
-		return hi
-
-	func pos(ms: float) -> float:
-		if empty:
-			return ms
-		if ms < ts[0]:
-			return ps[0] + (ms - ts[0])
-		var i := _piece(ms)
-		return ps[i] + (vs[i] + speed(ms)) * 0.5 * (ms - ts[i])

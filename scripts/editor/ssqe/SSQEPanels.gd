@@ -622,7 +622,7 @@ func build():
 	# (the song's timed lyrics from the internet: SSQEDialogs.auto_lyrics)
 	_btn(X + 0, Y + 584, 195, 36, "AUTO LYRICS", 26, "_auto_lyrics", [], g)
 	# (where the line is, its turn, size, font, colors, how long it stays, how it pops in: SSQEDialogs.lyric_style)
-	_btn(X + 205, Y + 584, 195, 36, "LYRIC STYLE", 26, "_lyric_style", [], g)
+	_btn(X + 205, Y + 584, 195, 36, "TEXTBOX", 26, "_lyric_style", [], g)
 	gfx_lyric_box.hint_tooltip = "\"-\" in front: a new line   \"-\" at the end: joins the next one   empty: clears the line"
 	# SV: how fast the notes come, changing over the song (SSQEDialogs.sv_editor)
 	_btn(X + 0, Y + 628, 400, 36, "SCROLL SPEED (SV)", 26, "_open_sv_window", [], g)

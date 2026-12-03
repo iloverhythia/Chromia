@@ -271,7 +271,7 @@ func update_volume():
 # ticks) are made again only after one
 var edit_count := 0
 
-# Chromia: the map's SV (scroll speed) as a ChromiaMap.SvCurve, or null: none.
+# Chromia: the map's SV (scroll speed) as a SvCurve.gd, or null: none.
 # Made again after an edit. sv_top: the fastest speed in it (the track's line)
 var _svc = null
 var _svc_key := ""
@@ -289,7 +289,7 @@ func sv_curve():
 		if o.id == 30:
 			pts.append([float(o.ms), float(o.mult), int(o.duration), int(o.style), int(o.direction)])
 			sv_top = max(sv_top, float(o.mult))
-	_svc = load("res://scripts/content/ChromiaMap.gd").SvCurve.new(pts) if not pts.empty() else null
+	_svc = load("res://scripts/content/SvCurve.gd").new(pts) if not pts.empty() else null
 	return _svc
 
 func on_map_changed():

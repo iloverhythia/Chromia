@@ -344,7 +344,7 @@ var _f_lut: bool = false
 # time, notes[i][6]) and is drawn (its pos - pos of now) away instead of (its
 # time - now). The speed is never below 0, so the notes stay in order along
 # the way and the pass over them still stops at the first one too far to see.
-var _sv = null # ChromiaMap.SvCurve, or null: none
+var _sv = null # SvCurve.gd, or null: none
 var _f_sv_now: float = 0.0
 func _setup_sv():
 	_sv = null
@@ -354,7 +354,7 @@ func _setup_sv():
 	var pts: Array = CM.sv_of(CM.read_song(Rhythia.selected_song))
 	if pts.empty():
 		return
-	var curve = CM.SvCurve.new(pts)
+	var curve = load("res://scripts/content/SvCurve.gd").new(pts)
 	for nd in notes:
 		var p: float = curve.pos(float(nd[1]))
 		if nd.size() > 6:

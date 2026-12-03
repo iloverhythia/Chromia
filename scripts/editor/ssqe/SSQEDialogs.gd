@@ -2305,7 +2305,7 @@ const LS_ALIGN := ["Left", "Center", "Right"]
 
 func lyric_style():
 	_ls_commit()
-	var info := floating("lyric_style", "Lyric Style", 620, 512)
+	var info := floating("lyric_style", "Textbox", 620, 512)
 	_ls = {"info": info, "rows": {}, "targets": [], "before": [], "style": {}, "anim": -1, "changed": false, "busy": false}
 	_ls.target = a_label(info, "", 8, 0, 604, 22)
 	_ls.target.autowrap = true
@@ -2386,12 +2386,22 @@ func _ls_pick_targets():
 	for o in _ls.targets:
 		_ls.before.append(o.lstyle.duplicate(true))
 	_ls.changed = false
+	var picked: bool = not _ls.targets.empty()
+	_ls.all = not picked
+	if not picked:
+		# (nothing selected: every lyric, and the ones you add after)
+		_ls.targets = _ls_lyrics(false)
+		for o in _ls.targets:
+			_ls.before.append(o.lstyle.duplicate(true))
 	if not _ls.targets.empty():
 		_ls.style = CM.full_style(_ls.targets[0].lstyle)
-		_ls.target.text = "Changing the %d selected lyric%s, as you go (one undo step when this window closes)." % [_ls.targets.size(), "" if _ls.targets.size() == 1 else "s"]
+		if picked:
+			_ls.target.text = "Changing the %d selected lyric%s as you go. Undo takes it back in one step once this window closes." % [_ls.targets.size(), "" if _ls.targets.size() == 1 else "s"]
+		else:
+			_ls.target.text = "Changing the whole textbox: all %d lyric%s, and new ones. To change only some, select them on the timeline, then USE SELECTED." % [_ls.targets.size(), "" if _ls.targets.size() == 1 else "s"]
 	else:
-		_ls.style = CM.full_style(lyric_brush if lyric_brush_set else (ed.panels.new_lyric_style(ed.current_time()) if ed.panels else {}))
-		_ls.target.text = "Nothing selected: this is the style new lyrics get. Select lyrics on the timeline, then USE SELECTED."
+		_ls.style = CM.full_style(lyric_brush if lyric_brush_set else {})
+		_ls.target.text = "No lyrics yet: this is how the textbox will look. Add lyrics in LYRICS (CHROMIA) on the GRAPHICS page."
 
 # the controls from the style
 func _ls_fill():
@@ -2478,9 +2488,9 @@ func _ls_preset(i: int):
 # or the style new lyrics get
 func _ls_changed():
 	var clean: Dictionary = load(CM_PATH).clean_style(_ls.style)
+	lyric_brush = clean # (new lyrics look the same)
+	lyric_brush_set = true
 	if _ls.targets.empty():
-		lyric_brush = clean
-		lyric_brush_set = true
 		return
 	for o in _ls.targets:
 		o.lstyle = clean.duplicate(true)
@@ -2497,9 +2507,18 @@ func _ls_commit():
 	for i in range(objs.size()):
 		objs[i].lstyle = _ls.before[i]
 	_ls.changed = false
-	if ed.map.special_objects.items.has(objs[0]):
-		ed.map.special_objects.edit("LYRIC STYLE", objs, self, "_set_lstyle", [clean])
-	_ls.targets = _ls_lyrics(true)
+	var kept := []
+	for o in objs:
+		if ed.map.special_objects.items.has(o):
+			kept.append(o)
+	if not kept.empty():
+		ed.map.special_objects.edit("TEXTBOX STYLE", kept, self, "_set_lstyle", [clean])
+	# (the edit made copies of them, and selected them: the copies are what's changed next)
+	if _ls.get("all", false):
+		ed.map.clear_selected()
+		_ls.targets = _ls_lyrics(false)
+	else:
+		_ls.targets = _ls_lyrics(true)
 	_ls.before = []
 	for o in _ls.targets:
 		_ls.before.append(o.lstyle.duplicate(true))
@@ -2558,7 +2577,7 @@ func lyric_sample():
 		return null
 	var CM = load(CM_PATH)
 	var st: Dictionary = _ls.style
-	var list := [[0.0, "Lyrics look like this", false, false, CM.clean_style(st)]]
+	var list := [[0.0, "Your textbox looks like this", false, false, CM.clean_style(st)]]
 	var ms: float = float(st.pop_ms) + 1.0
 	var playing := false
 	if int(_ls.anim) >= 0:

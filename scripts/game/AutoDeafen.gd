@@ -392,7 +392,7 @@ func _open_settings(parent: Control):
 	var mh := HBoxContainer.new()
 	var ml := Label.new()
 	ml.text = "How"
-	ml.size_flags_horizontal = SIZE_EXPAND_FILL
+	ml.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mh.add_child(ml)
 	var mo := OptionButton.new()
 	for i in range(METHODS.size()):
@@ -412,7 +412,7 @@ func _open_settings(parent: Control):
 	for b in [["Connect Discord", "connect_app"], ["Disconnect", "disconnect_app"], ["Test (4 seconds)", "test"]]:
 		var btn := Button.new()
 		btn.text = b[0]
-		btn.size_flags_horizontal = SIZE_EXPAND_FILL
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.connect("pressed", self, b[1])
 		bh.add_child(btn)
 	v.add_child(bh)
@@ -446,7 +446,7 @@ func _row_spin(v: Control, text: String, key: String, lo: float, hi: float, step
 	var h := HBoxContainer.new()
 	var l := Label.new()
 	l.text = text
-	l.size_flags_horizontal = SIZE_EXPAND_FILL
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(l)
 	var s := SpinBox.new()
 	s.min_value = lo
