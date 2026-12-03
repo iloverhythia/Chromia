@@ -33,6 +33,32 @@ extends Reference
 
 const DIR := "res://scripts/siamese/"
 const SAVE := "user://siamese_dungeon.json"
+# the noise the keis (the enemies) make, over and over
+const KEI_SOUND := "res://assets/sfx/siamese_keis.ogg"
+# everything in the dungeon is heard through this bus: its own volume (the pause window's Settings)
+const BUS := "Siamese"
+
+# The dungeon's bus, made the first time it is asked for. `volume` 0..1 sets
+# how loud it is; left out, a new bus takes the volume of the saved game.
+static func bus(volume: float = -1.0) -> String:
+	var i := AudioServer.get_bus_index(BUS)
+	if i < 0:
+		AudioServer.add_bus()
+		i = AudioServer.get_bus_count() - 1
+		AudioServer.set_bus_name(i, BUS)
+		AudioServer.set_bus_send(i, "Master")
+		if volume < 0.0:
+			volume = 1.0
+			var f := File.new()
+			if f.file_exists(SAVE) and f.open(SAVE, File.READ) == OK:
+				var v = parse_json(f.get_as_text())
+				f.close()
+				if v is Dictionary:
+					volume = clamp(float(v.get("vol", 1.0)), 0.0, 1.0)
+	if volume >= 0.0:
+		AudioServer.set_bus_volume_db(i, linear2db(max(volume, 0.0001)))
+		AudioServer.set_bus_mute(i, volume <= 0.001)
+	return BUS
 const STAGES := 12
 const G := 24.0 # how fast things fall where gravity is 1
 

@@ -98,6 +98,7 @@ var _tracer_i := 0
 var _puffs := []
 var _puff_i := 0
 var _players := []
+var _voices := [] # the keis' noise: the nearest of them are heard, one player each
 var _player_i := 0
 var _drone: AudioStreamPlayer
 var _fade := 0.0 # 1 = black
@@ -165,13 +166,16 @@ func _ready():
 	hud.game = self
 	add_child(hud)
 
+	var bus_: String = Siamese.bus(-1.0 if headless else float(data.vol))
 	for i in 10:
 		var p := AudioStreamPlayer.new()
-		p.bus = "Master"
+		p.bus = bus_
 		add_child(p)
 		_players.append(p)
+	if not headless:
+		_make_voices()
 	_drone = AudioStreamPlayer.new()
-	_drone.bus = "Master"
+	_drone.bus = bus_
 	_drone.volume_db = -15.0
 	add_child(_drone)
 	if headless:
@@ -270,6 +274,8 @@ func _load():
 		data.open[i] = bool(data.open[i])
 	data["played"] = float(data.get("played", 0.0))
 	data["sens"] = clamp(float(data.get("sens", 1.0)), 0.2, 4.0)
+	data["vol"] = clamp(float(data.get("vol", 1.0)), 0.0, 1.0)
+	data["noise"] = clamp(float(data.get("noise", 0.4)), 0.0, 1.0)
 	data["intro"] = bool(data.get("intro", false))
 	data["done"] = bool(data.get("done", false))
 	data["kills"] = int(data.get("kills", 0))
@@ -491,6 +497,7 @@ func _process(delta: float):
 			_read_keys()
 		step(min(delta, 0.05))
 	_show(delta)
+	_kei_noise(delta)
 	_save_t += delta
 	if _save_t > 20.0:
 		_save_t = 0.0
@@ -929,6 +936,54 @@ func heal(n: float):
 
 # --- what is seen and heard -------------------------------------------------------
 
+# The keis never shut up. Each of the nearest ones is heard, in its own voice
+# (a little higher or lower than the next), louder the nearer it is. How many
+# at once is the Settings' "kei noise amount": none at 0, eight at the top.
+const VOICE_PITCH := [1.0, 0.9, 1.1, 0.84, 1.17, 0.95, 1.05, 0.88]
+
+func _make_voices():
+	if not ResourceLoader.exists(Siamese.KEI_SOUND):
+		return
+	var st = load(Siamese.KEI_SOUND)
+	if st == null:
+		return
+	if st is AudioStreamOGGVorbis:
+		st.loop = true
+	for i in VOICE_PITCH.size():
+		var p := AudioStreamPlayer.new()
+		p.bus = Siamese.BUS
+		p.stream = st
+		p.pitch_scale = VOICE_PITCH[i]
+		p.volume_db = -60.0
+		add_child(p)
+		_voices.append(p)
+
+func _kei_noise(delta: float):
+	if _voices.empty():
+		return
+	var near := []
+	var want := int(round(float(data.noise) * _voices.size()))
+	if want > 0 and scene_kind == "planet" and scene != null and alive and scene.get("enemies") is Array:
+		for en in scene.enemies:
+			if is_instance_valid(en) and not en.dead:
+				var d: float = en.pos.distance_to(ppos)
+				if d < 48.0:
+					near.append(d)
+		near.sort()
+	for i in _voices.size():
+		var p: AudioStreamPlayer = _voices[i]
+		p.stream_paused = paused
+		if i < want and i < near.size():
+			if not p.playing:
+				p.volume_db = -45.0
+				p.play(randf() * 4.0)
+			var to: float = -6.0 - float(near[i]) * 0.55 - i * 0.8
+			p.volume_db = lerp(p.volume_db, to, min(1.0, delta * 6.0))
+		elif p.playing:
+			p.volume_db = lerp(p.volume_db, -62.0, min(1.0, delta * 4.0))
+			if p.volume_db < -55.0:
+				p.stop()
+
 func sfx(name: String, db: float = 0.0, pitch_: float = 1.0):
 	if headless or _players.empty():
 		return
@@ -1088,6 +1143,8 @@ func set_paused(on: bool):
 	if paused == on or _closing:
 		return
 	paused = on
+	if not on:
+		save_now() # (the Settings page may have been changed)
 	in_fire = false
 	_keys.clear()
 	hud.show_pause(on)

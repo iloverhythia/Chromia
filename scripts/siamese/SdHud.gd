@@ -338,7 +338,7 @@ func _btn(text: String, method: String) -> Button:
 	b.connect("pressed", self, method)
 	return b
 
-func show_pause(on: bool):
+func show_pause(on: bool, page: String = ""):
 	if _pause != null:
 		_pause.queue_free()
 		_pause = null
@@ -358,11 +358,20 @@ func show_pause(on: bool):
 	v.add_constant_override("separation", int(12 * k))
 	cc.add_child(v)
 	var t := Label.new()
-	t.text = "SIAMESE DUNGEON"
+	t.text = "SETTINGS" if page == "settings" else "SIAMESE DUNGEON"
 	t.align = Label.ALIGN_CENTER
 	t.add_font_override("font", _f(40, true))
 	t.add_color_override("font_color", Color("ffd23c"))
 	v.add_child(t)
+	if page == "settings":
+		_slider(v, "vol", "volume", 0.0, 1.0, 0.01)
+		_slider(v, "noise", "kei noise amount", 0.0, 1.0, 0.125)
+		_slider(v, "sens", "look speed", 0.2, 4.0, 0.05)
+		var gap := Control.new()
+		gap.rect_min_size = Vector2(0, 6) * k
+		v.add_child(gap)
+		v.add_child(_btn("BACK", "_p_back"))
+		return
 	var sub := Label.new()
 	var secs := int(game.data.played)
 	sub.text = "keis %d / 5      Jarvis coins %s      time in here %d:%02d:%02d      deaths %d" % [game.keis_owned(), _commas(int(game.data.coins)), secs / 3600, (secs / 60) % 60, secs % 60, game.data.deaths]
@@ -370,26 +379,12 @@ func show_pause(on: bool):
 	sub.add_font_override("font", _f(15))
 	v.add_child(sub)
 	v.add_child(_btn("RESUME", "_p_resume"))
+	v.add_child(_btn("SETTINGS", "_p_settings"))
 	if game.scene_kind == "planet":
 		v.add_child(_btn("BACK TO THE DUNGEON", "_p_hub"))
 	v.add_child(_btn("LEAVE TO CHROMIA", "_p_leave"))
-	if game.cheats_ok():
-		v.add_child(_btn("CHEATS", "_p_cheats"))
-	var sl := Label.new()
-	sl.text = "look speed"
-	sl.align = Label.ALIGN_CENTER
-	sl.add_font_override("font", _f(15))
-	v.add_child(sl)
-	_sens = HSlider.new()
-	_sens.min_value = 0.2
-	_sens.max_value = 4.0
-	_sens.step = 0.05
-	_sens.value = game.data.sens
-	_sens.rect_min_size = Vector2(340, 24) * k
-	_sens.connect("value_changed", self, "_p_sens")
-	v.add_child(_sens)
 	var help := Label.new()
-	help.text = "drag on the left to walk, on the right to look" if game.touch_mode else "WASD walk    mouse look    click fire    space jump    R reload    Q or wheel: next gun    E use    Esc pause" + ("    T aimbot" if game.cheats_ok() else "")
+	help.text = "drag on the left to walk, on the right to look" if game.touch_mode else "WASD walk    mouse look    click fire    space jump    R reload    Q or wheel: next gun    E use    Esc pause"
 	help.align = Label.ALIGN_CENTER
 	help.add_font_override("font", _f(14))
 	help.modulate.a = 0.7
@@ -400,6 +395,50 @@ func show_pause(on: bool):
 	note.add_font_override("font", _f(13))
 	note.modulate.a = 0.5
 	v.add_child(note)
+
+# One line of the Settings page: what it is and how much, and a slider under
+# it. `what` is the name it is kept under in the saved game.
+func _slider(v: VBoxContainer, what: String, title: String, lo: float, hi: float, step_: float):
+	var l := Label.new()
+	l.align = Label.ALIGN_CENTER
+	l.add_font_override("font", _f(16))
+	v.add_child(l)
+	var s := HSlider.new()
+	s.min_value = lo
+	s.max_value = hi
+	s.step = step_
+	s.value = float(game.data[what])
+	s.focus_mode = FOCUS_NONE
+	s.rect_min_size = Vector2(420, 30) * k
+	s.connect("value_changed", self, "_p_set", [what, title, l])
+	v.add_child(s)
+	l.text = _set_words(what, title)
+
+func _set_words(what: String, title: String) -> String:
+	var x: float = float(game.data[what])
+	match what:
+		"vol":
+			return "%s   %d%%" % [title, int(round(x * 100.0))]
+		"noise":
+			var n := int(round(x * 8.0))
+			if n == 0:
+				return "%s   silent" % title
+			return "%s   %d at once" % [title, n]
+	return "%s   %.2f" % [title, x]
+
+func _p_set(x: float, what: String, title: String, l: Label):
+	game.data[what] = x
+	if what == "vol":
+		Siamese.bus(x)
+	if is_instance_valid(l):
+		l.text = _set_words(what, title)
+
+func _p_settings():
+	show_pause(true, "settings")
+
+func _p_back():
+	game.save_now()
+	show_pause(true)
 
 func _p_resume():
 	game.set_paused(false)

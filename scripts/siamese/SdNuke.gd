@@ -160,9 +160,11 @@ func _ready():
 	_a = AudioStreamPlayer.new()
 	_b = AudioStreamPlayer.new()
 	_c = AudioStreamPlayer.new()
-	add_child(_a)
-	add_child(_b)
-	add_child(_c)
+	# (the dungeon's own volume, from its Settings)
+	var bus_: String = load("res://scripts/siamese/Siamese.gd").bus()
+	for p in [_a, _b, _c]:
+		p.bus = bus_
+		add_child(p)
 	_a.stream = art.sound("whistle")
 	_a.volume_db = -6.0
 	_a.play()
