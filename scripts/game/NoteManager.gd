@@ -164,7 +164,8 @@ func note_reposition(i: int):
 	var slot: int = i - current_note
 
 	var current_offset_ms: float = notems - _draw_ms # (where it's drawn: see _update_draw_clock)
-	var current_dist: float = _f_approach_speed * current_offset_ms / 1000
+	# (a Chromia map's SV: how far along the way the note is, not how long until it: _setup_sv)
+	var current_dist: float = _f_approach_speed * ((nd[6] - _f_sv_now) if _sv != null else current_offset_ms) / 1000
 
 	if (
 		(_f_approach_sign == 1 and current_dist <= _f_spawn_dist and current_dist >= -grid_pushback) or
@@ -338,6 +339,30 @@ var _f_spawn_dist: float = 40.0
 var _f_spawn_effect: bool = false
 var _f_opacity: float = 1.0
 var _f_lut: bool = false
+# A Chromia map's SV (scroll speed, ChromiaMap.gd): how fast the notes come
+# changes over the song. Each note keeps where it is along the way (pos of its
+# time, notes[i][6]) and is drawn (its pos - pos of now) away instead of (its
+# time - now). The speed is never below 0, so the notes stay in order along
+# the way and the pass over them still stops at the first one too far to see.
+var _sv = null # ChromiaMap.SvCurve, or null: none
+var _f_sv_now: float = 0.0
+func _setup_sv():
+	_sv = null
+	var CM = load("res://scripts/content/ChromiaMap.gd")
+	if CM == null:
+		return
+	var pts: Array = CM.sv_of(CM.read_song(Rhythia.selected_song))
+	if pts.empty():
+		return
+	var curve = CM.SvCurve.new(pts)
+	for nd in notes:
+		var p: float = curve.pos(float(nd[1]))
+		if nd.size() > 6:
+			nd[6] = p
+		else:
+			nd.append(p)
+	_sv = curve
+	print("[sv] %d speed changes" % pts.size())
 # The Rhythia look (game/RhythiaLook.gd) shows see-through notes as Rhythia
 # does: 65 steps from the see-through wanted to the one to give the material
 # (Chromia mixes in light, and an imported mesh is drawn front and back).
@@ -404,6 +429,8 @@ func reposition_notes(force: bool = false, rerun_start: int = -1):
 	if force or abs(_draw_ms - ms) > 60.0:
 		_draw_ms = ms # (placed afresh, or the song jumped: by the real clock)
 		_fs_locked = false
+	if _sv != null:
+		_f_sv_now = _sv.pos(_draw_ms)
 
 	if current_note == notes.size():
 
@@ -788,6 +815,7 @@ func spawn_notes(note_array: Array, in_order: bool = false):
 		if mirror_y: pos.y = (-pos.y) - 2
 		notes.append([pos, data[2], Globals.NSTATE_ACTIVE, colors[i % ncolors], chaos_offset, Transform(basis, Vector3(pos.x, pos.y, 4))])
 
+	_setup_sv()
 	var last_ms = note_array[-1][2]
 	var inst_count = max(35, ceil(10000 * (float(notes.size()) / float(last_ms))))
 	_mm_count = int(inst_count)

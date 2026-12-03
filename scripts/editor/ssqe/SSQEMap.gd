@@ -19,6 +19,7 @@ const OBJ_GLIDE = 13
 const OBJ_MINE = 14
 const OBJ_LYRIC = 15
 const OBJ_FEVER = 16
+const OBJ_SV = 30 # Chromia: a scroll speed change (ChromiaMap.gd)
 
 # ---------------------------------------------------------------- helpers
 
@@ -126,7 +127,7 @@ static func _ease(t: float, style: int, d: int) -> float:
 
 class Obj extends Reference:
 	# 0 note, 1 timing point, 2-11 vfx (kept raw), 12 beat, 13 glide, 14 mine,
-	# 15 lyric, 16 fever, 17 bookmark
+	# 15 lyric, 16 fever, 17 bookmark; Chromia: 30 SV (scroll speed)
 	var id := 0
 	var ms := 0
 	var duration := 0
@@ -152,6 +153,11 @@ class Obj extends Reference:
 	var fade_in := false
 	var fade_out := false
 	var end_ms := 0
+	# Chromia: a lyric's style (ChromiaMap.STYLE_DEFAULTS, only what differs)
+	var lstyle := {}
+	# Chromia: an SV's speed (duration: how long it takes to get there; style /
+	# direction: its easing)
+	var mult := 1.0
 	# raw (vfx) objects
 	var data: Array = []
 	# Chromia: whose note this is in a collab (unused) / colour override
@@ -169,7 +175,12 @@ class Obj extends Reference:
 			1: return [fmt2(bpm)]
 			13: return [str(direction)]
 			14: return [fmt2(x), fmt2(y)]
-			15: return [qs(text), "1" if fade_in else "0", "1" if fade_out else "0"]
+			15:
+				# (a style goes after, as JSON: SSQE takes it as an extra field)
+				if lstyle.empty():
+					return [qs(text), "1" if fade_in else "0", "1" if fade_out else "0"]
+				return [qs(text), "1" if fade_in else "0", "1" if fade_out else "0", qs(to_json(lstyle))]
+			30: return [str(duration), str(stepify(mult, 0.001)), str(style), str(direction)]
 			16: return [str(duration)]
 		if id >= 2 and id <= 11 or id > 17:
 			var d := data.duplicate()
@@ -216,6 +227,8 @@ class Obj extends Reference:
 		o.fade_in = fade_in
 		o.fade_out = fade_out
 		o.end_ms = end_ms
+		o.lstyle = lstyle.duplicate(true)
+		o.mult = mult
 		o.data = data.duplicate()
 		o.by_color = by_color
 		# (anchored isn't copied, like Note.clone)
@@ -292,6 +305,21 @@ static func lyric(nms: int, ntext: String, fin: bool, fout: bool) -> Obj:
 	o.fade_in = fin
 	o.fade_out = fout
 	o.has_duration = false
+	o.play_hitsound = false
+	return o
+
+# Chromia: a scroll speed change at nms to nmult (0..10), taken over ndur ms
+# with an easing (EASING_STYLES / EASING_DIRECTIONS)
+static func sv(nms: int, nmult: float, ndur := 0, nstyle := 0, ndir := 0) -> Obj:
+	var o := Obj.new()
+	o.id = 30
+	o.name = "SV"
+	o.ms = nms
+	o.mult = clamp(nmult, 0.0, 10.0)
+	o.duration = int(max(0, ndur))
+	o.style = int(clamp(nstyle, 0, EASING_STYLES.size() - 1))
+	o.direction = int(clamp(ndir, 0, EASING_DIRECTIONS.size() - 1))
+	o.has_duration = true
 	o.play_hitsound = false
 	return o
 
@@ -385,6 +413,19 @@ static func parse_object(nid: int, d: Array) -> Obj:
 			var fo := _i(d[index + 3]) == 1 if index + 3 < d.size() else false
 			index += 3
 			o = lyric(nms, t, fi, fo)
+			# (Chromia: its style, as JSON)
+			if index + 1 < d.size() and ss(d[index + 1]).begins_with("{"):
+				index += 1
+				var pj := JSON.parse(ss(d[index]))
+				if pj.error == OK and pj.result is Dictionary:
+					o.lstyle = load("res://scripts/content/ChromiaMap.gd").clean_style(pj.result)
+		30:
+			var du := _i(d[index + 1]) if index + 1 < d.size() else 0
+			var mu := _f(d[index + 2]) if index + 2 < d.size() else 1.0
+			var sst := _i(d[index + 3]) if index + 3 < d.size() else 0
+			var sdi := _i(d[index + 4]) if index + 4 < d.size() else 0
+			index += 4
+			o = sv(nms, mu, du, sst, sdi)
 		16:
 			index += 1
 			o = fever(nms, _i(d[index]) if index < d.size() else 0)

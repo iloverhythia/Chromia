@@ -237,7 +237,7 @@ func _draw():
 		# one (they're moved and changed on the timeline in Extra Objects > Lyrics)
 		var lr: float = max(4.0, cell_gap * 0.42)
 		for o in map.special_objects.items:
-			if o.id != 15 or o.ms < min_ms:
+			if (o.id != 15 and o.id != 30) or o.ms < min_ms:
 				continue
 			if o.ms > max_ms:
 				break
@@ -299,6 +299,25 @@ func _draw():
 			if x - 8 > last_text or is_hov:
 				labels.append([x + 3, "%s %s" % [o.name, comma(indices[o.id])], comma(o.ms) + "ms", is_hov])
 				last_text = x
+
+	# Chromia's SV: the speed over the track, a green line (higher: faster; the
+	# dotted line is normal speed)
+	var svc = ed.sv_curve() if ed.has_method("sv_curve") else null
+	if svc != null:
+		var top: float = max(2.0, float(ed.sv_top))
+		var pts := PoolVector2Array()
+		var step := 3.0
+		var x := 0.0
+		while x <= W + step:
+			var ms_at: float = (x - base_x) * px_to_ms
+			pts.append(Vector2(x, _sv_y(svc.speed(ms_at), top, H)))
+			x += step
+		var one_y := _sv_y(1.0, top, H)
+		var dx := 0.0
+		while dx < W:
+			_line(Vector2(dx, one_y), Vector2(min(dx + 6, W), one_y), Color(0.35, 1.0, 0.55, 0.3))
+			dx += 12
+		draw_polyline(pts, Color(0.35, 1.0, 0.55, 0.85), 2.0, true)
 
 	# timing points and beat ticks
 	var beat_div: float = map.beat_divisor + 1.0
@@ -395,6 +414,10 @@ static func _sub_tick(j: int, sub_inc: float, reset: int, d2: int, two: bool) ->
 	return sub_inc * j + sub_inc * count
 
 # the extra objects' symbols (Sprites.png in SSQE)
+# where a speed is on the track's SV line (top: the fastest it shows)
+static func _sv_y(speed: float, top: float, h: float) -> float:
+	return h * 0.96 - clamp(speed / top, 0.0, 1.0) * h * 0.86
+
 func _draw_object_icon(o, c: Vector2, r: float, color: Color):
 	match o.id:
 		12: # beat: a circle
@@ -411,6 +434,17 @@ func _draw_object_icon(o, c: Vector2, r: float, color: Color):
 		15: # lyric: "T"
 			draw_line(c + Vector2(-r * 0.6, -r * 0.6), c + Vector2(r * 0.6, -r * 0.6), color, 2, true)
 			draw_line(c + Vector2(0, -r * 0.6), c + Vector2(0, r * 0.7), color, 2, true)
+		30: # SV: ">>" (faster) or "<<" (slower), "||" stopped
+			var w := r * 0.35
+			if float(o.mult) <= 0.0:
+				draw_line(c + Vector2(-w, -r * 0.6), c + Vector2(-w, r * 0.6), color, 2, true)
+				draw_line(c + Vector2(w, -r * 0.6), c + Vector2(w, r * 0.6), color, 2, true)
+			else:
+				var dirx := 1.0 if float(o.mult) >= 1.0 else -1.0
+				for ox in [-w, w * 0.6]:
+					var tip := c + Vector2(ox * dirx + w * 0.5 * dirx, 0)
+					draw_line(tip - Vector2(w * dirx, r * 0.55), tip, color, 2, true)
+					draw_line(tip + Vector2(-w * dirx, r * 0.55), tip, color, 2, true)
 		16: # fever: a flame-ish triangle
 			draw_colored_polygon(PoolVector2Array([c + Vector2(0, -r * 0.8), c + Vector2(r * 0.6, r * 0.6), c + Vector2(-r * 0.6, r * 0.6)]), Color(color.r, color.g, color.b, color.a * 0.6))
 		_:

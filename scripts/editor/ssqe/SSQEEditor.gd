@@ -271,6 +271,27 @@ func update_volume():
 # ticks) are made again only after one
 var edit_count := 0
 
+# Chromia: the map's SV (scroll speed) as a ChromiaMap.SvCurve, or null: none.
+# Made again after an edit. sv_top: the fastest speed in it (the track's line)
+var _svc = null
+var _svc_key := ""
+var sv_top := 2.0
+func sv_curve():
+	if map == null:
+		return null
+	var key := "%d|%d" % [map.version, map.special_objects.items.size()]
+	if key == _svc_key:
+		return _svc
+	_svc_key = key
+	var pts := []
+	sv_top = 2.0
+	for o in map.special_objects.items:
+		if o.id == 30:
+			pts.append([float(o.ms), float(o.mult), int(o.duration), int(o.style), int(o.direction)])
+			sv_top = max(sv_top, float(o.mult))
+	_svc = load("res://scripts/content/ChromiaMap.gd").SvCurve.new(pts) if not pts.empty() else null
+	return _svc
+
 func on_map_changed():
 	map.changed()
 	edit_count += 1
@@ -1269,6 +1290,8 @@ func grid_key(x: int, y: int):
 		var o = object_for_key(map.object_mode, x, y)
 		if o == null:
 			return
+		if o.id == SSQEMap.OBJ_SV and panels:
+			panels.fill_sv(o)
 		o.ms = ms
 		map.special_objects.add_objects("ADD " + o.name.to_upper(), o)
 	else:
@@ -1296,6 +1319,9 @@ static func object_for_key(mode: int, x: int, y: int):
 		SSQEMap.OBJ_FEVER:
 			if x == 1 and y == 1:
 				return SSQEMap.fever(0, 0)
+		SSQEMap.OBJ_SV:
+			if x == 1 and y == 1:
+				return SSQEMap.sv(0, 1.0)
 	return null
 
 static func object_key_exists(mode: int, x: int, y: int) -> bool:

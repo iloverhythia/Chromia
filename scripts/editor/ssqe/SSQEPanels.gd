@@ -65,6 +65,13 @@ var notes_label: Label
 var sr_label: Label
 var replace_id_box: LineEdit
 var lyric_box: LineEdit
+# Chromia: Extra Objects > SV, what the next SV is (or the selected ones become)
+var sv_mult := 1.0
+var sv_dur := 0
+var sv_style := 0
+var sv_dir := 0
+var sv_create: Button
+var last_selected_sv = null
 var gfx_lyric_box: LineEdit # (GRAPHICS > Lyrics: Chromia's lyrics in the main panel)
 var _chromia_nodes := [] # (GRAPHICS > Lyrics: shown for Chromia maps, chromia_map())
 
@@ -389,6 +396,23 @@ func get_easingOn():
 func set_easingOn(v):
 	easing_on = bool(v)
 
+func get_svMult():
+	return sv_mult
+func set_svMult(v):
+	sv_mult = clamp(stepify(float(v), 0.001), 0.0, 10.0)
+func get_svDuration():
+	return sv_dur
+func set_svDuration(v):
+	sv_dur = int(clamp(round(float(v)), 0, 600000))
+func get_svStyle():
+	return SSQEMap.EASING_STYLES[sv_style]
+func set_svStyle(v):
+	sv_style = max(0, SSQEMap.EASING_STYLES.find(SSQEMap.ss(v)))
+func get_svDirection():
+	return SSQEMap.EASING_DIRECTIONS[sv_dir]
+func set_svDirection(v):
+	sv_dir = max(0, SSQEMap.EASING_DIRECTIONS.find(SSQEMap.ss(v)))
+
 func get_easingStyle():
 	return SSQEMap.EASING_STYLES[easing_style]
 func set_easingStyle(v):
@@ -596,9 +620,12 @@ func build():
 	_btn(X + 0, Y + 540, 195, 36, "CREATE", 26, "_create_gfx_lyric", [], g)
 	_btn(X + 205, Y + 540, 195, 36, "ON TIMELINE", 26, "_lyrics_on_timeline", [], g)
 	# (the song's timed lyrics from the internet: SSQEDialogs.auto_lyrics)
-	_btn(X + 0, Y + 584, 400, 36, "AUTO LYRICS", 26, "_auto_lyrics", [], g)
-	var lyr_help := _label(X + 0, Y + 628, 400, 60, "\"-\" in front: a new line   \"-\" at the end: joins the next one   empty: clears the line", 19, g, false)
-	lyr_help.autowrap = true
+	_btn(X + 0, Y + 584, 195, 36, "AUTO LYRICS", 26, "_auto_lyrics", [], g)
+	# (where the line is, its turn, size, font, colors, how long it stays, how it pops in: SSQEDialogs.lyric_style)
+	_btn(X + 205, Y + 584, 195, 36, "LYRIC STYLE", 26, "_lyric_style", [], g)
+	gfx_lyric_box.hint_tooltip = "\"-\" in front: a new line   \"-\" at the end: joins the next one   empty: clears the line"
+	# SV: how fast the notes come, changing over the song (SSQEDialogs.sv_editor)
+	_btn(X + 0, Y + 628, 400, 36, "SCROLL SPEED (SV)", 26, "_open_sv_window", [], g)
 	for i in range(n_chromia, items.size()):
 		_chromia_nodes.append(items[i].node)
 
@@ -619,9 +646,25 @@ func build():
 
 	# ------------------------------------------------ extra objects
 	g = "special"
-	for it in [["Beats", 0], ["Mines", 40], ["Glides", 80], ["Lyrics", 120], ["Fevers", 160], ["Modify Notes", 668]]:
-		# (Lyrics also for Chromia: they show in its songs, saved in .chrm maps)
-		special_buttons[it[0]] = _btn(10, 232 + it[1], 150, 30, it[0], 26, "_on_special_mode", [it[0]], "special_lyrics" if it[0] == "Lyrics" else "special_nova")
+	for it in [["Beats", 0], ["Mines", 40], ["Glides", 80], ["Lyrics", 120], ["Fevers", 160], ["SV", 200], ["Modify Notes", 668]]:
+		# (Lyrics also for Chromia: they show in its songs, saved in .chrm maps;
+		# SV only for Chromia)
+		special_buttons[it[0]] = _btn(10, 232 + it[1], 150, 30, it[0], 26, "_on_special_mode", [it[0]], "special_lyrics" if it[0] == "Lyrics" else ("special_chromia" if it[0] == "SV" else "special_nova"))
+	# Chromia's SV (scroll speed, as in osu!mania): from a time on the notes come
+	# this much faster or slower, eased over a time if you like. Placed at the
+	# song's position (or the grid's middle key); selected ones are changed.
+	_label(175, 232, 370, 30, "SCROLL SPEED (SV)", 26, "svnav", true, "color2")
+	_label(175, 272, 165, 30, "Speed (x)", 24, "svnav", false)
+	_number_box(345, 272, 200, 30, 26, "svMult", 0.05, "svnav", 0.0, 10.0)
+	_label(175, 312, 165, 30, "Ease over (ms)", 24, "svnav", false)
+	_number_box(345, 312, 200, 30, 26, "svDuration", 50, "svnav", 0.0, 600000.0)
+	_dropdown(175, 352, 370, 30, 26, SSQEMap.EASING_STYLES, "svStyle", "svnav", "Easing: ")
+	_dropdown(175, 392, 370, 30, 26, SSQEMap.EASING_DIRECTIONS, "svDirection", "svnav", "Direction: ")
+	sv_create = _btn(175, 432, 370, 30, "CREATE AT CURSOR", 26, "_create_sv", [], "svnav")
+	_btn(175, 472, 370, 30, "SV EDITOR: GRAPH AND PATTERNS", 26, "_open_sv_window", [], "svnav")
+	var sv_help := _label(175, 512, 370, 150, "1 = normal speed, 2 = twice as fast, 0.5 = half, 0 = the notes stop.\nOnly how the notes are drawn changes: when to hit them stays the same.\nThe grid's middle key places one too. The green line over the track is the speed.", 20, "svnav", false)
+	sv_help.valign = Label.VALIGN_TOP
+	sv_help.autowrap = true
 	lyric_box = _textbox(175, 232, 370, 30, 26, "lyric")
 	lyric_box.connect("text_entered", self, "_on_lyric_entered")
 	_check(175, 232 + 40, "Fade In", 26, "lyricFadeIn", "lyric", 545)
@@ -788,7 +831,7 @@ func _raise_drawers():
 				it.node.raise()
 	for it in items:
 		var g: String = it.group
-		if (g in LEFT_NAVS or g in RIGHT_NAVS or g in ["special_nova", "lyric", "notenav"]) and it.node.visible:
+		if (g in LEFT_NAVS or g in RIGHT_NAVS or g in ["special_nova", "lyric", "notenav", "svnav"]) and it.node.visible:
 			it.node.raise()
 	if ed.dialogs:
 		ed.dialogs.raise()
@@ -838,7 +881,7 @@ func _touch_geom(it: Dictionary) -> Array:
 	var n = it.node
 	var g: String = it.group
 	# the panels' own controls: in their drawer
-	if g in LEFT_NAVS or g in ["special_nova", "lyric", "notenav"]:
+	if g in LEFT_NAVS or g in ["special_nova", "lyric", "notenav", "svnav"]:
 		var d: Array = _drawer(g if g in LEFT_NAVS else "special", false)
 		return [d[0] + (it.x - 10.0) * d[2], d[1] + (it.y - 232.0) * d[2], it.w * d[2], it.h * d[2], it.ts * d[2]]
 	if g in RIGHT_NAVS:
@@ -953,7 +996,7 @@ func _portrait_geom(it: Dictionary) -> Array:
 	var n = it.node
 	var g: String = it.group
 	# the panels' own controls: in the drawer over the grid
-	if g in LEFT_NAVS or g in ["special_nova", "special_lyrics", "lyric", "notenav"]:
+	if g in LEFT_NAVS or g in ["special_nova", "special_lyrics", "special_chromia", "lyric", "notenav", "svnav"]:
 		var d: Array = _p_drawer(g if g in LEFT_NAVS else "special")
 		return [d[0] + (it.x - 10.0) * d[2], d[1] + (it.y - 232.0) * d[2], it.w * d[2], it.h * d[2], it.ts * d[2]]
 	if g in RIGHT_NAVS:
@@ -1095,6 +1138,10 @@ func _group_visible(g: String) -> bool:
 			return special_on and SSQEMap.ss(ed.s.modchartGame) == "Novastra" and _objects_shown()
 		"special_lyrics":
 			return special_on and SSQEMap.ss(ed.s.modchartGame) in ["Novastra", "Chromia"] and _objects_shown()
+		"special_chromia":
+			return special_on and SSQEMap.ss(ed.s.modchartGame) == "Chromia" and _objects_shown()
+		"svnav":
+			return special_on and special_mode == "SV" and _objects_shown()
 		"lyric":
 			return special_on and special_mode == "Lyrics" and _objects_shown()
 		"notenav":
@@ -1245,7 +1292,7 @@ func update():
 		lyric_preview.visible = lp0
 		if lp0:
 			var r0: Array = ed.lyric_preview()
-			lyric_preview.text = r0[0]
+			lyric_preview.text = "" if chromia_map() else r0[0]
 			lyric_preview.modulate.a = r0[1]
 	if special_on:
 		var lp := _group_visible("lyricpreview")
@@ -1254,7 +1301,7 @@ func update():
 			var sel: Array = map.special_objects.selected
 			lyric_create.text = "EDIT" if sel.size() == 1 else "CREATE"
 			var r: Array = ed.lyric_preview()
-			lyric_preview.text = r[0]
+			lyric_preview.text = "" if chromia_map() else r[0]
 			lyric_preview.modulate.a = r[1]
 		var sl = null
 		if map.special_objects.selected.size() == 1 and map.special_objects.selected[0].id == 15:
@@ -1264,6 +1311,23 @@ func update():
 			lyric_fade_in = sl.fade_in
 			lyric_fade_out = sl.fade_out
 		ed.last_selected_lyric = sl
+		var ssv = null
+		var sv_sel := 0
+		for o in map.special_objects.selected:
+			if o.id == 30:
+				sv_sel += 1
+				ssv = o
+		if sv_sel != 1:
+			ssv = null
+		if ssv and ssv != last_selected_sv:
+			sv_mult = ssv.mult
+			sv_dur = ssv.duration
+			sv_style = ssv.style
+			sv_dir = ssv.direction
+			refresh_values()
+		last_selected_sv = ssv
+		if sv_create:
+			sv_create.text = ("EDIT %d SELECTED" % sv_sel) if sv_sel > 0 else "CREATE AT CURSOR"
 		var sn = null
 		if map.object_mode == SSQEMap.OBJ_NOTE and not map.notes.selected.empty():
 			sn = map.notes.selected[0]
@@ -1431,7 +1495,7 @@ func on_special_changed(on: bool):
 	else:
 		_apply_visibility()
 
-const OBJ_MODES = {"Beats": 12, "Mines": 14, "Glides": 13, "Lyrics": 15, "Fevers": 16, "Modify Notes": 1}
+const OBJ_MODES = {"Beats": 12, "Mines": 14, "Glides": 13, "Lyrics": 15, "Fevers": 16, "SV": 30, "Modify Notes": 1}
 func _on_special_mode(name: String):
 	special_mode = "" if special_mode == name else name
 	ed.map.object_mode = OBJ_MODES.get(special_mode, SSQEMap.OBJ_DISABLED)
@@ -1440,7 +1504,7 @@ func _on_special_mode(name: String):
 	if ed.portrait:
 		# (upright the panel lies over the grid: it steps aside once a kind is
 		# picked, except for the two whose own boxes are in it)
-		p_objects_open = special_mode in ["", "Lyrics", "Modify Notes"]
+		p_objects_open = special_mode in ["", "Lyrics", "SV", "Modify Notes"]
 		layout()
 		return
 	_apply_visibility()
@@ -1465,13 +1529,66 @@ func _create_gfx_lyric():
 	var map = ed.map
 	var ms: float = ed.closest_beat(ed.current_time())
 	ms = int(clamp(ms if ms >= 0 else ed.current_time(), 0, ed.total_time()))
-	map.special_objects.add_objects("ADD LYRIC", SSQEMap.lyric(int(ms), gfx_lyric_box.text, lyric_fade_in, lyric_fade_out))
+	var gl = SSQEMap.lyric(int(ms), gfx_lyric_box.text, lyric_fade_in, lyric_fade_out)
+	gl.lstyle = new_lyric_style(ms)
+	map.special_objects.add_objects("ADD LYRIC", gl)
 	if ed.s.autoAdvance:
 		ed.advance()
 	gfx_lyric_box.text = ""
 	lyric_fade_in = false
 	lyric_fade_out = false
 	_apply_visibility()
+
+# a new lyric's style: the Lyric Style window's, once something was set there
+# for new lyrics; else the style of the lyric before it (a song keeps its look)
+func new_lyric_style(ms: float) -> Dictionary:
+	if ed.dialogs and ed.dialogs.lyric_brush_set:
+		return ed.dialogs.lyric_brush.duplicate(true)
+	var before = null
+	for o in ed.map.special_objects.items:
+		if o.ms > ms:
+			break
+		if o.id == 15:
+			before = o
+	return before.lstyle.duplicate(true) if before != null else {}
+
+func _lyric_style():
+	if ed.dialogs:
+		ed.dialogs.lyric_style()
+
+func _open_sv_window():
+	if ed.dialogs:
+		ed.dialogs.sv_editor()
+
+# Extra Objects > SV: the selected SVs get the boxes' values, or a new one at the song's position
+func _create_sv():
+	var map = ed.map
+	var sel := []
+	for o in map.special_objects.selected:
+		if o.id == 30:
+			sel.append(o)
+	if not sel.empty():
+		map.special_objects.edit("EDIT SV", sel, self, "_edit_sv", [sv_mult, sv_dur, sv_style, sv_dir])
+		return
+	var ms: float = ed.closest_beat(ed.current_time())
+	ms = int(clamp(ms if ms >= 0 else ed.current_time(), 0, ed.total_time()))
+	map.special_objects.add_objects("ADD SV", SSQEMap.sv(int(ms), sv_mult, sv_dur, sv_style, sv_dir))
+	map.clear_selected()
+	if ed.s.autoAdvance:
+		ed.advance()
+
+func _edit_sv(n, mult: float, dur: int, st: int, di: int):
+	n.mult = mult
+	n.duration = dur
+	n.style = st
+	n.direction = di
+
+# (the grid's middle key in SV mode: an SV with the boxes' values, SSQEEditor.grid_key)
+func fill_sv(o):
+	o.mult = sv_mult
+	o.duration = sv_dur
+	o.style = sv_style
+	o.direction = sv_dir
 
 func _auto_lyrics():
 	if ed.dialogs:
@@ -1503,7 +1620,9 @@ func _create_lyric():
 	else:
 		var ms: float = ed.closest_beat(ed.current_time())
 		ms = int(clamp(ms if ms >= 0 else ed.current_time(), 0, ed.total_time()))
-		map.special_objects.add_objects("ADD LYRIC", SSQEMap.lyric(int(ms), text, lyric_fade_in, lyric_fade_out))
+		var nl = SSQEMap.lyric(int(ms), text, lyric_fade_in, lyric_fade_out)
+		nl.lstyle = new_lyric_style(ms)
+		map.special_objects.add_objects("ADD LYRIC", nl)
 		if ed.s.autoAdvance:
 			ed.advance()
 	map.clear_selected()

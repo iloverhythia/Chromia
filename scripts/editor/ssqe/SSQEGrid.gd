@@ -81,6 +81,12 @@ func _draw():
 	var t: float = ed.current_time()
 	var ar := (float(s.approachRate) + 1.0) / 10.0
 	var max_ms := t + 1000.0 / ar
+	# a Chromia map's SV: notes come as fast as it says (as in the game: how far
+	# along the way, not how long until)
+	var svc = ed.sv_curve() if ed.has_method("sv_curve") else null
+	var sv_now: float = svc.pos(t) if svc != null else 0.0
+	if svc != null:
+		max_ms = svc.time_at(sv_now + 1000.0 / ar, t, t + 30000.0)
 	var m: Vector2 = ed.mouse - rect_position
 	var text_scale := G.size.x / 300.0
 	var mode3d: bool = s.mode3D
@@ -162,7 +168,7 @@ func _draw():
 		var x: float = G.position.x + (2 - n.x) * cell + note_gap
 		var y: float = G.position.y + (2 - n.y) * cell + note_gap
 		var size := note_size
-		var progress: float = 1.0 - min(1.0, (n.ms - t) * ar / 750.0)
+		var progress: float = 1.0 - min(1.0, ((svc.pos(n.ms) - sv_now) if svc != null else (n.ms - t)) * ar / 750.0)
 		if is_special and n.enable_easing:
 			progress = SSQEMap.ease_value(0, 1, progress, n.style, n.direction)
 		else:
@@ -241,6 +247,108 @@ func _draw():
 	# autoplay cursor
 	if s.autoplay:
 		_draw_autoplay(low, t, G, cell)
+
+	# a Chromia map's lyrics, with their style, as the game shows them
+	_draw_lyric(G, t)
+
+# ---- Chromia's lyrics on the grid (ChromiaMap.lyric_state, the game's Lyrics.gd)
+# Where the line is, its turn (tilts squash it), size, font, colors, outline,
+# popping in and going away, as in the song. While the Lyric Style window is
+# open and no lyric shows, a sample line shows its style (SSQEDialogs.lyric_sample).
+const CM_PATH := "res://scripts/content/ChromiaMap.gd"
+const GAME_GRID := 3.04 # (the game's grid width, Lyrics.gd GRID)
+var _lyr_key := ""
+var _lyr := []
+var _lyr_fonts := {}
+
+func _lyrics_now() -> Array:
+	var key := "%d|%d" % [ed.map.version, ed.map.special_objects.items.size()]
+	if key != _lyr_key:
+		_lyr_key = key
+		_lyr = []
+		for o in ed.map.special_objects.items:
+			if o.id == 15:
+				_lyr.append([float(o.ms), String(o.text), bool(o.fade_in), bool(o.fade_out), o.lstyle])
+	return _lyr
+
+func _lyr_font(st: Dictionary, px: int, outline: bool) -> DynamicFont:
+	var key := "%s|%s|%d|%s" % [st.font, st.weight, px, str(int(st.outline_size)) if outline else "-"]
+	if _lyr_fonts.has(key):
+		return _lyr_fonts[key]
+	if _lyr_fonts.size() > 40:
+		_lyr_fonts.clear()
+	var CM = load(CM_PATH)
+	var f := DynamicFont.new()
+	var data = load(CM.font_path(String(st.font), String(st.weight)))
+	if data == null:
+		data = load("res://assets/font/Noto_Sans_JP/NotoSansJP-Medium.otf")
+	f.font_data = data
+	var noto = load("res://assets/font/Noto_Sans_JP/NotoSansJP-Medium.otf")
+	if noto != null and data != noto:
+		f.add_fallback(noto)
+	f.size = px
+	f.use_filter = true
+	if outline:
+		f.outline_size = int(max(1, round(int(st.outline_size) * px / 48.0)))
+		f.outline_color = Color(1, 1, 1)
+	_lyr_fonts[key] = f
+	return f
+
+static func _wrap(f: DynamicFont, text: String, width: float) -> Array:
+	var lines := []
+	var cur := ""
+	for w in text.split(" ", false):
+		var next: String = w if cur == "" else cur + " " + w
+		if cur != "" and f.get_string_size(next).x > width:
+			lines.append(cur)
+			cur = w
+		else:
+			cur = next
+	if cur != "":
+		lines.append(cur)
+	return lines
+
+func _draw_lyric(G: Rect2, t: float):
+	var styling: bool = ed.dialogs != null and ed.dialogs.windows.has("lyric_style")
+	if ed.panels == null or not (styling or ed.panels.chromia_map()):
+		return
+	var CM = load(CM_PATH)
+	var r: Dictionary = CM.lyric_state(_lyrics_now(), t)
+	var sample = ed.dialogs.lyric_sample() if styling else null
+	if sample != null and (bool(sample.playing) or String(r.text).strip_edges() == ""):
+		r = sample
+	var text := String(r.text)
+	if text.strip_edges() == "" or float(r.alpha) <= 0.003:
+		return
+	var st: Dictionary = r.style
+	var unit: float = G.size.x / GAME_GRID # (pixels for one of the game's units)
+	var px := int(clamp(round(48.0 * 0.0028 * float(st.size) * unit), 4, 400))
+	var fill := _lyr_font(st, px, false)
+	var outl: DynamicFont = _lyr_font(st, px, true) if int(st.outline_size) > 0 else null
+	var wrap: float = GAME_GRID * float(st.width) * unit
+	var lines := _wrap(fill, text, wrap)
+	var lh: float = fill.get_height()
+	var off: Vector2 = r.offset
+	var center: Vector2 = G.position + G.size / 2 + Vector2((float(st.x) + off.x) * G.size.x / 2.0, -(float(st.y) + off.y) * G.size.y / 2.0)
+	var sc: float = max(0.001, float(r.scale))
+	draw_set_transform(center, -deg2rad(float(st.rot) + float(r.rot)), Vector2(sc * max(0.05, cos(deg2rad(float(st.ry)))), sc * max(0.05, cos(deg2rad(float(st.rx))))))
+	var c: Color = CM.color_of(st.color, "ffffffff")
+	c.a *= float(r.alpha)
+	var oc: Color = CM.color_of(st.outline, "8c000000")
+	oc.a *= float(r.alpha)
+	var top: float = -lh * lines.size() / 2.0
+	for i in range(lines.size()):
+		var w: float = fill.get_string_size(lines[i]).x
+		var x: float = -w / 2.0
+		if int(st.align) == 0:
+			x = -wrap / 2.0
+		elif int(st.align) == 2:
+			x = wrap / 2.0 - w
+		var p := Vector2(x, top + i * lh + fill.get_ascent())
+		if outl != null:
+			draw_string(outl, p, lines[i], oc)
+		draw_string(fill, p, lines[i], c)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 static func _smaller_first(a, b) -> bool:
 	return a[4] < b[4]
