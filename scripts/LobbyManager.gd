@@ -2855,13 +2855,39 @@ func coop_mode() -> String:
 	var m := String(lobby_state.get("coop_mode", "any"))
 	return m if m in COOP_MODES else "any"
 
-# 0 for the first player (the lower peer id), 1 for the other
-func coop_slot() -> int:
+# the players' peer ids in order: a player's slot is their place in it (0 first)
+func _coop_peers() -> Array:
+	var ids := []
 	for p in players:
 		var pid := int(p.get("peer_id", -1))
-		if pid != local_peer_id and pid >= 0 and pid < local_peer_id:
-			return 1
-	return 0
+		if pid >= 0:
+			ids.append(pid)
+	ids.sort()
+	return ids
+
+func coop_slot() -> int:
+	return coop_slot_of(local_peer_id)
+
+func coop_slot_of(peer_id: int) -> int:
+	var i: int = _coop_peers().find(peer_id)
+	return i if i >= 0 else 0
+
+func coop_count() -> int:
+	return _coop_peers().size()
+
+func coop_peer_name(peer_id: int) -> String:
+	for p in players:
+		if int(p.get("peer_id", -1)) == peer_id:
+			return Globals.s(p.get("name", "Player"))
+	return "Player"
+
+# how often the others' cursors come in a co-op round (the server's
+# lobbies.js coopGapMs): every update up to 4 players, then less often
+func coop_gap_ms() -> int:
+	var n := coop_count()
+	if n <= 4:
+		return 0
+	return int(min(500.0, round(33.0 * n / 4.0)))
 
 func coop_partner_name() -> String:
 	for p in players:

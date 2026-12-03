@@ -53,7 +53,7 @@ var lobby_player_list_box: VBoxContainer
 var lobby_copy_code_button: Button
 
 var lobby_public_checkbox: CheckBox
-var lobby_coop_checkbox: CheckBox # co-op: two players, one play (LobbyManager coop_*)
+var lobby_coop_checkbox: CheckBox # co-op: up to 100 players, one play (LobbyManager coop_*)
 var lobby_coop_mode: OptionButton
 const LOBBY_COOP_MODES := ["any", "sides", "alternate"] # (the order in the list)
 var lobby_browse_button: Button
@@ -165,16 +165,16 @@ func _build_lobby_ui():
 	lobby_setup_box.add_child(lobby_public_checkbox)
 
 	lobby_coop_checkbox = CheckBox.new()
-	lobby_coop_checkbox.text = "Co-op (2 players)"
-	lobby_coop_checkbox.hint_tooltip = "Two players play the map together as one team: you both see every note and either of you can hit it, with one score and one health bar (you fail together). Co-op plays don't count for the leaderboards."
+	lobby_coop_checkbox.text = "Co-op (up to 100 players)"
+	lobby_coop_checkbox.hint_tooltip = "Everyone in the lobby plays the map together as one team: you all see every note and any of you can hit it, with one score, and when one of you fails you all fail. Co-op plays don't count for the leaderboards."
 	lobby_coop_checkbox.theme = ui_theme
 	lobby_setup_box.add_child(lobby_coop_checkbox)
 	lobby_coop_mode = OptionButton.new()
 	lobby_coop_mode.theme = ui_theme
-	lobby_coop_mode.add_item("Any note: both cursors go anywhere")
-	lobby_coop_mode.add_item("Left / right: each keeps to a half of the grid")
-	lobby_coop_mode.add_item("Take turns: every other note is yours (you only see yours)")
-	lobby_coop_mode.hint_tooltip = "How you share the notes. Any note: you both see every note and either cursor can hit any of them. Left / right: you both see every note, and your cursor can't cross the middle line (the middle column is for both). Take turns: every other note is yours, and you only see yours."
+	lobby_coop_mode.add_item("Any note: every cursor goes anywhere")
+	lobby_coop_mode.add_item("Left / right: each keeps to a part of the grid")
+	lobby_coop_mode.add_item("Take turns: the notes go round the players (you only see yours)")
+	lobby_coop_mode.hint_tooltip = "How you share the notes. Any note: everyone sees every note and any cursor can hit any of them. Left / right: everyone sees every note; with two players your cursor can't cross the middle line (the middle column is for both), with three or more each player keeps to one column (shared when there are more than three of you). Take turns: the notes go round the players in turn, and you only see yours."
 	lobby_coop_mode.visible = false
 	lobby_setup_box.add_child(lobby_coop_mode)
 	lobby_coop_checkbox.connect("toggled", self, "_on_lobby_coop_toggled")
@@ -1371,7 +1371,8 @@ func _update_lobby_ui(_code = null): # lobby_joined passes the lobby code
 	lobby_status_label.text = "Hosting a lobby" if is_host else "In a lobby"
 	if lobby_manager.coop_on():
 		# (co-op: how the notes are shared, and that it doesn't count)
-		lobby_status_label.text = "%s co-op lobby: %s (2 players, not ranked)" % ["Hosting a" if is_host else "In a", lobby_manager.COOP_MODE_NAMES.get(lobby_manager.coop_mode(), "Any note")]
+		var coop_n: int = lobby_manager.coop_count()
+		lobby_status_label.text = "%s co-op lobby: %s (%d player%s, not ranked)" % ["Hosting a" if is_host else "In a", lobby_manager.COOP_MODE_NAMES.get(lobby_manager.coop_mode(), "Any note"), coop_n, "" if coop_n == 1 else "s"]
 	lobby_code_label.text = lobby_manager.lobby_code
 	lobby_map_label.full = "Map: %s" % (state.get("song_name", "") if state.get("song_name", "") != "" else "none yet")
 	lobby_selected_map_label.full = ("Your selected map: %s" % _get_selected_song_name()) if is_host else "The host picks the map"

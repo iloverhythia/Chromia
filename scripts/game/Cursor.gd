@@ -26,11 +26,22 @@ func drift_cursor(rx, ry, cx, cy):
 			$Mesh2.transform.origin.y = -(ry - cy)
 		else: $Mesh2.visible = false
 
-# Co-op: each player keeps to their half of the grid (NoteManager sets
-# "coop_half": -1 the left, the first player; 1 the right). The wall is the
-# grid's middle line, so both can still reach the middle column's notes.
+# Co-op, Left / right: each player keeps to their part of the grid (NoteManager).
+# Two players: "coop_half": -1 the left, the first player; 1 the right. The wall
+# is the grid's middle line, so both can still reach the middle column's notes.
+# Three or more: "coop_column" 0, 1 or 2: walls at that column's edges (none
+# on the grid's outer edges).
 func _coop_wall(x: float) -> float:
-	if not Rhythia.coop_now or Rhythia.replaying or not Rhythia.has_meta("coop_half"):
+	if not Rhythia.coop_now or Rhythia.replaying:
+		return x
+	if Rhythia.has_meta("coop_column"):
+		var c := int(Rhythia.get_meta("coop_column"))
+		if c > 0:
+			x = max(x, c + sh.x)
+		if c < 2:
+			x = min(x, c + 1 + sh.x)
+		return x
+	if not Rhythia.has_meta("coop_half"):
 		return x
 	var mid: float = 1.5 + sh.x
 	return min(x, mid) if int(Rhythia.get_meta("coop_half")) < 0 else max(x, mid)

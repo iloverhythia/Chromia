@@ -158,7 +158,7 @@ func note_reposition(i: int):
 	var state: int = nd[2]
 	var col: Color = nd[3]
 	var chaos_offset: Vector2 = nd[4]
-	# (co-op, Take turns: your partner's notes aren't shown at all)
+	# (co-op, Take turns: the others' notes aren't shown at all)
 	var theirs: bool = _coop_split and i < _coop_mine.size() and _coop_mine[i] == 0
 	var nt: Transform = nd[5]
 	var slot: int = i - current_note
@@ -826,34 +826,38 @@ func spawn_notes(note_array: Array, in_order: bool = false):
 	call_deferred("reposition_notes", true)
 
 # --- co-op (a co-op lobby: LobbyManager.coop_on) ------------------------------------
-# Two players, one play: hits and misses go both ways (LobbyManager.send_coop),
-# so the score, combo and health bar are shared. How the notes are shared:
-#   any:       either cursor can hit any note (a miss waits COOP_ANY_GRACE_MS
-#              for the partner's hit)
-#   alternate: the first player (the lower peer id) takes the 1st, 3rd...
-#              notes, the other the 2nd, 4th...
-#   sides:     the left of the grid is the first player's, the right the
-#              other's, the middle column takes turns
-# In the split ones your partner's notes are see-through and theirs to judge.
-# Their cursor is drawn too, a moment behind (their positions come with the
-# song time they were at: drawn at yours, less COOP_CURSOR_LAG_MS).
+# Up to 100 players, one play: hits and misses go to everyone (LobbyManager.send_coop),
+# so the score and combo are shared. Each player has a slot (LobbyManager.coop_slot:
+# the players' peer ids in order, 0 first). How the notes are shared:
+#   any:       any cursor can hit any note (a miss waits COOP_ANY_GRACE_MS
+#              for someone else's hit)
+#   alternate: the notes go round the players: note i is slot i % players'
+#   sides:     like any, with each cursor kept to its part of the grid. Two
+#              players: a half each (the middle column is for both). Three or
+#              more: a column each (slot % 3), shared by the players it falls to
+# In alternate the others' notes are see-through and theirs to judge.
+# The others' cursors are drawn too, a moment behind (their positions come
+# with the song time they were at: drawn at yours, less _coop_lag: more in a
+# big lobby, whose cursors come less often: LobbyManager.coop_gap_ms).
 const COOP_ANY_GRACE_MS := 220.0
 const COOP_WAIT_MS := 1500.0
 const COOP_CURSOR_LAG_MS := 120.0
 const COOP_VIDEO_YOU := Color(1.0, 0.44, 0.72) # (a co-op video: your notes)
-const COOP_VIDEO_THEM := Color(0.45, 0.85, 1.0) # (and your partner's, the color of their cursor)
+const COOP_VIDEO_THEM := Color(0.45, 0.85, 1.0) # (and the others', the color of the first one's cursor)
+const COOP_VIDEO_CURSORS := 8 # (a co-op video keeps the paths of this many others at most)
 var _coop_track := {}
-var _coop_rpts := [] # (a co-op video: your partner's whole path)
+var _coop_rcurs := [] # (a co-op video: [{pts, node}], the others' whole paths)
 var _coop := false
 var _coop_split := false
 var _coop_mode := "any"
 var _coop_slot := 0
-var _coop_mine := PoolByteArray() # 1: your note (the split ones)
+var _coop_n := 2
+var _coop_lag := COOP_CURSOR_LAG_MS
+var _coop_mine := PoolByteArray() # 1: your note (alternate)
 var _coop_out_hits := []
 var _coop_out_misses := []
 var _coop_send_t := 0.0
-var _coop_pts := [] # your partner's cursor: ms, x, y, ms, x, y...
-var _coop_cursor: Spatial = null
+var _coop_others := {} # peer id -> {pts: [ms, x, y, ...], node: Spatial, track: the video's copy of the path or null}
 
 func _coop_setup():
 	var lm = _lobby_manager if is_instance_valid(_lobby_manager) else null
@@ -861,10 +865,15 @@ func _coop_setup():
 		return
 	_coop = true
 	_coop_mode = lm.coop_mode()
-	_coop_split = _coop_mode == "alternate" # (Left / right: like Any note, with each cursor kept to its half)
+	_coop_split = _coop_mode == "alternate" # (Left / right: like Any note, with each cursor kept to its part)
 	_coop_slot = lm.coop_slot()
+	_coop_n = int(max(2, lm.coop_count()))
+	_coop_lag = COOP_CURSOR_LAG_MS + float(lm.coop_gap_ms())
 	if _coop_mode == "sides":
-		Rhythia.set_meta("coop_half", -1 if _coop_slot == 0 else 1) # (your half of the grid: Cursor._coop_wall)
+		if _coop_n <= 2:
+			Rhythia.set_meta("coop_half", -1 if _coop_slot == 0 else 1) # (your half of the grid: Cursor._coop_wall)
+		else:
+			Rhythia.set_meta("coop_column", _coop_slot % 3) # (your column)
 	_coop_mine = PoolByteArray()
 	_coop_mine.resize(notes.size())
 	for i in range(notes.size()):
@@ -873,12 +882,13 @@ func _coop_setup():
 		lm.connect("coop_received", self, "_on_coop_received")
 	if not lm.is_connected("coop_partner_pts", self, "_on_coop_pts"):
 		lm.connect("coop_partner_pts", self, "_on_coop_pts")
-	_make_coop_cursor(lm.coop_partner_name())
+	_coop_others = {}
 	# the co-op track, for Save video (VideoExport sends it with the replay):
-	# your partner's cursor and the notes they hit
-	_coop_track = {"v": 1, "partner": lm.coop_partner_name(), "slot": _coop_slot, "mode": _coop_mode, "replay_id": "", "pts": [], "theirs": []}
+	# the first other player's cursor (and up to COOP_VIDEO_CURSORS - 1 more
+	# in "others") and the notes the others hit
+	_coop_track = {"v": 1, "partner": lm.coop_partner_name(), "slot": _coop_slot, "mode": _coop_mode, "replay_id": "", "pts": [], "theirs": [], "others": []}
 	Rhythia.set_meta("coop_track", _coop_track)
-	Rhythia.trail("co-op: %s, you're player %d, %d of %d notes yours" % [_coop_mode, _coop_slot + 1, _coop_count_mine(), notes.size()])
+	Rhythia.trail("co-op: %s, %d players, you're player %d, %d of %d notes yours" % [_coop_mode, _coop_n, _coop_slot + 1, _coop_count_mine(), notes.size()])
 
 func _coop_count_mine() -> int:
 	var n := 0
@@ -888,15 +898,8 @@ func _coop_count_mine() -> int:
 
 func _coop_owner(i: int) -> int:
 	if _coop_mode == "alternate":
-		return i % 2
-	if _coop_mode == "sides":
-		var x: float = notes[i][0].x
-		if x < 0.67:
-			return 0
-		if x > 1.33:
-			return 1
-		return i % 2
-	return _coop_slot # (any: everyone's)
+		return i % _coop_n
+	return _coop_slot # (any, sides: everyone's)
 
 func _on_coop_received(_peer: int, hits: Array, misses: Array):
 	if not _coop or not active:
@@ -917,7 +920,7 @@ func _on_coop_received(_peer: int, hits: Array, misses: Array):
 		emit_signal("hit", notes[i][3])
 		get_parent().hit(notes[i][3])
 	if not _coop_split:
-		return # (any: both judge every note, a miss is a miss for both)
+		return # (any: everyone judges every note, a miss is a miss for all)
 	for v in misses:
 		var i := int(v)
 		if i < 0 or i >= notes.size() or notes[i][2] != Globals.NSTATE_ACTIVE:
@@ -927,24 +930,48 @@ func _on_coop_received(_peer: int, hits: Array, misses: Array):
 			Rhythia.replay.note_miss(i)
 		get_parent().miss(notes[i][3])
 
-func _on_coop_pts(_peer: int, pts: Array):
+# another player of the round: their cursor (made the first time they move)
+func _coop_other(peer: int) -> Dictionary:
+	if _coop_others.has(peer):
+		return _coop_others[peer]
+	var lm = _lobby_manager if is_instance_valid(_lobby_manager) else null
+	var pname: String = lm.coop_peer_name(peer) if lm != null else "Player"
+	var k: int = _coop_others.size()
+	var o := {"pts": [], "node": _make_coop_cursor(pname, _coop_color(k)), "track": null}
+	# (the video: the first one's path is the track's own, then a few more)
+	if not _coop_track.empty():
+		if k == 0:
+			_coop_track.partner = pname
+			o.track = _coop_track.pts
+		elif k < COOP_VIDEO_CURSORS:
+			var tp := []
+			_coop_track.others.append({"name": pname, "pts": tp})
+			o.track = tp
+	_coop_others[peer] = o
+	return o
+
+func _on_coop_pts(peer: int, pts: Array):
+	if not _coop:
+		return
+	var o: Dictionary = _coop_other(peer)
+	var cp: Array = o.pts
 	for k in range(0, pts.size() - 2, 3):
 		var t := float(pts[k])
-		var n: int = _coop_pts.size()
-		if n >= 3 and t <= float(_coop_pts[n - 3]):
-			if t < float(_coop_pts[n - 3]) - 2000.0:
-				_coop_pts.clear() # (their song went back: a restart)
+		var n: int = cp.size()
+		if n >= 3 and t <= float(cp[n - 3]):
+			if t < float(cp[n - 3]) - 2000.0:
+				cp.clear() # (their song went back: a restart)
 			else:
 				continue
-		_coop_pts.append(t)
-		_coop_pts.append(float(pts[k + 1]))
-		_coop_pts.append(float(pts[k + 2]))
-	while _coop_pts.size() > 600:
+		cp.append(t)
+		cp.append(float(pts[k + 1]))
+		cp.append(float(pts[k + 2]))
+	while cp.size() > 600:
 		for _j in range(3):
-			_coop_pts.pop_front()
+			cp.pop_front()
 	# (the whole path for the video, a point every 15 ms at most)
-	if not _coop_track.empty():
-		var tp: Array = _coop_track.pts
+	if typeof(o.track) == TYPE_ARRAY:
+		var tp: Array = o.track
 		if String(_coop_track.replay_id) == "" and Rhythia.replay != null:
 			_coop_track.replay_id = String(Rhythia.replay.id)
 		for k in range(0, pts.size() - 2, 3):
@@ -957,7 +984,7 @@ func _on_coop_pts(_peer: int, pts: Array):
 			tp.append(stepify(float(pts[k + 2]), 0.001))
 
 func _coop_frame(delta: float):
-	# what you hit and missed, to your partner (a few times a second is plenty)
+	# what you hit and missed, to the others (a few times a second is plenty)
 	_coop_send_t += delta
 	if _coop_send_t >= 0.03 and (not _coop_out_hits.empty() or not _coop_out_misses.empty()):
 		_coop_send_t = 0.0
@@ -974,31 +1001,48 @@ func _coop_frame(delta: float):
 		else:
 			_coop_out_hits.clear()
 			_coop_out_misses.clear()
-	# their cursor, where it was a moment ago in the song
-	if _coop_cursor == null or not is_instance_valid(_coop_cursor):
+	# their cursors, where they were a moment ago in the song
+	var show: bool = _coop_cursor_alpha() > 0.001 # (0%: hidden, Settings > Cursor)
+	for o in _coop_others.values():
+		_coop_place(o.node, o.pts, ms - _coop_lag, show)
+
+# a cursor at its path's point for song time t (between two points: part way)
+func _coop_place(node, cp: Array, t: float, show: bool):
+	if node == null or not is_instance_valid(node):
 		return
-	var n: int = _coop_pts.size()
+	var n: int = cp.size()
 	if n < 3:
-		_coop_cursor.visible = false
+		node.visible = false
 		return
-	var t: float = ms - COOP_CURSOR_LAG_MS
-	var x: float = float(_coop_pts[n - 2])
-	var y: float = float(_coop_pts[n - 1])
-	if t < float(_coop_pts[n - 3]):
+	var x: float = float(cp[n - 2])
+	var y: float = float(cp[n - 1])
+	if t < float(cp[n - 3]):
 		for k in range(n - 6, -1, -3):
-			var t0 := float(_coop_pts[k])
+			var t0 := float(cp[k])
 			if t0 <= t:
-				var t1 := float(_coop_pts[k + 3])
+				var t1 := float(cp[k + 3])
 				var f: float = clamp((t - t0) / max(t1 - t0, 0.001), 0.0, 1.0)
-				x = lerp(float(_coop_pts[k + 1]), float(_coop_pts[k + 4]), f)
-				y = lerp(float(_coop_pts[k + 2]), float(_coop_pts[k + 5]), f)
+				x = lerp(float(cp[k + 1]), float(cp[k + 4]), f)
+				y = lerp(float(cp[k + 2]), float(cp[k + 5]), f)
 				break
-	_coop_cursor.visible = _coop_cursor_alpha() > 0.001 # (0%: hidden, Settings > Cursor)
-	_coop_cursor.transform.origin = Vector3(x, y, _n_cursor.transform.origin.z)
+	node.visible = show
+	node.transform.origin = Vector3(x, y, _n_cursor.transform.origin.z)
+
+func _coop_hide_cursors():
+	for o in _coop_others.values():
+		if o.node != null and is_instance_valid(o.node):
+			o.node.visible = false
+
+# the others' cursor colors: the first one blue (as with two players), then
+# hues spread round the wheel
+func _coop_color(k: int) -> Color:
+	if k <= 0:
+		return COOP_VIDEO_THEM
+	return Color.from_hsv(fmod(0.53 + k * 0.618034, 1.0), 0.55, 1.0)
 
 # Save video of a co-op play (the Game view: WebReplay puts the track in
-# "replay_coop"): each player's notes in their own color, and your partner's
-# cursor moving as it did. (Their hits are in the replay itself.)
+# "replay_coop"): your notes in one color and the others' in another, and the
+# others' cursors moving as they did. (Their hits are in the replay itself.)
 func _coop_replay_setup():
 	if not Rhythia.replaying or not Rhythia.has_meta("replay_coop"):
 		return
@@ -1010,44 +1054,52 @@ func _coop_replay_setup():
 		theirs[int(v)] = true
 	for i in range(notes.size()):
 		notes[i][3] = COOP_VIDEO_THEM if theirs.has(i) else COOP_VIDEO_YOU
-	_coop_rpts = d.pts
-	_make_coop_cursor(Globals.s(d.get("partner", "Partner")))
+	_coop_rcurs = [{"pts": d.pts, "node": _make_coop_cursor(Globals.s(d.get("partner", "Partner")), _coop_color(0))}]
+	var others = d.get("others", [])
+	if others is Array:
+		for o in others:
+			if o is Dictionary and o.get("pts", null) is Array and _coop_rcurs.size() < COOP_VIDEO_CURSORS:
+				_coop_rcurs.append({"pts": o.pts, "node": _make_coop_cursor(Globals.s(o.get("name", "Player")), _coop_color(_coop_rcurs.size()))})
 
 func _coop_replay_frame():
-	if _coop_cursor == null or not is_instance_valid(_coop_cursor) or _coop_rpts.size() < 6:
+	for rc in _coop_rcurs:
+		_coop_replay_place(rc.node, rc.pts)
+
+func _coop_replay_place(node, rp: Array):
+	if node == null or not is_instance_valid(node) or rp.size() < 6:
 		return
-	var n: int = _coop_rpts.size() / 3
+	var n: int = rp.size() / 3
 	# the last point at or before now (halving the list each step)
 	var lo := 0
 	var hi := n - 1
-	if ms <= float(_coop_rpts[0]):
+	if ms <= float(rp[0]):
 		hi = 0
 	while lo < hi:
 		var mid: int = (lo + hi + 1) / 2
-		if float(_coop_rpts[mid * 3]) <= ms:
+		if float(rp[mid * 3]) <= ms:
 			lo = mid
 		else:
 			hi = mid - 1
 	var k: int = lo * 3
-	var x: float = float(_coop_rpts[k + 1])
-	var y: float = float(_coop_rpts[k + 2])
+	var x: float = float(rp[k + 1])
+	var y: float = float(rp[k + 2])
 	if lo + 1 < n:
-		var t0: float = float(_coop_rpts[k])
-		var t1: float = float(_coop_rpts[k + 3])
+		var t0: float = float(rp[k])
+		var t1: float = float(rp[k + 3])
 		var f: float = clamp((ms - t0) / max(t1 - t0, 0.001), 0.0, 1.0)
-		x = lerp(x, float(_coop_rpts[k + 4]), f)
-		y = lerp(y, float(_coop_rpts[k + 5]), f)
-	_coop_cursor.visible = true
-	_coop_cursor.transform.origin = Vector3(x, y, _n_cursor.transform.origin.z)
+		x = lerp(x, float(rp[k + 4]), f)
+		y = lerp(y, float(rp[k + 5]), f)
+	node.visible = true
+	node.transform.origin = Vector3(x, y, _n_cursor.transform.origin.z)
 
-# Settings > Cursor > Co-op Partner Cursor (yours only: 0 hides it)
+# Settings > Cursor > Co-op Partner Cursor (yours only: 0 hides them)
 func _coop_cursor_alpha() -> float:
 	return clamp(float(Rhythia.partner_cursor_opacity), 0.0, 1.0)
 
-# your partner's cursor: your cursor's shape, tinted, with their name over it
-func _make_coop_cursor(partner_name: String):
-	_coop_cursor = Spatial.new()
-	_coop_cursor.name = "CoopCursor"
+# another player's cursor: your cursor's shape, tinted, with their name over it
+func _make_coop_cursor(partner_name: String, tint: Color) -> Spatial:
+	var cur := Spatial.new()
+	cur.name = "CoopCursor"
 	var src = _n_cursor.get_node_or_null("Mesh")
 	if src is MeshInstance and src.mesh != null:
 		var m := MeshInstance.new()
@@ -1061,21 +1113,22 @@ func _make_coop_cursor(partner_name: String):
 		if mat is SpatialMaterial:
 			mat = mat.duplicate()
 			mat.flags_transparent = true
-			mat.albedo_color = Color(0.45, 0.85, 1.0, _coop_cursor_alpha())
+			mat.albedo_color = Color(tint.r, tint.g, tint.b, _coop_cursor_alpha())
 		if mat != null:
 			m.material_override = mat
-		_coop_cursor.add_child(m)
+		cur.add_child(m)
 	var label := Label3D.new()
 	label.text = partner_name
 	label.pixel_size = 0.012 # (the default font, 16 px: about a fifth of a grid square)
 	label.billboard = SpatialMaterial.BILLBOARD_ENABLED
-	label.modulate = Color(0.6, 0.9, 1.0, min(0.9, _coop_cursor_alpha() + 0.1))
+	label.modulate = Color(lerp(tint.r, 1.0, 0.3), lerp(tint.g, 1.0, 0.3), lerp(tint.b, 1.0, 0.3), min(0.9, _coop_cursor_alpha() + 0.1))
 	label.outline_modulate = Color(0, 0, 0, 0.8)
 	label.transform.origin = Vector3(0, 0.35, 0.01)
 	label.no_depth_test = true
-	_coop_cursor.add_child(label)
-	_coop_cursor.visible = false
-	add_child(_coop_cursor)
+	cur.add_child(label)
+	cur.visible = false
+	add_child(cur)
+	return cur
 
 func _on_networked_skip(target_ms: float):
 	# (the host's skip is for those still playing. Watching someone, the time
@@ -1613,14 +1666,14 @@ func _process(delta: float):
 				drift = Vector2(m2.transform.origin.x, m2.transform.origin.y)
 			lobby_manager.send_live_state(cursor_pos.x, cursor_pos.y, get_parent().combo, get_parent().combo_level, energy_pct, lvl_progress_pct, ms, _vr_pose_for_spectators() if Rhythia.vr else null, pause_state != 0, drift)
 
-	if not _coop_rpts.empty() and notes_loaded:
+	if not _coop_rcurs.empty() and notes_loaded:
 		_coop_replay_frame()
 	if _coop and active and notes_loaded and not (Grid != null and Grid.spectating):
 		_coop_frame(delta)
-	elif _coop and _coop_cursor != null and is_instance_valid(_coop_cursor):
-		# (you failed and now watch your partner: your cursor shows theirs, so
-		# their blue one, which stopped following them, goes)
-		_coop_cursor.visible = false
+	elif _coop:
+		# (you failed and now watch someone: your cursor shows theirs, so the
+		# others' cursors, which stopped following them, go)
+		_coop_hide_cursors()
 	if active and notes_loaded:
 		if not notes_loaded: return
 		can_skip = ((next_ms - prev_ms) > 5000) and (next_ms >= max(ms + (3000 * speed_multi), 1100 * speed_multi)) and (_mm_visible <= 1)
