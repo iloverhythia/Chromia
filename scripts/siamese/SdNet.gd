@@ -27,6 +27,8 @@ var room := ""
 var joined := false
 var me := -1 # (your number here: the server's connection id)
 var host := -1 # (whose game runs this place's enemies)
+var _host_quiet := 0.0 # (seconds without the host's world)
+var _host_mute := false # (the host's game is an older one that sends none: every game runs its own)
 var others := {} # id -> {node, model, name, av, gun, to, yaw, pitch, t, walk, alive, vel, at}
 var _lm: Node = null
 var _send_t := 0.0
@@ -60,7 +62,7 @@ func status() -> String:
 
 # does this game run the enemies? (alone, offline, or before the server has answered: yes)
 func is_host() -> bool:
-	return not joined or host < 0 or host == me
+	return not joined or host < 0 or host == me or _host_mute
 
 # are there other players here
 func crowd() -> bool:
@@ -151,6 +153,12 @@ func _process(delta: float):
 			_join_wait = min(_join_wait * 2.0, 60.0)
 			_join_t = _join_wait
 			_join()
+	# (a host that sends no world: an older game. Then this one runs its own enemies, as before)
+	if joined and not _host_mute and host >= 0 and host != me:
+		_host_quiet += delta
+		if _host_quiet > 4.0:
+			_host_mute = true
+			_scene_call("net_role")
 	_send_t -= delta
 	if _send_t <= 0.0:
 		_send_t = 0.1
@@ -244,6 +252,8 @@ func _on_event(msg: Dictionary):
 			_last = []
 			me = int(msg.get("you", -1))
 			host = int(msg.get("host", me)) # (an older server has no host: every game runs its own)
+			_host_quiet = 0.0
+			_host_mute = false
 			var list = msg.get("players", [])
 			if list is Array:
 				for p in list:
@@ -260,9 +270,12 @@ func _on_event(msg: Dictionary):
 		"sd_host":
 			if joined:
 				host = int(msg.get("id", -1))
+				_host_quiet = 0.0
+				_host_mute = false
 				_scene_call("net_role")
 		"sd_w":
 			if joined and not is_host() and msg.get("d") is Dictionary:
+				_host_quiet = 0.0
 				_scene_call("net_world", [msg.d])
 		"sd_h":
 			if joined and is_host() and msg.get("d") is Dictionary:
