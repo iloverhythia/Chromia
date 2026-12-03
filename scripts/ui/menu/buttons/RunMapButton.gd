@@ -70,6 +70,13 @@ func _import_sspm(file: String):
 		Rhythia.registry_song.check_and_remove_id(probe.id)
 	return Rhythia.registry_song.add_sspm_map(dest)
 
+# a .chrm / .sspm double-clicked (Chromia started with its path: FileTypes.gd):
+# taken in like a dropped map, once
+func _open_from_command_line():
+	var p: String = load("res://scripts/FileTypes.gd").file_from_command_line()
+	if p != "":
+		files_dropped(PoolStringArray([p]), 0)
+
 func files_dropped(files: PoolStringArray, _screen: int):
 	if has_been_pressed: return
 	if files.size() == 1 and files[0].get_extension() == "sspre":
@@ -233,6 +240,7 @@ func _begin_start(in_lobby: bool, lobby_manager):
 
 func _ready():
 	get_tree().connect("files_dropped", self, "files_dropped")
+	call_deferred("_open_from_command_line")
 	var lobby_manager = _get_lobby_manager()
 	if lobby_manager != null:
 		lobby_manager.connect("game_started", self, "_on_lobby_game_started")
