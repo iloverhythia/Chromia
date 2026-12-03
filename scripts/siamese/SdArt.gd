@@ -21,6 +21,7 @@ var keis := [] # the five coloured ones
 var wing: ImageTexture
 var enemy: Texture
 var coin: Texture # a Jarvis coin
+var dj: Texture # DJ's face (the staff's gun: Siamese.ADMIN_GUNS)
 var bosses := [] # the pictures of the first four worlds' bosses (the fifth is the face)
 var soft: ImageTexture # a round soft spot: shadows under things, glows around them
 var _mats := {}
@@ -35,6 +36,7 @@ func _init():
 	kei = _load_tex(KEI, Color("f6cb76"))
 	enemy = _load_tex(ENEMY, Color("f6cb76"))
 	coin = _load_tex("res://assets/images/siamese/coin.png", Color("ffc53a"))
+	dj = _load_tex("res://assets/images/siamese/dj.png", Color("ff3ad0"))
 	for i in 4:
 		bosses.append(_load_tex(BOSS % (i + 1), Color("c9a089")))
 	soft = _make_soft()

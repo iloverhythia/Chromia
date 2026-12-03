@@ -305,6 +305,8 @@ func _load():
 			pg[i] = null
 	data["prog"] = pg
 	gun = Siamese.gun(data.gun)
+	if gun.get("admin", false) and not cheats_ok():
+		gun = Siamese.GUNS[0]
 	ammo = int(gun.mag)
 
 func save_now():
@@ -354,6 +356,8 @@ func take(what: String, id: String) -> String:
 
 func set_gun(id: String):
 	gun = Siamese.gun(id)
+	if gun.get("admin", false) and not cheats_ok():
+		gun = Siamese.GUNS[0]
 	data.gun = gun.id
 	ammo = int(gun.mag)
 	reload_t = 0.0
@@ -365,12 +369,17 @@ func set_gun(id: String):
 
 # the next (or the one before) of the guns you own
 func next_gun(dir: int = 1):
-	if data.guns.size() < 2 or not alive:
+	if not alive:
 		return
 	var order := []
 	for g in Siamese.GUNS:
 		if data.guns.has(g.id):
 			order.append(g.id)
+	if cheats_ok():
+		for g in Siamese.ADMIN_GUNS:
+			order.append(g.id)
+	if order.size() < 2:
+		return
 	var i := order.find(String(gun.id))
 	set_gun(order[(i + dir + order.size()) % order.size()])
 	if hud != null:
@@ -593,6 +602,14 @@ func cheat_coins(n: int):
 	if cheats_ok():
 		add_coins(n)
 
+func cheat_dj_gun():
+	if cheats_ok():
+		set_gun("dj")
+		if hud != null:
+			hud.banner("DJ'S FACE", "good luck to them", 1.6)
+		if net != null:
+			net.changed()
+
 func cheat_heal():
 	if cheats_ok():
 		heal(9999.0)
@@ -779,6 +796,8 @@ func _shoot_once():
 	var hit := false
 	if gun.has("proj"):
 		_throw(o, d)
+		for _k in range(int(gun.get("volley", 1)) - 1):
+			_throw(o, _off_line(d, float(gun.get("volley_spread", 0.05))))
 	else:
 		var reach: float = gun.get("range", 220.0)
 		var dmg := damage()
@@ -835,7 +854,9 @@ func _shot_fx(end: Vector3, i: int, did_hit: bool):
 func _throw(o: Vector3, d: Vector3):
 	var from := o + d * 0.6 - Vector3(0, 0.12, 0)
 	var n: Spatial
-	if gun.get("coin", false) and art.coin != null:
+	if gun.get("face", false) and art.dj != null:
+		n = art.part("quad", art.sprite_mat(art.dj), from, Vector3.ONE * 1.4)
+	elif gun.get("coin", false) and art.coin != null:
 		n = art.part("quad", art.sprite_mat(art.coin), from, Vector3.ONE * 0.7)
 	else:
 		n = art.part("sphere", art.mat(Color("2a2c33") if float(gun.get("grav", 0.0)) > 0.0 else Color("ff9a2a"), 0.0 if float(gun.get("grav", 0.0)) > 0.0 else 2.5), from, Vector3.ONE * 0.26)
@@ -1011,6 +1032,8 @@ func _make_gun():
 		_gun_model.queue_free()
 	_gun_model = Gear.gun_model(art, gun)
 	_gun.add_child(_gun_model)
+	if gun.get("face", false) and art.dj != null:
+		_gun_model.add_child(art.part("quad", art.sprite_mat(art.dj), Vector3(0, 0.17, -0.12), Vector3.ONE * 0.26))
 	# (a long gun is held further out, so its stock is not in your face)
 	var out := Vector3(0, 0, -0.2) if bool(gun.look[4]) else Vector3()
 	_gun_model.translation = out

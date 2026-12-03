@@ -522,6 +522,7 @@ func show_cheats():
 	row.add_child(_small_btn("+10,000 coins", "_c_coins", [10000]))
 	row.add_child(_small_btn("Full health", "_c_heal"))
 	v.add_child(row)
+	v.add_child(_btn("TAKE DJ'S FACE (GUN)", "_c_dj"))
 	if game.scene_kind == "planet":
 		var row2 := HBoxContainer.new()
 		row2.add_constant_override("separation", int(8 * k))
@@ -539,6 +540,10 @@ func _c_slider(val: float, id: String, label: String, l: Label):
 
 func _c_coins(n: int):
 	game.cheat_coins(n)
+
+func _c_dj():
+	game.cheat_dj_gun()
+	game.set_paused(false)
 
 func _c_heal():
 	game.cheat_heal()

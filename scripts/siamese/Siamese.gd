@@ -206,8 +206,21 @@ const ENDLESS := {
 	"enemy": [Color("1c1830"), Color("9a6aff")], "roster": ["grunt"],
 }
 
+# Guns not in the shop: staff with the "dungeon_cheats" permission only
+# (SdGame.cheats_ok: the CHEATS page, and Q goes through them too).
+#   dj   DJ'S FACE: five of DJ's face a pull, every one a huge burst.
+#        The picture is assets/images/siamese/dj.png (until it is there, a pink disc).
+const ADMIN_GUNS := [
+	{"id": "dj", "name": "DJ'S FACE", "price": 0, "dmg": 3000.0, "gap": 0.09, "mag": 999, "reload": 0.1, "proj": 75.0, "grav": 0.0, "boom": 12.0,
+		"volley": 5, "volley_spread": 0.07, "face": true, "admin": true, "kick": 0.3,
+		"desc": "It is DJ. It is not fair.", "look": [0.36, 0.22, 0.05, 1, true, 2, true, Color("ff3ad0"), Color("2ad0ff")]},
+]
+
 static func gun(id: String) -> Dictionary:
 	for g in GUNS:
+		if g.id == id:
+			return g
+	for g in ADMIN_GUNS:
 		if g.id == id:
 			return g
 	return GUNS[0]
