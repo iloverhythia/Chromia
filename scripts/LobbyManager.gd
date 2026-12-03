@@ -86,6 +86,7 @@ var lobby_active: bool = false
 var lobby_code: String = ""
 var player_name: String = "Player"
 var collab_supported := false # the server can relay the map editor's collab (server_hello)
+var collab_maps_supported := false # the server keeps shared maps (collabmaps.js; server_hello)
 var replay_vr_supported := false # the server takes replays with VR head / hands (server_hello)
 var replay_vr_hand_supported := false # ... and which hands they had (Replay.gd "CVRH")
 var local_peer_id: int = -1
@@ -390,7 +391,7 @@ func send_chat_message(text: String):
 
 # the map editor's collab: to the server (collab_invite / collab_reply / collab_send / collab_leave)
 func collab_send(payload: Dictionary):
-	if String(payload.get("type", "")) == "collab_invite" and _offline_says("Collab"):
+	if String(payload.get("type", "")) in ["collab_invite", "cmap_invite", "cmap_open", "cmap_new"] and _offline_says("Collab"):
 		return
 	payload["client_id"] = Rhythia.cid
 	_ensure_connected_then_send(payload)
@@ -2291,7 +2292,7 @@ func _apply_discord_name(dn: String):
 	Rhythia.emit_signal("discord_login_changed")
 
 func _handle_message(msg: Dictionary):
-	if Globals.s(msg.get("type", "")).begins_with("collab_"):
+	if Globals.s(msg.get("type", "")).begins_with("collab_") or Globals.s(msg.get("type", "")).begins_with("cmap_"):
 		emit_signal("collab_event", msg) # (the map editor's collab handles these)
 		return
 	if Globals.s(msg.get("type", "")).begins_with("sd_"):
@@ -2506,6 +2507,7 @@ func _handle_message(msg: Dictionary):
 			var feats = msg.get("features", [])
 			_set_presence_supported(1 if (feats is Array and feats.has("presence")) else 0)
 			collab_supported = feats is Array and feats.has("collab")
+			collab_maps_supported = feats is Array and feats.has("collab_maps")
 			replay_vr_supported = feats is Array and feats.has("replay_vr")
 			replay_vr_hand_supported = feats is Array and feats.has("replay_vr_hand")
 			translate_supported = feats is Array and feats.has("translate")

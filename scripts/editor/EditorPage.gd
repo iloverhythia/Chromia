@@ -301,7 +301,48 @@ var collab = null
 
 func _on_collaborate():
 	if collab:
-		collab.open_list()
+		collab.open_hub()
+
+# the server's list of your shared maps came (SSQECollab): the start screen's rows again
+func collab_list_changed():
+	if _built and project == null and home != null and home.visible:
+		_refresh_home()
+
+# a shared map on the start screen (they're kept on the server: SSQECollab.gd)
+func _collab_row(p: Dictionary) -> Control:
+	var row = PanelContainer.new()
+	row.add_stylebox_override("panel", _flat(Color(0.09, 0.06, 0.1, 1), 4, ACCENT.darkened(0.35), 1))
+	var h = HBoxContainer.new()
+	h.add_constant_override("separation", 10)
+	row.add_child(h)
+	var v = VBoxContainer.new()
+	v.size_flags_horizontal = SIZE_EXPAND_FILL
+	v.add_constant_override("separation", 0)
+	h.add_child(v)
+	var t1 = _label(Globals.s(p.get("title", "")), f_val, TEXT)
+	t1.clip_text = true
+	v.add_child(t1)
+	var t2 = _label("SHARED · " + collab.describe(p), f_small, ACCENT)
+	t2.clip_text = true
+	t2.hint_tooltip = t2.text
+	v.add_child(t2)
+	var ob = _btn("OPEN", "_open_shared", [Globals.s(p.get("id", ""))])
+	ob.rect_min_size = Vector2(70, 32)
+	ob.size_flags_vertical = SIZE_SHRINK_CENTER
+	h.add_child(ob)
+	var pb = _btn("PEOPLE", "_shared_people", [Globals.s(p.get("id", ""))])
+	pb.rect_min_size = Vector2(76, 32)
+	pb.size_flags_vertical = SIZE_SHRINK_CENTER
+	h.add_child(pb)
+	return row
+
+func _open_shared(id: String):
+	if collab:
+		collab.open_shared(id)
+
+func _shared_people(id: String):
+	if collab:
+		collab.open_people(id)
 
 # the editor's Settings window, from the start screen (no map needs to be open)
 var settings_host = null
@@ -330,10 +371,19 @@ func _refresh_home():
 		edit_selected_btn.disabled = true
 	for c in projects_box.get_children():
 		c.queue_free()
+	# shared maps first (kept on the server; the list comes from it)
+	var shared: Array = collab.projects if collab != null else []
+	if collab != null:
+		collab.ask_list()
+	for p in shared:
+		if p is Dictionary:
+			projects_box.add_child(_collab_row(p))
 	var list: Array = EditorProject.list_projects()
 	# (newest first: the last map you edited)
 	edit_last_btn.disabled = list.empty()
 	edit_last_btn.text = "EDIT LAST MAP" if list.empty() else "EDIT LAST: " + Globals.s(list[0].title).to_upper()
+	if list.empty() and not shared.empty():
+		return
 	if list.empty():
 		var l = _label("No maps yet. CREATE NEW MAP starts one from a song; LOAD MAP opens a map file (SSQE .txt/.qem/.qemz, .sspm, .rhm, Rewrite .phxm, Novastra .npk, osu!, Pulsus or Vulnus); EDIT SELECTED MAP opens a map from your list.", f_lbl, DIM)
 		l.autowrap = true

@@ -1,59 +1,73 @@
 extends Node
-# Mapping together in the map editor: Chromia's port of SSQE+'s collab
-# (Web Editor/js/collab.js), over the Chromia server's connection and Chromia
-# accounts instead of SSQE+'s Supabase project (savia_web server/src/collab.js
-# relays the messages between the people in a room).
+# Mapping together in the map editor (Chromia's take on SSQE+'s collab), over
+# the Chromia server's connection and Chromia accounts.
 #
-# COLLABORATE on the editor's start screen lists who's online; an invite pops
-# up for the other person (unless they turned invites off in the editor's
-# Settings > Other). When they accept, the one who invited (the host) opens
-# the map to work on: its song goes to everyone in pieces, every editor opens
-# the same map, and from then on it's live: notes added, moved and deleted,
-# timing points, bookmarks and the extra objects. Each person has a colour:
-# you see where the others are in the song (a line on the track and the
-# timeline), their mouse over the grid, and the notes they placed in their
-# colour. The host can invite more people (up to 5) from the bar at the bottom.
+# A shared map lives on the server (savia_web server/src/collabmaps.js): its
+# song, its notes, its timing points, bookmarks and extra objects, and the
+# people in it. Everyone edits that one copy: each editor sends its changes
+# to the server, which keeps them and passes them on to whoever else has the
+# map open. Nobody's game keeps a copy of its own: only the song is kept
+# (once, in user://editor_collab/, so it isn't downloaded every time), and
+# the notes come from the server each time it opens.
 #
-# Notes are kept in step as changes: each side sends what's been added and
-# removed since what all last agreed on, so people editing at once don't
-# overwrite each other, and nobody's selection is touched by what the others
-# do. The host sends a fingerprint of the notes every few seconds; if
-# someone's doesn't match twice running, the host sends them the whole map.
+# COLLABORATE on the editor's start screen: your shared maps (OPEN, PEOPLE,
+# LEAVE / DELETE) and SHARE for any of your own maps (its song goes up, then
+# it opens as a shared map). Shared maps are also at the top of the start
+# screen's list. Adding someone is for good: it's in their list (and yours)
+# until they leave it or whoever made it deletes it, after the game closes too.
+#
+# While editing: each person has a color; you see where the others are in the
+# song (a line on the track and the timeline), their mouse over the grid, and
+# the notes they placed in their color. Notes go out as changes (what's been
+# added and removed since what the server last had), so people editing at
+# once don't overwrite each other. The server sends a fingerprint of its notes
+# every few seconds; if this side's doesn't match twice running, it asks for
+# the whole map again.
 
 const SSQEMap = preload("res://scripts/editor/ssqe/SSQEMap.gd")
 const F = preload("res://scripts/editor/ssqe/SSQEFormats.gd")
 const SSQESettings = preload("res://scripts/editor/ssqe/SSQESettings.gd")
+const EditorProject = preload("res://scripts/editor/EditorProject.gd")
 
-const MAX_PEOPLE := 5
-const CHUNK := 48 * 1024 # song bytes a piece (base64 about 64 KB: well inside a message)
 const TICK := 0.033
-const PART := 4000 # notes a snapshot part
-const COLORS := [Color8(255, 160, 0), Color8(0, 200, 255), Color8(130, 255, 90), Color8(255, 90, 200), Color8(255, 230, 60)]
+const UP_PER_TICK := 3 # song pieces going up a tick (about 4 MB a second)
+const MAX_DIFF := 2000 # notes in one change sent (a big paste goes out over a few ticks)
+const COLORS := [Color8(255, 160, 0), Color8(0, 200, 255), Color8(130, 255, 90), Color8(255, 90, 200), Color8(255, 230, 60),
+	Color8(170, 120, 255), Color8(255, 110, 90), Color8(60, 230, 190), Color8(240, 240, 240), Color8(120, 170, 255)]
 const TEXT := Color(0.898039, 0.94902, 1, 1)
 const DIM := Color(0.62, 0.6, 0.68, 1)
 const ACCENT := Color(1, 0.756863, 0.960784)
 
 var page # EditorPage
 var lm # LobbyManager
-var s = null # the session (null: not mapping with anyone)
-var invites := {} # number -> {state: "sent" / "declined", at}
+var s = null # the shared map open now (null: none)
+var projects := [] # the shared maps you're in (the server's cmap_projects), newest first
+var projects_known := false
+var up = null # one of your maps being shared: its song going up
+var _asked_list := -100000
 var _acc := 0.0
-var _host_room := ""
-var _moving := false # (being moved to or from the root for a playtest: not a leave)
+var _moving := false # (being moved to or from the root for a playtest: not closing it)
+var _armed := "" # a LEAVE / DELETE / REMOVE pressed once (pressed again: done)
 
 # UI
 var layer: CanvasLayer
 var overlay: Control
 var bar: PanelContainer
 var bar_label: Label
-var invite_btn: Button
 var waiting: ColorRect
 var waiting_label: Label
 var popup: PanelContainer
 var popup_label: Label
-var _popup_invite = null # {room, from, name, at}
+var _popup_added = null # {id, title, at}
 var list_panel: PanelContainer
+var list_title: Label
+var list_sub: Label
 var list_box: VBoxContainer
+var add_row: HBoxContainer
+var add_edit: LineEdit
+var back_btn: Button
+var panel_mode := "hub" # "hub": your shared maps / "people": who's in one
+var panel_id := ""
 var f_reg: DynamicFont
 var f_bold: DynamicFont
 var f_title: DynamicFont
@@ -65,21 +79,21 @@ func _ready():
 	if lm and lm.has_signal("collab_event"):
 		lm.connect("collab_event", self, "_on_event")
 	_build_ui()
+	call_deferred("ask_list")
 
-# the editor went away (another scene, the game closing) while mapping
-# together: out of the room, or the server would keep you in it and nobody
-# could invite you again (a playtest isn't this: keep_for_playtest)
+# the editor went away (another scene, the game closing) with a shared map
+# open: closed on the server (a playtest isn't this: keep_for_playtest)
 func _exit_tree():
 	if _moving or s == null:
 		return
-	_send_server({"type": "collab_leave"})
+	_send_server({"type": "cmap_close"})
 	s = null
 
 # ================================================================== a playtest
 
 # EditorPage.playtest: the game's scene is about to replace the editor's. The
-# session stays (here, under the root) and keeps taking in the others' changes
-# to the map; back in the editor, the map that opens is brought up to date.
+# shared map stays open (here, under the root) and keeps taking in the others'
+# changes; back in the editor, the map that opens is brought up to date.
 func keep_for_playtest():
 	if s == null:
 		return
@@ -123,9 +137,8 @@ func _come_back(ed):
 		ed.on_map_changed()
 		_index_all()
 		s.version = -1
-	if s.role == "guest":
-		send({"k": "resync"}, s.host)
-	_toast("Back to mapping together")
+	_send_server({"type": "cmap_resync"})
+	_toast("Back to the shared map")
 	_refresh_ui()
 
 # ================================================================== helpers
@@ -153,9 +166,9 @@ func _send_server(payload: Dictionary):
 	if lm:
 		lm.collab_send(payload)
 
-# to everyone in the room (or one person)
+# to the others editing it (or one person)
 func send(d: Dictionary, to := -1):
-	var m := {"type": "collab_send", "d": d}
+	var m := {"type": "cmap_send", "id": s.id, "d": d}
 	if to > 0:
 		m["to"] = to
 	_send_server(m)
@@ -214,164 +227,431 @@ static func extra_of(map) -> String:
 		sp.append("%d|%s" % [o.id, o.to_text()])
 	return to_json({"t": t, "b": b, "v": v, "s": sp, "o": int(map.props.get("exportOffset", 0))})
 
-# ================================================================== invites
 
-func can_collab() -> bool:
-	if lm == null or not lm.collab_supported:
-		_message("Mapping together needs the updated Chromia server (connect to the internet and try again in a moment).")
+# ================================================================== your shared maps
+
+func can_collab(quiet := false) -> bool:
+	if lm == null or not bool(lm.get("collab_maps_supported")):
+		if not quiet:
+			_message("Mapping together needs the updated Chromia server (connect to the internet and try again in a moment).")
 		return false
 	if me() <= 0:
-		_message("Go online first (the game connects by itself; give it a moment).")
+		if not quiet:
+			_message("Go online first (the game connects by itself; give it a moment).")
 		return false
 	return true
 
-func people() -> int:
-	return 1 + (s.peers.size() if s else 0)
-
-func _waiting_invites() -> int:
-	var n := 0
-	for k in invites:
-		if invites[k].state == "sent" and OS.get_ticks_msec() - int(invites[k].at) < INVITE_SHOWN_MS:
-			n += 1
-	return n
-
-func full() -> bool:
-	return people() + _waiting_invites() >= MAX_PEOPLE
-
-func invite(number: int, name: String):
-	if not can_collab():
+# the list from the server again (at most every few seconds)
+func ask_list(force := false):
+	if lm == null or not bool(lm.get("collab_maps_supported")):
 		return
-	if s and s.role != "host":
-		_message("Only %s, who started this, can invite people." % s.host_name)
+	if not force and OS.get_ticks_msec() - _asked_list < 4000:
 		return
-	if full():
-		_message("%d people is the most that can map together." % MAX_PEOPLE)
-		return
-	invites[number] = {"state": "sent", "at": OS.get_ticks_msec(), "name": name}
-	_send_server({"type": "collab_invite", "number": number})
-	_fill_list()
+	_asked_list = OS.get_ticks_msec()
+	_send_server({"type": "cmap_list"})
 
-const INVITE_SHOWN_MS := 35000 # (the invite pops up for 30 seconds, then counts as a no)
+func project_of(id: String):
+	for p in projects:
+		if p is Dictionary and String(p.get("id", "")) == id:
+			return p
+	return null
 
-func invite_state(number: int) -> String:
-	if not invites.has(number):
-		return ""
-	if invites[number].state == "sent" and OS.get_ticks_msec() - int(invites[number].at) > INVITE_SHOWN_MS:
-		return ""
-	return String(invites[number].state)
+func _names(list) -> String:
+	var out := []
+	for m in (list if list is Array else []):
+		if m is Dictionary:
+			out.append(Globals.s(m.get("name", "")))
+	return PoolStringArray(out).join(", ")
 
-# an invite nobody answered (their game didn't show it, or is too old to):
-# Invite again, instead of "Invited" for good
-func _expire_invites():
-	var changed := false
-	for k in invites.keys():
-		if invites[k].state == "sent" and OS.get_ticks_msec() - int(invites[k].at) > INVITE_SHOWN_MS:
-			invites.erase(k)
-			changed = true
-	if changed:
-		_fill_list()
+static func cache_dir(id: String) -> String:
+	return EditorProject.collab_root().plus_file("collab_" + id)
+
+# what's kept here of one that's gone (deleted, or you're out of it)
+static func forget_cache(id: String):
+	if id != "" and id.is_valid_hex_number():
+		EditorProject.delete_project("collab_" + id)
 
 func _on_event(msg: Dictionary):
 	# (the server says who you are: a game that hasn't had the online list doesn't know)
 	if lm and int(msg.get("you", -1)) > 0 and int(lm.my_player_number) <= 0:
 		lm.my_player_number = int(msg.get("you", -1))
 	var t := Globals.s(msg.get("type", ""))
+	var id := Globals.s(msg.get("id", ""))
+	var mine: bool = s != null and id == String(s.id)
 	match t:
-		"collab_invited":
-			_on_invited(msg)
-		"collab_reply":
-			_on_reply(msg)
-		"collab_room":
-			_host_room = Globals.s(msg.get("room", ""))
-			if s:
+		"cmap_projects":
+			projects = msg.get("projects", []) if msg.get("projects") is Array else []
+			projects_known = true
+			_fill_list()
+			if page and page.has_method("collab_list_changed"):
+				page.collab_list_changed()
+		"cmap_new_ok":
+			if up != null and String(up.id) == "":
+				up.id = id
+				up.n = int(msg.get("n", 0))
+				up.chunk = int(msg.get("chunk", 48 * 1024))
+				up.i = 0
+		"cmap_ready":
+			if up != null and String(up.id) == id:
+				var seed: Dictionary = up
+				up = null
+				_fill_list()
+				open_shared(id, seed)
+		"cmap_added":
+			var st: Dictionary = page.ed.s if page and page.ed else SSQESettings.load_settings()
+			var text := "%s added you to \"%s\"." % [Globals.s(msg.get("name", "Someone")), Globals.s(msg.get("title", "a map"))]
+			if not bool(st.get("allowCollabInvites", true)) or s != null or Rhythia.in_map:
+				_message(text + " It's in COLLABORATE in the Map Editor.")
+			else:
+				_popup_added = {"id": id, "at": OS.get_ticks_msec()}
+				popup_label.text = text + " It stays in your list in the Map Editor."
+				popup.visible = true
+		"cmap_gone":
+			var why := Globals.s(msg.get("why", ""))
+			if why != "missing":
+				forget_cache(id)
+			if mine:
+				var title: String = s.title
+				leave(true)
+				if page and page.project != null:
+					page.close_project()
+				_message(("\"%s\" was deleted by whoever made it." if why == "deleted" else ("You were taken out of \"%s\"." if why == "removed" else "\"%s\" isn't there anymore.")) % title)
+			elif why == "removed":
+				_message("You were taken out of \"%s\"." % Globals.s(msg.get("title", "a shared map")))
+			ask_list(true)
+		"cmap_state":
+			if mine:
+				s.title = Globals.s(msg.get("title", s.title))
+				s.mine = bool(msg.get("mine", false))
+				s.ext = Globals.s(msg.get("ext", "mp3"))
+				s.size = int(msg.get("size", 0))
+				s.v = Globals.s(msg.get("v", ""))
+				s.n = int(msg.get("n", 0))
+				s.got_state = true
+				_check_song()
+		"cmap_snap":
+			if mine:
+				_got_snap_part(msg)
+		"cmap_chunk":
+			if mine:
+				_got_chunk(msg)
+		"cmap_room":
+			if mine:
 				_on_room(msg)
-		"collab_msg":
-			if s and msg.get("d") is Dictionary:
+		"cmap_msg":
+			if mine and msg.get("d") is Dictionary:
 				var d: Dictionary = msg.d
 				d["f"] = int(msg.get("from", -1))
 				d["nm"] = Globals.s(msg.get("name", "Someone"))
 				_receive(d)
-		"collab_left":
-			if s:
+		"cmap_sum":
+			if mine:
+				_on_sum(int(msg.get("h", 0)))
+		"cmap_left":
+			if mine:
 				var who := int(msg.get("from", -1))
 				if s.peers.has(who):
-					_toast("%s left" % Globals.s(msg.get("name", "Someone")), "warn")
+					_toast("%s closed the map" % Globals.s(msg.get("name", "Someone")))
 				_drop_peer(who)
-		"collab_ended":
-			if s:
-				leave(true)
-				_toast("%s ended mapping together. The map stays with you." % Globals.s(msg.get("name", "The host")), "warn")
-		"collab_error":
+		"cmap_error":
 			_message(Globals.s(msg.get("text", "Something went wrong.")))
-			# (said yes to an invite that had run out: not waiting for that host)
-			if s and s.role == "guest" and s.phase == "wait" and s.peers.empty():
+			if up != null and String(up.id) == "":
+				up = null # (the server said no to sharing it)
+				_fill_list()
+			# (couldn't open it)
+			if s != null and s.phase == "loading" and not s.got_state:
 				leave(true)
+		"collab_invited":
+			# an older game asking to map together the old way: this one can't
+			_send_server({"type": "collab_reply", "room": Globals.s(msg.get("room", "")), "accept": false, "busy": false})
 
-func _on_invited(msg: Dictionary):
-	var room := Globals.s(msg.get("room", ""))
-	var from := int(msg.get("from", -1))
-	var name := Globals.s(msg.get("name", "Someone"))
-	var st: Dictionary = page.ed.s if page and page.ed else SSQESettings.load_settings()
-	var allow := bool(st.get("allowCollabInvites", true))
-	if not allow or s != null or Rhythia.in_map:
-		# (busy: mapping with someone already; the server leaves that to the game)
-		_send_server({"type": "collab_reply", "room": room, "accept": false, "busy": s != null})
-		return
-	_popup_invite = {"room": room, "from": from, "name": name, "at": OS.get_ticks_msec()}
-	popup_label.text = "%s wants to map with you in the map editor." % name
-	popup.visible = true
-
-func _answer(accept: bool):
+func _answer_added(open_it: bool):
 	popup.visible = false
-	var inv = _popup_invite
-	_popup_invite = null
-	if inv == null:
-		return
-	accept = accept and s == null
-	_send_server({"type": "collab_reply", "room": inv.room, "accept": accept})
-	if accept:
-		_start("guest", inv.room, inv.from, inv.name)
+	var a = _popup_added
+	_popup_added = null
+	if a != null and open_it:
+		open_shared(String(a.id))
 
-func _on_reply(msg: Dictionary):
-	var from := int(msg.get("from", -1))
-	var name := Globals.s(msg.get("name", "Someone"))
-	if bool(msg.get("accept", false)):
-		invites.erase(from)
-		if s == null:
-			_start("host", _host_room, me(), String(lm.player_name))
-			_message("%s accepted! Now open the map to work on together (CREATE NEW MAP, LOAD MAP, or one of your maps). Its song and notes go to everyone." % name)
-		else:
-			_toast("%s accepted - joining" % name)
-	else:
-		if invites.has(from):
-			invites[from].state = "declined"
-		_toast(("%s is already mapping with someone" if bool(msg.get("busy", false)) else "%s said no") % name, "warn")
+# ------------------------------------------------------------------ sharing one of your maps
+
+func share_project(pid: String):
+	if not can_collab():
+		return
+	if up != null:
+		_message("One of your maps is being shared already. Give it a moment.")
+		return
+	var pr = EditorProject.load_project(pid)
+	if pr == null:
+		_message("Couldn't open that map.")
+		return
+	if page and page.project != null and page.project.pid == pid and page.has_method("autosave"):
+		page.autosave() # (what's open now, as it is)
+		pr = EditorProject.load_project(pid)
+	var bytes: PoolByteArray = pr.audio_bytes()
+	var ext := String(pr.audio_file).get_extension().to_lower()
+	if bytes.empty() or not (ext in ["mp3", "ogg"]):
+		_message("That map has no .mp3 or .ogg song stored, so it can't be shared.")
+		return
+	up = {"id": "", "pid": pid, "bytes": bytes, "ext": ext, "title": String(pr.title), "map": pr.build_map(), "i": 0, "n": 0, "chunk": 48 * 1024}
+	_send_server({"type": "cmap_new", "title": String(pr.title), "ext": ext, "size": bytes.size()})
 	_fill_list()
 
-# ================================================================== a session
+func _send_up():
+	for _i in range(UP_PER_TICK):
+		if up == null or String(up.id) == "" or int(up.i) >= int(up.n):
+			return
+		var i := int(up.i)
+		var c := int(up.chunk)
+		var b: PoolByteArray = up.bytes.subarray(i * c, min((i + 1) * c, up.bytes.size()) - 1)
+		_send_server({"type": "cmap_up", "id": up.id, "i": i, "d": Marshalls.raw_to_base64(b)})
+		up.i = i + 1
+	if list_panel.visible and panel_mode == "hub" and Engine.get_frames_drawn() % 10 == 0:
+		_fill_list()
 
-func _start(role: String, room: String, host_number: int, host_name: String):
+# ------------------------------------------------------------------ people
+
+func add_person(number: int):
+	if panel_id == "" or number <= 0:
+		return
+	if not can_collab():
+		return
+	_send_server({"type": "cmap_invite", "id": panel_id, "number": number})
+
+func _on_add_typed(_t = null):
+	var t := add_edit.text.strip_edges().trim_prefix("#")
+	if t.is_valid_integer():
+		add_person(int(t))
+		add_edit.text = ""
+	else:
+		_message("Type their player number (the # on their profile).")
+
+func _arm_or(key: String) -> bool:
+	if _armed == key:
+		_armed = ""
+		return true
+	_armed = key
+	_fill_list()
+	return false
+
+func remove_person(id: String, number: int):
+	if _arm_or("rm:%s:%d" % [id, number]):
+		_send_server({"type": "cmap_remove", "id": id, "number": number})
+
+func leave_project(id: String):
+	if not _arm_or("leave:" + id):
+		return
+	if s != null and String(s.id) == id:
+		leave()
+		if page and page.project != null:
+			page.close_project()
+	_send_server({"type": "cmap_remove", "id": id})
+	forget_cache(id)
+
+func delete_project(id: String):
+	if not _arm_or("del:" + id):
+		return
+	if s != null and String(s.id) == id:
+		leave()
+		if page and page.project != null:
+			page.close_project()
+	_send_server({"type": "cmap_delete", "id": id})
+	forget_cache(id)
+
+# ================================================================== opening one
+
+func open_shared(id: String, seed = null):
+	if not can_collab():
+		return
+	if s != null:
+		leave()
+	if page == null:
+		return
+	if page.project != null:
+		page.close_project()
+	var p = project_of(id)
 	s = {
-		"role": role, "room": room, "host": host_number, "host_name": host_name,
-		"phase": "song" if role == "host" else "wait",
-		"peers": {}, "order": [], # number -> peer; colours by order in the room (host first)
-		"song": null, "song_bytes": PoolByteArray(), "song_meta": null, "early": {}, "outbox": [],
+		"id": id, "title": Globals.s(p.get("title", "Shared map")) if p is Dictionary else (String(seed.title) if seed is Dictionary else "Shared map"),
+		"mine": false, "ext": "mp3", "size": 0, "v": "", "n": 0, "got_state": false,
+		"phase": "loading", "seed": seed, "song": null, "song_ok": false, "snap": null, "snap_done": null,
+		"peers": {}, "order": [], # number -> peer; colors by order in the room
 		"map": null, "synced": {}, "version": -1, "extra": "", "last_p": "", "last_sel": "",
-		"last_send": 0, "last_sum": 0, "last_local": 0, "last_extra": 0, "last_full": 0, "misses": 0,
-		"got_snap": role == "host", "snap": null, "last_chunk": 0, "asked_meta": 0,
+		"last_send": 0, "last_local": 0, "last_full": 0, "misses": 0, "got_snap": false,
 		"known": {}, "cur": {}, "by_key": {}, "hsum": 0, "items_hash": 0, "scan_i": 0, "dirty": {}, "last_d": 0,
 	}
+	list_panel.visible = false
 	page.call("_ensure_built")
 	var sb = Rhythia.menu_node("Sidebar")
 	if sb and sb.has_method("press_page"):
 		sb.press_page(page)
-	# the host's map is the one open now, or the next one they open; a guest's
-	# own map is put away (saved) for the one that's coming
-	if role == "guest":
-		if page.project != null and page.has_method("close_project"):
-			page.close_project()
-		send({"k": "hi"})
+	_send_server({"type": "cmap_open", "id": id})
 	_refresh_ui()
+
+# the song: kept from last time, from the map being shared, or downloaded
+func _check_song():
+	var d := cache_dir(String(s.id))
+	var audio := d.plus_file("audio." + String(s.ext))
+	var f := File.new()
+	var have := ""
+	if f.open(d.plus_file("collab.json"), File.READ) == OK:
+		var p := JSON.parse(f.get_as_text())
+		f.close()
+		if p.error == OK and p.result is Dictionary:
+			have = Globals.s(p.result.get("v", ""))
+	if have == String(s.v) and f.file_exists(audio):
+		s.song_ok = true
+		_try_open()
+		return
+	if s.seed is Dictionary:
+		_store_song(s.seed.bytes)
+		return
+	s.song = {"parts": [], "got": 0, "next": 0, "at": OS.get_ticks_msec()}
+	s.song.parts.resize(int(s.n))
+	_ask_song()
+
+func _ask_song():
+	var g: Dictionary = s.song
+	while int(g.next) < int(s.n) and int(g.next) - int(g.got) < 16:
+		_send_server({"type": "cmap_song", "id": s.id, "from": int(g.next), "count": 8})
+		g.next = int(g.next) + 8
+
+func _got_chunk(msg: Dictionary):
+	if s.song == null:
+		return
+	var g: Dictionary = s.song
+	var i := int(msg.get("i", -1))
+	if i < 0 or i >= g.parts.size() or g.parts[i] != null:
+		return
+	g.parts[i] = Marshalls.base64_to_raw(Globals.s(msg.get("d", "")))
+	g.got = int(g.got) + 1
+	g.at = OS.get_ticks_msec()
+	if int(g.got) < g.parts.size():
+		_ask_song()
+		return
+	var bytes := PoolByteArray()
+	for b in g.parts:
+		bytes.append_array(b)
+	s.song = null
+	_store_song(bytes)
+
+func _store_song(bytes: PoolByteArray):
+	var d := cache_dir(String(s.id))
+	Directory.new().make_dir_recursive(d)
+	var f := File.new()
+	if f.open(d.plus_file("audio." + String(s.ext)), File.WRITE) != OK:
+		_message("Couldn't save the shared map's song.")
+		leave()
+		return
+	f.store_buffer(bytes)
+	f.close()
+	if f.open(d.plus_file("collab.json"), File.WRITE) == OK:
+		f.store_string(to_json({"v": s.v}))
+		f.close()
+	s.song_ok = true
+	_try_open()
+
+func _got_snap_part(p: Dictionary):
+	if s.snap == null or s.snap.id != String(p.get("snap", "")):
+		s.snap = {"id": String(p.get("snap", "")), "parts": [], "got": 0}
+		s.snap.parts.resize(int(p.get("parts", 1)))
+	var q := int(p.get("part", 0))
+	if q >= 0 and q < s.snap.parts.size() and s.snap.parts[q] == null:
+		s.snap.parts[q] = p
+		s.snap.got += 1
+	if s.snap.got < s.snap.parts.size():
+		return
+	var ps: Array = s.snap.parts
+	s.snap = null
+	if s.phase == "mapping" and s.map != null:
+		_apply_snapshot(ps)
+	else:
+		s.snap_done = ps
+		_try_open()
+
+# the song and the notes are both here: open it in the editor
+func _try_open():
+	if s == null or s.phase != "loading" or not s.song_ok or s.snap_done == null or page == null:
+		return
+	var pr = _cache_project()
+	if pr == null:
+		leave()
+		return
+	page._open(pr)
+	var ed = _ed()
+	if ed == null or ed.map == null:
+		leave()
+		return
+	s.map = ed.map
+	s.synced = {}
+	_index_all()
+	s.extra = ""
+	s.version = -1
+	var ps: Array = s.snap_done
+	s.snap_done = null
+	s.phase = "mapping"
+	_apply_snapshot(ps)
+	s.seed = null
+	_toast("Shared map: " + String(s.title))
+	_refresh_ui()
+
+# the editor project that opens it (user://editor_collab/collab_<id>): the song
+# and this side's own settings for it; the notes and the rest are the server's
+func _cache_project():
+	var pid := "collab_" + String(s.id)
+	var pr = EditorProject.load_project(pid)
+	var m
+	if s.seed is Dictionary:
+		m = s.seed.map # (sharing it: your map's notes go up to the server as yours)
+	else:
+		m = pr.build_map() if pr != null else SSQEMap.new()
+		m.notes.items = []
+		m.notes.set_selected([])
+		m.timing_points = []
+		m.bookmarks = []
+		m.vfx_objects.items = []
+		m.vfx_objects.set_selected([])
+		m.special_objects.items = []
+		m.special_objects.set_selected([])
+		m.selected_point = null
+	if pr == null:
+		pr = EditorProject.new()
+		pr.pid = pid
+		pr.map_id = "chromia_editor_" + pid
+	pr.title = String(s.title)
+	pr.audio_file = "audio." + String(s.ext)
+	if SSQEMap.ss(m.props.songName) == "":
+		m.props.songName = String(s.title)
+	if SSQEMap.ss(m.sound_id) == "" or m.sound_id == "-1":
+		m.sound_id = F.fix_id(String(s.title))
+	pr.store_map(m)
+	if not pr.save():
+		_message("Couldn't open the shared map here.")
+		return null
+	return pr
+
+func leave(quiet := false):
+	if s == null:
+		return
+	if not quiet:
+		_send_server({"type": "cmap_close"})
+	if s.map:
+		for n in s.map.notes.items:
+			n.by_color = null
+	s = null
+	_shown.clear()
+	_refresh_ui()
+	# (the overlay only redraws while a shared map is open: cleared now, or the
+	# others' last lines and names stayed on the screen)
+	overlay.update()
+	ask_list(true)
+
+func close_map():
+	if page and page.project != null:
+		page.close_project() # (and the next tick closes it on the server)
+	else:
+		leave()
+
+
+# ================================================================== who else has it open
 
 func _color_of(number: int) -> Color:
 	var i: int = s.order.find(number) if s else -1
@@ -394,9 +674,12 @@ func _on_room(msg: Dictionary):
 		if m is Dictionary:
 			order.append(int(m.get("number", -1)))
 			names[int(m.get("number", -1))] = Globals.s(m.get("name", ""))
+	var before: Array = s.peers.keys()
 	s.order = order
 	for n in order:
 		if n != me():
+			if s.phase == "mapping" and not (n in before):
+				_toast("%s opened the map" % names[n])
 			_peer(n, names[n])
 	for n in s.peers.keys():
 		if not (n in order):
@@ -418,90 +701,148 @@ func _drop_peer(number: int):
 		_shown.erase(number)
 		_refresh_ui()
 
-func leave(quiet := false):
-	if s == null:
+# ================================================================== receiving
+
+func _receive(p: Dictionary):
+	if s == null or s.map == null or s.phase != "mapping":
 		return
-	if not quiet:
-		_send_server({"type": "collab_leave"})
-	if s.map:
-		for n in s.map.notes.items:
-			n.by_color = null
-	s = null
-	invites.clear()
-	_shown.clear()
-	_refresh_ui()
-	# (the overlay only redraws while mapping together: cleared now, or the
-	# others' last lines and names stayed on the screen)
+	var from := int(p.get("f", -1))
+	if from == me() or from <= 0:
+		return
+	var peer := _peer(from, String(p.get("nm", "")))
+	match String(p.get("k", "")):
+		"d":
+			_apply_diff(p.get("a", []), p.get("r", []), peer)
+		"x":
+			_apply_extra(String(p.get("x", "")))
+		"p":
+			peer.other = p
+			peer.other["at"] = OS.get_ticks_msec()
+
+# the server's fingerprint of the notes: this side's not matching twice
+# running (with nothing of its own on the way), the whole map again
+func _on_sum(h: int):
+	if s.phase != "mapping" or s.map == null or s.get("away", false):
+		return
+	if not s.dirty.empty() or OS.get_ticks_msec() - int(s.last_local) < 1500:
+		return
+	if h != _notes_hash():
+		s.misses += 1
+		if s.misses >= 2:
+			_send_server({"type": "cmap_resync"})
+			s.misses = 0
+	else:
+		s.misses = 0
+
+# ================================================================== sending this side's changes
+
+func _process(delta):
+	if up != null:
+		_send_up()
+	# (connected after the editor was made: the list now)
+	if not projects_known and lm != null and bool(lm.get("collab_maps_supported")):
+		ask_list()
+	if s == null:
+		if popup.visible and _popup_added != null and OS.get_ticks_msec() - int(_popup_added.at) > 30000:
+			_answer_added(false)
+		return
+	_acc += delta
+	if _acc < TICK:
+		return
+	_acc = 0.0
+	_tick()
+	if s != null:
+		_refresh_ui()
 	overlay.update()
 
-func _confirm_leave():
-	if s == null:
-		return
-	var host: bool = s.role == "host"
+func _tick():
 	var ed = _ed()
-	var text: String = "End mapping together for everyone? The map stays with all of you." if host else "Leave mapping together? The map stays with you."
-	if ed and ed.dialogs:
-		ed.dialogs.confirm(text, self, "_leave_answer")
-	else:
-		leave()
-
-func _leave_answer(answer: String):
-	if answer == "yes":
-		leave()
-
-# ------------------------------------------------------------------ the song
-
-# the host has opened the map to work on: its song goes to everyone
-func _bind_map():
-	var ed = _ed()
-	if ed == null or ed.map == null or page.project == null:
+	var now := OS.get_ticks_msec()
+	# playtesting: the others' changes still come in (to s.map); back in the
+	# editor, once the map has opened again, carry on with it
+	if s.get("away", false):
+		if page != null and page.project != null and ed and ed.map:
+			_come_back(ed)
+		elif page != null and int(s.back_at) > 0 and now - int(s.back_at) > 15000:
+			leave()
+			_toast("The shared map closed: it didn't open again after the playtest", "warn")
 		return
-	var path: String = page.project.audio_path()
-	var f := File.new()
-	if path == "" or f.open(path, File.READ) != OK:
-		_toast("This map has no song stored - open one that has its song", "warn")
+	if page == null:
 		return
-	s.song_bytes = f.get_buffer(f.get_len())
-	f.close()
-	s.map = ed.map
-	_attach()
-	s.song_meta = {"k": "song", "name": path.get_file(), "size": s.song_bytes.size(),
-		"n": int(ceil(float(s.song_bytes.size()) / CHUNK)), "title": String(page.project.title)}
-	s.phase = "mapping"
-	_send_song(-1)
-	_refresh_ui()
-
-func _send_song(to: int):
-	if s == null or s.song_meta == null:
+	# the song coming down: what's stopped coming, asked for again
+	if s.phase == "loading":
+		if s.song != null and now - int(s.song.at) > 4000:
+			var g: Dictionary = s.song
+			g.at = now
+			for i in range(g.parts.size()):
+				if g.parts[i] == null:
+					_send_server({"type": "cmap_song", "id": s.id, "from": i, "count": 8})
+					break
 		return
-	var meta: Dictionary = s.song_meta.duplicate()
-	send(meta, to)
-	for i in range(int(meta.n)):
-		s.outbox.append([i, to])
-
-func _send_chunk(i: int, to: int):
-	var b: PoolByteArray = s.song_bytes.subarray(i * CHUNK, min((i + 1) * CHUNK, s.song_bytes.size()) - 1)
-	send({"k": "chunk", "i": i, "d": Marshalls.raw_to_base64(b)}, to)
-
-func _song_arrived():
-	var g: Dictionary = s.song
-	s.phase = "opening"
-	var bytes := PoolByteArray()
-	for part in g.parts:
-		bytes.append_array(Marshalls.base64_to_raw(String(part)))
-	var m = SSQEMap.new()
-	var title := String(g.get("title", ""))
-	if title == "":
-		title = "Map with %s" % s.host_name
-	var res = page._create_from(m, title, bytes, PoolByteArray(), true)
-	if res == null or s == null:
+	# back to the start screen, or another map opened: done with it
+	if s.map and (page.project == null or ed == null or ed.map != s.map):
 		leave()
 		return
-	s.map = _ed().map
-	_attach()
-	s.phase = "mapping"
-	send({"k": "ready"}, s.host)
-	_refresh_ui()
+	if s.map == null or s.phase != "mapping":
+		return
+	var map = s.map
+	# the notes: what's been added and removed since the server last had them
+	_check_local()
+	if not s.dirty.empty() and now - int(s.get("last_d", 0)) >= 50:
+		s.last_d = now
+		var a := []
+		var r := []
+		for k in s.dirty.keys():
+			var c := int(s.cur.get(k, 0))
+			var y := int(s.synced.get(k, 0))
+			for _q in range(y, c):
+				a.append(k)
+			for _q in range(c, y):
+				r.append(k)
+			if c > 0:
+				s.synced[k] = c
+			else:
+				s.synced.erase(k)
+			s.dirty.erase(k)
+			if a.size() + r.size() >= MAX_DIFF:
+				break # (the rest next tick)
+		if not a.empty() or not r.empty():
+			send({"k": "d", "a": a, "r": r})
+			s.last_local = now
+			var mine := {}
+			for k in a:
+				mine[k] = true
+			for k in mine:
+				for n in s.by_key.get(k, []):
+					if not n.has_meta("by"):
+						n.set_meta("by", me())
+	# timing points, bookmarks and extra objects (looked at after an edit here)
+	if map.version != s.version or now - int(s.last_full) > 2000:
+		s.version = map.version
+		s.last_full = now
+		var x := extra_of(map)
+		if x != s.extra:
+			s.extra = x
+			send({"k": "x", "x": x})
+			s.last_local = now
+	# where this side is: the song position, playing, the mouse over the grid
+	if s.peers.empty():
+		return
+	var p := {"k": "p", "t": int(map.current_time), "pl": 1 if ed.playing else 0}
+	var g2: Rect2 = ed.grid.get_global_rect() if ed.grid else Rect2()
+	var mp: Vector2 = ed.get_global_mouse_position()
+	if g2.size.x > 0:
+		var gx: float = (mp.x - g2.position.x) / g2.size.x
+		var gy: float = (mp.y - g2.position.y) / g2.size.y
+		if gx > -0.25 and gx < 1.25 and gy > -0.25 and gy < 1.25:
+			p["gx"] = stepify(gx, 0.001)
+			p["gy"] = stepify(gy, 0.001)
+	p["b"] = 1 if Input.is_mouse_button_pressed(BUTTON_LEFT) else 0
+	var sig := "%s,%s,%s,%s,%s" % [p.t, p.pl, p.get("gx", ""), p.get("gy", ""), p.b]
+	if (sig != s.last_p and now - int(s.last_send) >= 33) or now - int(s.last_send) > 2000:
+		send(p)
+		s.last_p = sig
+		s.last_send = now
 
 # ------------------------------------------------------------------ applying the others' changes
 
@@ -834,244 +1175,6 @@ func _apply_extra(x: String):
 	s.extra = extra_of(map)
 	_after_remote_change()
 
-# ------------------------------------------------------------------ the whole map, from the host
-
-func _send_snapshot(to: int):
-	var items: Array = s.map.notes.items
-	var parts: int = int(max(1, ceil(float(items.size()) / PART)))
-	var snap := str(OS.get_ticks_msec()) + str(randi() % 100000)
-	# who placed each note: a list of people, and each note's placer's place in it
-	var authors := [me()]
-	var at := {me(): 0}
-	for n in items:
-		if n.has_meta("by") and not at.has(int(n.get_meta("by"))) and authors.size() < 70:
-			at[int(n.get_meta("by"))] = authors.size()
-			authors.append(int(n.get_meta("by")))
-	for q in range(parts):
-		var keys := PoolStringArray()
-		var bi := ""
-		for i in range(q * PART, min((q + 1) * PART, items.size())):
-			var n = items[i]
-			keys.append(key_of(n))
-			var by: int = int(n.get_meta("by")) if n.has_meta("by") else me()
-			bi += char(48 + int(at.get(by, 0)))
-		var d := {"k": "snap", "snap": snap, "part": q, "parts": parts, "notes": keys.join(","), "bi": bi}
-		if q == 0:
-			d["extra"] = extra_of(s.map)
-			d["authors"] = authors
-		send(d, to)
-
-# ================================================================== receiving
-
-func _receive(p: Dictionary):
-	if s == null:
-		return
-	var from := int(p.get("f", -1))
-	if from == me() or from <= 0:
-		return
-	var peer := _peer(from, String(p.get("nm", "")))
-	match String(p.get("k", "")):
-		"hi":
-			if s.role == "host" and s.song_meta != null:
-				_send_song(from)
-		"song":
-			if s.role != "guest" or s.song != null:
-				return
-			var n := int(p.get("n", 0))
-			s.song = {"n": n, "parts": [], "got": 0, "title": String(p.get("title", "")), "name": String(p.get("name", ""))}
-			s.song.parts.resize(n)
-			s.phase = "receiving"
-			s.last_chunk = OS.get_ticks_msec()
-			for i in s.early:
-				if int(i) < n and s.song.parts[int(i)] == null:
-					s.song.parts[int(i)] = s.early[i]
-					s.song.got += 1
-			s.early = {}
-			if s.song.got == n:
-				_song_arrived()
-		"chunk":
-			if s.role != "guest" or s.phase == "mapping" or s.phase == "opening":
-				return
-			var i := int(p.get("i", -1))
-			if s.song == null:
-				s.early[i] = String(p.get("d", ""))
-				if OS.get_ticks_msec() - int(s.asked_meta) > 2000:
-					s.asked_meta = OS.get_ticks_msec()
-					send({"k": "hi"}, s.host)
-				return
-			if i < 0 or i >= s.song.n or s.song.parts[i] != null:
-				return
-			s.song.parts[i] = String(p.get("d", ""))
-			s.song.got += 1
-			s.last_chunk = OS.get_ticks_msec()
-			_refresh_ui()
-			if s.song.got == s.song.n:
-				_song_arrived()
-		"need":
-			if s.role == "host":
-				for i in p.get("i", []):
-					s.outbox.append([int(i), from])
-		"ready":
-			if s.role == "host" and s.map:
-				_send_snapshot(from)
-				_toast("%s joined" % peer.name)
-		"snap":
-			if s.map == null:
-				return
-			if s.snap == null or s.snap.id != String(p.get("snap", "")):
-				s.snap = {"id": String(p.get("snap", "")), "parts": [], "got": 0}
-				s.snap.parts.resize(int(p.get("parts", 1)))
-			var q := int(p.get("part", 0))
-			if q >= 0 and q < s.snap.parts.size() and s.snap.parts[q] == null:
-				s.snap.parts[q] = p
-				s.snap.got += 1
-			if s.snap.got == s.snap.parts.size():
-				var ps: Array = s.snap.parts
-				s.snap = null
-				_apply_snapshot(ps)
-		"d":
-			if s.map:
-				_apply_diff(p.get("a", []), p.get("r", []), peer)
-		"x":
-			if s.map:
-				_apply_extra(String(p.get("x", "")))
-		"p":
-			peer.other = p
-			peer.other["at"] = OS.get_ticks_msec()
-		"sum":
-			if s.role == "guest" and s.map and s.phase == "mapping" and s.got_snap:
-				if int(p.get("h", 0)) != _notes_hash() and OS.get_ticks_msec() - int(s.last_local) > 1500:
-					s.misses += 1
-					if s.misses >= 2:
-						send({"k": "resync"}, s.host)
-						s.misses = 0
-				else:
-					s.misses = 0
-		"resync":
-			if s.role == "host" and s.map:
-				_send_snapshot(from)
-
-# ================================================================== sending this side's changes
-
-func _process(delta):
-	if not invites.empty():
-		_expire_invites()
-	if s == null:
-		if popup.visible and _popup_invite != null and OS.get_ticks_msec() - int(_popup_invite.at) > 30000:
-			_answer(false) # (not answered: a no)
-		return
-	_acc += delta
-	if _acc < TICK:
-		return
-	_acc = 0.0
-	_tick()
-	if s != null:
-		_refresh_ui()
-	overlay.update()
-
-func _tick():
-	var ed = _ed()
-	var now := OS.get_ticks_msec()
-	# the song going out, a few pieces a tick
-	for _i in range(3):
-		if s.outbox.empty():
-			break
-		var o: Array = s.outbox.pop_front()
-		_send_chunk(int(o[0]), int(o[1]))
-	# playtesting: the others' changes still come in (to s.map); back in the
-	# editor, once the map has opened again, carry on with it
-	if s.get("away", false):
-		if page != null and page.project != null and ed and ed.map:
-			_come_back(ed)
-		elif page != null and int(s.back_at) > 0 and now - int(s.back_at) > 15000:
-			leave()
-			_toast("Mapping together ended: the map didn't open again after the playtest", "warn")
-		return
-	# the host has opened a map: that's the one
-	if s.role == "host" and s.phase == "song" and page.project != null and ed and ed.map:
-		_bind_map()
-		return
-	# back to the start screen, or another map opened: done
-	if s.map and (page.project == null or ed == null or ed.map != s.map):
-		leave()
-		return
-	# a guest waiting for a song that's stopped coming: ask again for what's missing
-	if s.role == "guest" and s.song and s.phase == "receiving" and now - int(s.last_chunk) > 3000:
-		var missing := []
-		for i in range(s.song.n):
-			if s.song.parts[i] == null:
-				missing.append(i)
-				if missing.size() >= 40:
-					break
-		send({"k": "need", "i": missing}, s.host)
-		s.last_chunk = now
-	if s.map == null or s.phase != "mapping":
-		return
-	var map = s.map
-	if s.role == "guest" and not s.got_snap:
-		return
-	# the notes: what's been added and removed since all last agreed
-	_check_local()
-	if not s.dirty.empty() and now - int(s.get("last_d", 0)) >= 50:
-		s.last_d = now
-		var a := []
-		var r := []
-		for k in s.dirty:
-			var c := int(s.cur.get(k, 0))
-			var y := int(s.synced.get(k, 0))
-			for _q in range(y, c):
-				a.append(k)
-			for _q in range(c, y):
-				r.append(k)
-			if c > 0:
-				s.synced[k] = c
-			else:
-				s.synced.erase(k)
-		s.dirty = {}
-		if not a.empty() or not r.empty():
-			send({"k": "d", "a": a, "r": r})
-			s.last_local = now
-			var mine := {}
-			for k in a:
-				mine[k] = true
-			for k in mine:
-				for n in s.by_key.get(k, []):
-					if not n.has_meta("by"):
-						n.set_meta("by", me())
-	# timing points, bookmarks and extra objects (looked at after an edit here)
-	if map.version != s.version or now - int(s.last_full) > 2000:
-		s.version = map.version
-		s.last_full = now
-		var x := extra_of(map)
-		if x != s.extra:
-			s.extra = x
-			send({"k": "x", "x": x})
-			s.last_local = now
-	# where this side is: the song position, playing, the mouse over the grid
-	var p := {"k": "p", "t": int(map.current_time), "pl": 1 if ed.playing else 0}
-	var g: Rect2 = ed.grid.get_global_rect() if ed.grid else Rect2()
-	var mp: Vector2 = ed.get_global_mouse_position()
-	if g.size.x > 0:
-		var gx: float = (mp.x - g.position.x) / g.size.x
-		var gy: float = (mp.y - g.position.y) / g.size.y
-		if gx > -0.25 and gx < 1.25 and gy > -0.25 and gy < 1.25:
-			p["gx"] = stepify(gx, 0.001)
-			p["gy"] = stepify(gy, 0.001)
-	p["b"] = 1 if Input.is_mouse_button_pressed(BUTTON_LEFT) else 0
-	var sig := "%s,%s,%s,%s,%s" % [p.t, p.pl, p.get("gx", ""), p.get("gy", ""), p.b]
-	if (sig != s.last_p and now - int(s.last_send) >= 33) or now - int(s.last_send) > 2000:
-		send(p)
-		s.last_p = sig
-		s.last_send = now
-	# the host: a fingerprint every 3 seconds, so a lost change gets put right
-	if s.role == "host" and now - int(s.last_sum) > 3000:
-		s.last_sum = now
-		send({"k": "sum", "h": _notes_hash()})
-	# someone not heard from for 3 minutes has gone
-	for n in s.peers.keys():
-		if now - int(s.peers[n].heard) > 180000:
-			_drop_peer(n)
-
 func peer_time(p: Dictionary) -> float:
 	var o = p.other
 	if o == null:
@@ -1125,6 +1228,7 @@ func _label(text: String, f: Font, col := TEXT) -> Label:
 	l.add_color_override("font_color", col)
 	return l
 
+
 func _build_ui():
 	f_reg = _font("res://assets/font/Lato/Lato-Regular.ttf", 15)
 	f_bold = _font("res://assets/font/Lato/Lato-Bold.ttf", 15)
@@ -1139,7 +1243,7 @@ func _build_ui():
 	overlay.connect("draw", self, "_draw_overlay")
 	layer.add_child(overlay)
 
-	# a guest, before the map opens
+	# while a shared map is opening (its song, its notes)
 	waiting = ColorRect.new()
 	waiting.color = Color(0.03, 0.025, 0.05, 0.85)
 	waiting.anchor_right = 1
@@ -1156,10 +1260,9 @@ func _build_ui():
 	waiting_label = _label("", f_title)
 	waiting_label.align = Label.ALIGN_CENTER
 	wv.add_child(waiting_label)
-	var wl := _btn("Leave", "leave")
-	wv.add_child(wl)
+	wv.add_child(_btn("Cancel", "leave"))
 
-	# the bar in the editor: who with, INVITE (the host) and LEAVE
+	# the bar in the editor: who's here, PEOPLE and CLOSE
 	bar = PanelContainer.new()
 	bar.add_stylebox_override("panel", _flat(Color(0, 0, 0, 0.75), Color(1, 0.63, 0, 0.6), 2))
 	bar.anchor_left = 0.5
@@ -1176,14 +1279,13 @@ func _build_ui():
 	bar_label.clip_text = true
 	bar_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bh.add_child(bar_label)
-	invite_btn = _btn("INVITE", "open_list")
-	bh.add_child(invite_btn)
-	bh.add_child(_btn("LEAVE", "_confirm_leave"))
+	bh.add_child(_btn("PEOPLE", "_people_of_open"))
+	bh.add_child(_btn("CLOSE", "close_map"))
 
-	# an invite for you
+	# added to one
 	popup = PanelContainer.new()
 	popup.add_stylebox_override("panel", _flat(Color(0.08, 0.075, 0.11, 0.97), ACCENT, 1))
-	# (top centre: the notifications stack up in the top right corner)
+	# (top center: the notifications stack up in the top right corner)
 	popup.anchor_left = 0.5
 	popup.anchor_right = 0.5
 	popup.margin_left = -210
@@ -1194,7 +1296,7 @@ func _build_ui():
 	var pv := VBoxContainer.new()
 	pv.add_constant_override("separation", 10)
 	popup.add_child(pv)
-	pv.add_child(_label("Map together?", f_title, ACCENT))
+	pv.add_child(_label("Map together", f_title, ACCENT))
 	popup_label = _label("", f_reg)
 	popup_label.autowrap = true
 	popup_label.rect_min_size = Vector2(380, 0)
@@ -1203,32 +1305,39 @@ func _build_ui():
 	ph.alignment = BoxContainer.ALIGN_END
 	ph.add_constant_override("separation", 8)
 	pv.add_child(ph)
-	ph.add_child(_btn("Decline", "_answer", [false]))
-	ph.add_child(_btn("Accept", "_answer", [true]))
+	ph.add_child(_btn("Later", "_answer_added", [false]))
+	ph.add_child(_btn("Open it", "_answer_added", [true]))
 
-	# who's online, to invite
+	# COLLABORATE: your shared maps, sharing one of yours, and who's in one
 	list_panel = PanelContainer.new()
 	list_panel.add_stylebox_override("panel", _flat(Color(0.07, 0.065, 0.1, 0.98), Color(1, 1, 1, 0.15), 1))
 	list_panel.anchor_left = 0.5
 	list_panel.anchor_right = 0.5
 	list_panel.anchor_top = 0.5
 	list_panel.anchor_bottom = 0.5
-	list_panel.margin_left = -280
-	list_panel.margin_right = 280
-	list_panel.margin_top = -260
-	list_panel.margin_bottom = 260
+	list_panel.margin_left = -330
+	list_panel.margin_right = 330
+	list_panel.margin_top = -300
+	list_panel.margin_bottom = 300
 	list_panel.visible = false
 	layer.add_child(list_panel)
 	var lv := VBoxContainer.new()
 	lv.add_constant_override("separation", 10)
 	list_panel.add_child(lv)
 	var lh := HBoxContainer.new()
+	lh.add_constant_override("separation", 8)
 	lv.add_child(lh)
-	var lt := _label("Map together", f_title)
-	lt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lh.add_child(lt)
+	list_title = _label("Map together", f_title)
+	list_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list_title.clip_text = true
+	lh.add_child(list_title)
+	back_btn = _btn("Back", "open_hub")
+	lh.add_child(back_btn)
 	lh.add_child(_btn("Close", "close_list"))
-	lv.add_child(_label("Invite someone who's online. Up to %d people can map together." % MAX_PEOPLE, f_reg, DIM))
+	list_sub = _label("", f_reg, DIM)
+	list_sub.autowrap = true
+	list_sub.rect_min_size = Vector2(600, 0)
+	lv.add_child(list_sub)
 	var sc := ScrollContainer.new()
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.scroll_horizontal_enabled = false
@@ -1237,77 +1346,219 @@ func _build_ui():
 	list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list_box.add_constant_override("separation", 6)
 	sc.add_child(list_box)
+	add_row = HBoxContainer.new()
+	add_row.add_constant_override("separation", 8)
+	lv.add_child(add_row)
+	var al := _label("Player number  #", f_bold)
+	al.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	add_row.add_child(al)
+	add_edit = LineEdit.new()
+	add_edit.add_font_override("font", f_reg)
+	add_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_edit.placeholder_text = "e.g. 1234"
+	add_edit.connect("text_entered", self, "_on_add_typed")
+	add_row.add_child(add_edit)
+	add_row.add_child(_btn("ADD", "_on_add_typed"))
 	if lm and lm.has_signal("online_players_received"):
 		lm.connect("online_players_received", self, "_on_online")
 
+# COLLABORATE
 func open_list():
+	open_hub()
+
+func open_hub():
+	panel_mode = "hub"
+	panel_id = ""
+	_armed = ""
 	if not can_collab():
 		return
-	if lm.has_method("subscribe_online"):
-		lm.subscribe_online()
+	ask_list(true)
 	list_panel.visible = true
 	_fill_list()
+
+func open_people(id: String):
+	if not can_collab():
+		return
+	panel_mode = "people"
+	panel_id = id
+	_armed = ""
+	if lm.has_method("subscribe_online"):
+		lm.subscribe_online()
+	ask_list(true)
+	list_panel.visible = true
+	_fill_list()
+
+func _people_of_open():
+	if s != null:
+		open_people(String(s.id))
 
 func close_list():
 	list_panel.visible = false
 
 func _on_online(_list, _you):
-	if list_panel.visible:
+	if list_panel.visible and panel_mode == "people":
 		_fill_list()
+
+func _row(title: String, sub: String, col := TEXT) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_constant_override("separation", 8)
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_constant_override("separation", 0)
+	row.add_child(v)
+	var t := _label(title, f_bold, col)
+	t.clip_text = true
+	v.add_child(t)
+	if sub != "":
+		var l := _label(sub, f_reg, DIM)
+		l.clip_text = true
+		l.hint_tooltip = sub
+		v.add_child(l)
+	return row
+
+func _section(text: String):
+	var l := _label(text, f_bold, ACCENT)
+	list_box.add_child(l)
+
+func _hint(text: String):
+	var l := _label(text, f_reg, DIM)
+	l.autowrap = true
+	list_box.add_child(l)
+
+# one line about a shared map: who made it, how many, editing now
+func describe(p: Dictionary) -> String:
+	var people: int = (p.get("members", []) as Array).size()
+	var t := "by %s · %d %s · %d notes" % [Globals.s(p.get("owner_name", "")), people, "person" if people == 1 else "people", int(p.get("notes", 0))]
+	var live := _ints(p.get("live", []))
+	if not live.empty():
+		var names := []
+		for m in p.get("members", []):
+			if m is Dictionary and int(m.get("number", -1)) in live:
+				names.append(Globals.s(m.get("name", "")))
+		t += " · editing now: " + PoolStringArray(names).join(", ")
+	return t
+
+static func _ints(a) -> Array:
+	var out := []
+	for x in (a if a is Array else []):
+		out.append(int(x))
+	return out
 
 func _fill_list():
 	if list_box == null or not list_panel.visible:
 		return
 	for c in list_box.get_children():
 		c.queue_free()
-	var shown := 0
-	for p in (lm.online_players if lm else []):
+	back_btn.visible = panel_mode == "people"
+	add_row.visible = panel_mode == "people"
+	if panel_mode == "people":
+		_fill_people()
+		return
+	list_title.text = "Map together"
+	list_sub.text = "Shared maps are kept on the server: everyone edits the same one, live. People you add have it in their list for good, until they leave it."
+	_section("SHARED MAPS")
+	if not projects_known:
+		_hint("Getting your shared maps...")
+	elif projects.empty():
+		_hint("None yet. SHARE one of your maps below, then add people to it.")
+	for p in projects:
 		if not (p is Dictionary):
 			continue
-		var n := int(p.get("number", -1))
-		if n <= 0 or n == me() or (s and s.peers.has(n)):
+		var id := String(p.get("id", ""))
+		var row := _row(Globals.s(p.get("title", "")), describe(p))
+		var ob := _btn("OPEN", "open_shared", [id])
+		ob.disabled = s != null and String(s.id) == id
+		row.add_child(ob)
+		row.add_child(_btn("PEOPLE", "open_people", [id]))
+		if bool(p.get("mine", false)):
+			row.add_child(_btn("SURE?" if _armed == "del:" + id else "DELETE", "delete_project", [id]))
+		else:
+			row.add_child(_btn("SURE?" if _armed == "leave:" + id else "LEAVE", "leave_project", [id]))
+		list_box.add_child(row)
+	_section("SHARE ONE OF YOUR MAPS")
+	if up != null:
+		var pct: int = int(100.0 * float(up.i) / max(1.0, float(up.n))) if String(up.id) != "" else 0
+		_hint("Sending the song of \"%s\"... %d%%" % [String(up.title), pct])
+	var mine: Array = EditorProject.list_projects()
+	if mine.empty():
+		_hint("You have no maps in the editor yet.")
+	for p in mine:
+		var row2 := _row(Globals.s(p.get("title", "")), "%d notes" % int(p.get("notes", 0)))
+		var b := _btn("SHARE", "share_project", [String(p.get("pid", ""))])
+		b.disabled = up != null
+		row2.add_child(b)
+		list_box.add_child(row2)
+
+func _fill_people():
+	var p = project_of(panel_id)
+	if not (p is Dictionary):
+		list_title.text = "People"
+		_hint("Getting the map...")
+		return
+	var owner := int(p.get("owner", -1))
+	var mine := bool(p.get("mine", false))
+	list_title.text = "People in \"%s\"" % Globals.s(p.get("title", ""))
+	list_sub.text = "Anyone in it can add people. Someone added has it in their list for good, until they leave it%s." % (" or you take them out" if mine else "")
+	var live := _ints(p.get("live", []))
+	var in_it := {}
+	_section("IN IT")
+	for m in p.get("members", []):
+		if not (m is Dictionary):
 			continue
-		var row := HBoxContainer.new()
-		row.add_constant_override("separation", 8)
-		var name := Globals.s(p.get("name", "Player #%d" % n))
-		var l := _label("%s  #%d" % [name, n], f_bold)
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		l.clip_text = true
-		row.add_child(l)
-		var st := invite_state(n)
-		var b := _btn("Invited" if st == "sent" else ("Said no" if st == "declined" else "Invite"), "invite", [n, name])
-		b.disabled = st == "sent" or full()
-		row.add_child(b)
+		var n := int(m.get("number", -1))
+		in_it[n] = true
+		var tags := []
+		if n == owner:
+			tags.append("made it")
+		if n == me():
+			tags.append("you")
+		if n in live:
+			tags.append("editing now")
+		var row := _row("%s  #%d" % [Globals.s(m.get("name", "")), n], PoolStringArray(tags).join(" · "))
+		if mine and n != owner:
+			var key := "rm:%s:%d" % [panel_id, n]
+			row.add_child(_btn("SURE?" if _armed == key else "REMOVE", "remove_person", [panel_id, n]))
+		list_box.add_child(row)
+	_section("ADD SOMEONE WHO'S ONLINE")
+	var shown := 0
+	for o in (lm.online_players if lm else []):
+		if not (o is Dictionary):
+			continue
+		var n := int(o.get("number", -1))
+		if n <= 0 or in_it.has(n):
+			continue
+		var row := _row("%s  #%d" % [Globals.s(o.get("name", "Player #%d" % n)), n], "")
+		row.add_child(_btn("ADD", "add_person", [n]))
 		list_box.add_child(row)
 		shown += 1
 	if shown == 0:
-		list_box.add_child(_label("Nobody else is online right now.", f_reg, DIM))
+		_hint("Nobody else is online right now. You can still add anyone by their player number below.")
 
 func _refresh_ui():
 	var on: bool = s != null
 	var ed = _ed()
 	var editor_shown: bool = page != null and page.is_visible_in_tree() and ed != null and ed.visible
 	bar.visible = on and editor_shown and s.phase == "mapping"
-	waiting.visible = on and s.role == "guest" and s.phase != "mapping" and page != null and page.is_visible_in_tree()
-	if on:
-		var names := []
-		for n in s.peers:
-			names.append(s.peers[n].name)
-		bar_label.text = ("MAPPING WITH " + PoolStringArray(names).join(", ").to_upper()) if not names.empty() else ("WAITING FOR THEM TO JOIN" if s.role == "host" else "CONNECTING...")
-		if ed != null and ed.map != null and s.phase == "mapping":
-			Rhythia.update_rpc_mapping(ed.map_title(), names) # (Discord: who you map with)
-		invite_btn.visible = s.role == "host"
-		match s.phase:
-			"wait":
-				waiting_label.text = "Mapping with %s.\n\nWaiting for %s to choose the map..." % [s.host_name, s.host_name]
-			"receiving", "opening":
-				var pct: int = int(100.0 * s.song.got / max(1, s.song.n)) if s.song else 0
-				waiting_label.text = "Mapping with %s.\n\nGetting the song... %d%%" % [s.host_name, pct]
-		if bar.margin_left != -330: # (once: setting them again every tick laid the bar out again)
-			bar.margin_left = -330
-			bar.margin_right = 330
-			bar.margin_top = -118
-			bar.margin_bottom = -70
+	waiting.visible = on and s.phase == "loading" and page != null and page.is_visible_in_tree()
+	if not on:
+		return
+	var names := []
+	for n in s.peers:
+		names.append(s.peers[n].name)
+	bar_label.text = "SHARED: %s · %s" % [String(s.title).to_upper(), ("WITH " + PoolStringArray(names).join(", ").to_upper()) if not names.empty() else "NOBODY ELSE HERE NOW"]
+	if ed != null and ed.map != null and s.phase == "mapping":
+		Rhythia.update_rpc_mapping(ed.map_title(), names) # (Discord: who you map with)
+	if s.phase == "loading":
+		var g = s.song
+		if g is Dictionary:
+			waiting_label.text = "Opening \"%s\"\n\nGetting the song... %d%%" % [s.title, int(100.0 * float(g.got) / max(1.0, float(g.parts.size())))]
+		else:
+			waiting_label.text = "Opening \"%s\"..." % s.title
+	if bar.margin_left != -330: # (once: setting them again every tick laid the bar out again)
+		bar.margin_left = -330
+		bar.margin_right = 330
+		bar.margin_top = -118
+		bar.margin_bottom = -70
 
 # the others: a line on the track and the timeline where they are, and their mouse over the grid
 func _draw_overlay():

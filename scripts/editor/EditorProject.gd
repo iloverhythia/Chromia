@@ -39,8 +39,17 @@ var _legacy_offset := 0.0
 static func root_dir() -> String:
 	return Globals.p(ROOT)
 
+# shared maps (SSQECollab.gd): what's kept here of them (the song, this side's
+# settings), as projects "collab_<id>", out of the list of your own maps
+const COLLAB_ROOT = "user://editor_collab"
+static func collab_root() -> String:
+	return Globals.p(COLLAB_ROOT)
+
+static func base_of(project_id: String) -> String:
+	return (collab_root() if project_id.begins_with("collab_") else root_dir()).plus_file(project_id)
+
 func dir() -> String:
-	return root_dir().plus_file(pid)
+	return base_of(pid)
 
 func export_id() -> String:
 	return source_id if overwrite_source and source_id != "" else map_id
@@ -159,7 +168,7 @@ func save() -> bool:
 	return _write_text(dir().plus_file("project.json"), to_json(to_dict()))
 
 static func load_project(project_id: String):
-	var path: String = root_dir().plus_file(project_id).plus_file("project.json")
+	var path: String = base_of(project_id).plus_file("project.json")
 	var txt := _read_text(path)
 	if txt == "":
 		return null
@@ -183,7 +192,7 @@ static func load_project(project_id: String):
 		pr.map_id = "chromia_editor_" + project_id
 	pr.modified = int(d.get("modified", 0))
 	pr.note_count = int(d.get("note_count", 0))
-	var base: String = root_dir().plus_file(project_id)
+	var base: String = base_of(project_id)
 	pr.map_text = _read_text(base.plus_file("map.txt"))
 	pr.map_ini = _read_text(base.plus_file("map.ini"))
 	if pr.map_text == "" and d.has("notes"):
@@ -281,7 +290,7 @@ static func _newest_first(a, b) -> bool:
 static func delete_project(project_id: String):
 	if project_id == "" or project_id.find("/") != -1 or project_id.find("\\") != -1 or project_id.begins_with("."):
 		return
-	var base: String = root_dir().plus_file(project_id)
+	var base: String = base_of(project_id)
 	var d = Directory.new()
 	if d.open(base) != OK:
 		return
