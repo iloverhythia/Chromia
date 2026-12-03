@@ -184,11 +184,13 @@ func _process(delta: float):
 		_send_t = 0.1
 		var shots: Array = game.fired
 		game.fired = []
+		var throws: Array = game.thrown
+		game.thrown = []
 		if joined:
 			var mine := _me()
 			mine.append(1 if game.alive else 0)
 			_still_t += 0.1
-			if mine != _last or not shots.empty() or _still_t > 5.0:
+			if mine != _last or not shots.empty() or not throws.empty() or _still_t > 5.0:
 				_last = mine
 				mine = mine.slice(0, 4)
 				_still_t = 0.0
@@ -198,6 +200,8 @@ func _process(delta: float):
 					for e in shots:
 						s.append([stepify(e.x, 0.01), stepify(e.y, 0.01), stepify(e.z, 0.01)])
 					msg["s"] = s
+				if not throws.empty():
+					msg["r"] = throws
 				_lm.dungeon_send(msg)
 	for id in others:
 		var o = others[id]
@@ -332,6 +336,11 @@ func _on_event(msg: Dictionary):
 						o2.pitch = float(e[5])
 						if e.size() >= 7:
 							o2.alive = int(e[6]) != 0
+			var r = msg.get("r", [])
+			if r is Array:
+				for e3 in r:
+					if e3 is Array and e3.size() >= 10 and others.has(int(e3[0])):
+						game.ghost(Vector3(float(e3[1]), float(e3[2]), float(e3[3])), Vector3(float(e3[4]), float(e3[5]), float(e3[6])), float(e3[7]), int(e3[8]), float(e3[9]))
 			var s = msg.get("s", [])
 			if s is Array:
 				for e2 in s:

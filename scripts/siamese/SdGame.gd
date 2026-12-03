@@ -74,6 +74,8 @@ var _self_walk := 0.0
 var multi := false
 var picking := false
 var fired := [] # where this step's shots ended (SdNet tells the others)
+var thrown := [] # what you threw since the last send: [x, y, z, vx, vy, vz, grav, look, boom] (SdNet: the others see it fly)
+var _ghosts := [] # the others' throws, flying here: [node, where, velocity, grav, life, boom]
 var _rockets := [] # what the launchers throw: [node, where, speed, damage, how wide it bursts, how much it drops, seconds left]
 var _grng := RandomNumberGenerator.new()
 var _coin_snd := 0.0
@@ -713,6 +715,8 @@ func step(dt: float):
 		scene.step(dt)
 	if not _rockets.empty():
 		_step_rockets(dt)
+	if not _ghosts.empty():
+		_step_ghosts(dt)
 	_coin_snd = max(0.0, _coin_snd - dt)
 	_boom_snd = max(0.0, _boom_snd - dt)
 
@@ -1026,21 +1030,59 @@ func _shot_fx(end: Vector3, i: int, did_hit: bool):
 # a launcher: something that flies and bursts where it lands
 func _throw(o: Vector3, d: Vector3):
 	var from := o + d * 0.6 - Vector3(0, 0.12, 0)
-	var n: Spatial
-	if gun.get("face", false) and art.dj != null:
-		n = art.part("quad", art.sprite_mat(art.dj, Color(0.8, 0.8, 0.8)), from, Vector3.ONE * 1.4)
-	elif gun.get("coin", false) and art.coin != null:
-		n = art.part("quad", art.sprite_mat(art.coin), from, Vector3.ONE * 0.7)
-	else:
-		n = art.part("sphere", art.mat(Color("2a2c33") if float(gun.get("grav", 0.0)) > 0.0 else Color("ff9a2a"), 0.0 if float(gun.get("grav", 0.0)) > 0.0 else 2.5), from, Vector3.ONE * 0.26)
-	if not headless and not gun.get("face", false):
-		n.add_child(art.part("quad", art.halo_mat(Color(1.0, 0.7, 0.3, 0.7)), Vector3(), Vector3.ONE * 3.0))
-	vp.add_child(n)
+	var look := 2 if gun.get("face", false) else (1 if gun.get("coin", false) else 0)
 	var grav: float = gun.get("grav", 0.0)
+	var n: Spatial = _projectile(look, from, grav)
 	var v: Vector3 = d * float(gun.proj) + Vector3(0, 3.0 * grav, 0)
 	_rockets.append([n, from, v, damage(), float(gun.boom), grav, 5.0])
-	if not headless and fired.size() < 6:
-		fired.append(from + d * 12.0)
+	# (the others see it fly: SdNet sends it with your place)
+	if not headless and thrown.size() < 12:
+		thrown.append([stepify(from.x, 0.01), stepify(from.y, 0.01), stepify(from.z, 0.01), stepify(v.x, 0.01), stepify(v.y, 0.01), stepify(v.z, 0.01), grav, look, float(gun.boom)])
+
+# what flies: 0 a ball (dark if it drops, glowing if it flies straight), 1 a Jarvis coin, 2 DJ's face
+func _projectile(look: int, from: Vector3, grav: float) -> Spatial:
+	var n: Spatial
+	if look == 2 and art.dj != null:
+		n = art.part("quad", art.sprite_mat(art.dj, Color(0.8, 0.8, 0.8)), from, Vector3.ONE * 1.4)
+	elif look == 1 and art.coin != null:
+		n = art.part("quad", art.sprite_mat(art.coin), from, Vector3.ONE * 0.7)
+	else:
+		n = art.part("sphere", art.mat(Color("2a2c33") if grav > 0.0 else Color("ff9a2a"), 0.0 if grav > 0.0 else 2.5), from, Vector3.ONE * 0.26)
+	if not headless and look != 2:
+		n.add_child(art.part("quad", art.halo_mat(Color(1.0, 0.7, 0.3, 0.7)), Vector3(), Vector3.ONE * 3.0))
+	vp.add_child(n)
+	return n
+
+# another player's throw (SdNet): it flies here too, and bursts where it lands
+# (what it hits is counted in their game; this one only shows it)
+func ghost(from: Vector3, v: Vector3, grav: float, look: int, boom: float):
+	if headless or _ghosts.size() >= 120:
+		return
+	_ghosts.append([_projectile(look, from, grav), from, v, grav, 5.0, boom])
+
+func _step_ghosts(dt: float):
+	var i := 0
+	while i < _ghosts.size():
+		var r = _ghosts[i]
+		r[2].y -= Siamese.G * 0.6 * r[3] * dt
+		r[4] -= dt
+		var v: Vector3 = r[2]
+		var l := v.length() * dt
+		var res: Dictionary = scene.raycast(r[1], v.normalized(), l + 0.3) if scene != null else {"dist": 1e9, "point": r[1]}
+		if res.dist < l + 0.29 or r[4] <= 0.0:
+			var at: Vector3 = res.point
+			var rad: float = min(float(r[5]), 5.5)
+			puff(at + Vector3(0, 0.3, 0), Color(1.0, 0.85, 0.5), rad * 1.3, 0.25)
+			puff(at + Vector3(0, 0.5, 0), Color(1.0, 0.5, 0.15), rad * 2.2, 0.5)
+			if _boom_snd <= 0.0:
+				_boom_snd = 0.08
+				sfx("boom", -6.0 - min(at.distance_to(ppos), 40.0) * 0.3, 1.5)
+			r[0].queue_free()
+			_ghosts.remove(i)
+		else:
+			r[1] += v * dt
+			r[0].translation = r[1]
+			i += 1
 
 func _step_rockets(dt: float):
 	var i := 0
@@ -1087,8 +1129,6 @@ func burst(at: Vector3, dmg: float, radius: float):
 		if _boom_snd <= 0.0:
 			_boom_snd = 0.08
 			sfx("boom", -6.0, 1.5)
-		if fired.size() < 6:
-			fired.append(at)
 
 # why: what did it (kept in hurt_by, which the balance test reads)
 func hurt(dmg: float, from: Vector3 = Vector3(), knock: float = 0.0, why: String = ""):

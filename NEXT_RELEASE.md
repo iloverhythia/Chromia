@@ -28,3 +28,4 @@ in scripts/Savia.gd and empties this list.
 - Whatever is hidden in the game is now kept with your account, so it is the same on every device you play on.
 - Whatever is hidden in the game can be seen from behind now: press C.
 - New: Steal a Map (Online page). A 3D game with everybody online: ranked maps ride a conveyor, each worth more the more SP it gives and the harder it is. Buy them (E) and they make cash every second in your base; walk into someone else's base and take theirs (E), then carry it home to keep it. Hit a thief to make them drop it (F or click), lock your base for a minute (L), sell a map for half (X twice), C for the camera. Your cash, maps and numbers are kept on your account.
+- Whatever is hidden in the game looks the same for everybody in it now: what the others fire flies across your screen too, and the weather comes for everyone at once.

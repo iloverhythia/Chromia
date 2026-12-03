@@ -1502,6 +1502,9 @@ func shaded(p: Vector3) -> bool:
 			return true
 	return false
 
+# The world's weather. The host's game starts it (for everybody: the flare,
+# dust and wind go to the others as "hz"; acid and lightning come down around
+# every player, as circles everyone sees); each game feels it where its player is.
 func _hazard(dt: float, pp: Vector3):
 	var slow := 1.6 if phase == "boss" else 1.0
 	var e: Environment = game.env
@@ -1532,6 +1535,8 @@ func _hazard(dt: float, pp: Vector3):
 		return
 	if P.hazard == "dust" and e.fog_depth_end < _fog_far:
 		e.fog_depth_end = min(_fog_far, e.fog_depth_end + dt * 22.0)
+	if not is_host():
+		return # (the host's game says when: net_world "hz")
 	hazard_t -= dt
 	if hazard_t > 0.0:
 		return
@@ -1539,13 +1544,18 @@ func _hazard(dt: float, pp: Vector3):
 		"flare":
 			hazard_t = 36.0 * slow
 			hazard_on = 7.5
-			game.sfx("siren", -8.0)
+			esfx("siren", -8.0, 1.0, Vector3())
 		"acid":
 			hazard_t = 9.0 * slow
-			zone(pp + game.pvel * 0.5, 2.6, 1.4, 9.0, Color("c8ff2e"), 3.0, true)
-			for i in 2:
-				var a := rng.randf() * TAU
-				zone(pp + Vector3(cos(a), 0, sin(a)) * rng.randf_range(3.0, 9.0), 2.4, 1.5, 9.0, Color("c8ff2e"), 3.0, true)
+			for f in _foes:
+				if not f.alive:
+					continue
+				var fp: Vector3 = f.pos
+				var fv: Vector3 = f.vel
+				zone(fp + fv * 0.5, 2.6, 1.4, 9.0, Color("c8ff2e"), 3.0)
+				for i in 2:
+					var a := rng.randf() * TAU
+					zone(fp + Vector3(cos(a), 0, sin(a)) * rng.randf_range(3.0, 9.0), 2.4, 1.5, 9.0, Color("c8ff2e"), 3.0)
 		"dust":
 			hazard_t = 44.0 * slow
 			hazard_on = 14.0
@@ -1556,10 +1566,17 @@ func _hazard(dt: float, pp: Vector3):
 			wind_dir = Vector3(cos(a2), 0, sin(a2))
 		"lightning":
 			hazard_t = 4.6 * slow
-			zone(pp + game.pvel * 0.6, 3.0, 1.1, 15.0, Color("d8c0ff"), 0.0, true)
-			for i in 2:
-				var a3 := rng.randf() * TAU
-				zone(pp + Vector3(cos(a3), 0, sin(a3)) * rng.randf_range(4.0, 14.0), 2.8, 1.2, 15.0, Color("d8c0ff"), 0.0, true)
+			for f in _foes:
+				if not f.alive:
+					continue
+				var fp: Vector3 = f.pos
+				var fv: Vector3 = f.vel
+				zone(fp + fv * 0.6, 3.0, 1.1, 15.0, Color("d8c0ff"))
+				for i in 2:
+					var a3 := rng.randf() * TAU
+					zone(fp + Vector3(cos(a3), 0, sin(a3)) * rng.randf_range(4.0, 14.0), 2.8, 1.2, 15.0, Color("d8c0ff"))
+	if hazard_on > 0.0 and crowd():
+		_ev.append(["hz", hazard_on, stepify(wind_dir.x, 0.001), stepify(wind_dir.z, 0.001)])
 
 func resolve_big(p: Vector3, r: float) -> Vector3:
 	return resolve(p, r)
@@ -2145,6 +2162,11 @@ func _apply_ev(e: Array):
 			_clear_shots()
 		"revive":
 			game.revive()
+		"hz":
+			if e.size() >= 4:
+				hazard_on = float(e[1])
+				hazard_tick = 0.0
+				wind_dir = Vector3(float(e[2]), 0, float(e[3]))
 		"over":
 			game.save_now()
 			game.hud.banner("THE RUN IS OVER", "you got to wave %d. Your best is wave %d." % [int(e[1]), int(game.data.best)], 4.0)
