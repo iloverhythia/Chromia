@@ -12,6 +12,7 @@ var k := 1.0 # the screen's height / 720
 var fade := 0.0
 var stick := Vector2()
 var stick_at := Vector2()
+var safe := [0.0, 0.0, 0.0, 0.0] # phones: what the notch / rounded corners / home bar take, left top right bottom (in the HUD's own units)
 
 var _hit_t := 0.0
 var _banner := ["", "", 0.0, 1.0]
@@ -95,6 +96,8 @@ func coin_pop(n: int):
 
 func _process(delta: float):
 	k = max(0.3, rect_size.y / 720.0)
+	if game.touch_mode:
+		_safe_area()
 	_hit_t = max(0.0, _hit_t - delta)
 	_banner[2] = max(0.0, _banner[2] - delta)
 	_flash.a = max(0.0, _flash.a - delta * 1.6)
@@ -108,6 +111,24 @@ func _process(delta: float):
 		_typed += delta * 46.0
 		if int(_typed) / 3 != before / 3 and _typed < _lines[_line_i].length():
 			game.sfx("blip", -9.0, rand_range(0.8, 1.25))
+
+# the part of a phone's screen nothing covers, in the HUD's units (the screen's
+# pixels are scaled to the menu's size on phones: Savia.apply_mobile_layout)
+func _safe_area():
+	var win := OS.window_size
+	var sa := OS.get_window_safe_area()
+	if win.x < 1.0 or win.y < 1.0 or sa.size.x < 1.0 or sa.size.y < 1.0:
+		safe = [0.0, 0.0, 0.0, 0.0]
+		return
+	var sx := rect_size.x / win.x
+	var sy := rect_size.y / win.y
+	safe = [max(0.0, sa.position.x) * sx, max(0.0, sa.position.y) * sy, max(0.0, win.x - sa.end.x) * sx, max(0.0, win.y - sa.end.y) * sy]
+
+# "click" as it is said on this device
+func click_word() -> String:
+	if game.vr != null:
+		return "trigger"
+	return "tap" if game.touch_mode else "click"
 
 func _f(size: float, heavy: bool = false) -> Font:
 	return game.art.font(int(max(8.0, size * k)), heavy)
@@ -169,7 +190,7 @@ func _draw():
 
 	var info: Dictionary = g.scene.hud_info()
 	# the crosshair
-	if g.alive and not talking() and not g.shop_on:
+	if g.alive and not talking() and not g.shop_on and g.vr == null:
 		var col := Color(1, 1, 1, 0.9)
 		var gap: float = (6.0 + g.recoil * 7.0) * k
 		var l := 8.0 * k
@@ -187,14 +208,18 @@ func _draw():
 	# health, bullets
 	var f_num := _f(30, true)
 	var f_small := _f(15)
-	var hx := 28.0 * k
-	var hy := H - 44.0 * k
+	var sl: float = safe[0]
+	var st: float = safe[1]
+	var sr: float = safe[2]
+	var sb: float = safe[3]
+	var hx := 28.0 * k + sl
+	var hy := H - 44.0 * k - sb
 	_bar(Rect2(hx, hy, 260.0 * k, 16.0 * k), g.hp / g.max_hp, Color("ff4a4a") if g.hp / g.max_hp > 0.3 else Color("ff9a2a"))
 	_text(f_num, Vector2(hx, hy - 10.0 * k), str(int(ceil(g.hp))), Color(1, 1, 1))
 	_text(f_small, Vector2(hx + 92.0 * k, hy - 12.0 * k), "HEALTH", Color(1, 1, 1, 0.6))
-	var bx := W - 28.0 * k
+	var bx := W - 28.0 * k - sr
 	if g.touch_mode:
-		bx = W * 0.5 + 220.0 * k
+		bx = W * 0.5 + 200.0 * k
 	if g.reload_t > 0.0:
 		_text(f_small, Vector2(bx, hy - 12.0 * k), "RELOADING", Color("ffd23c"), 2)
 		_bar(Rect2(bx - 160.0 * k, hy, 160.0 * k, 16.0 * k), 1.0 - g.reload_t / float(g.gun.reload), Color("ffd23c"))
@@ -208,19 +233,19 @@ func _draw():
 			by -= 20.0 * k
 
 	# Jarvis coins (and what was just earned), who else is here
-	var cx := (86.0 if g.touch_mode else 22.0) * k
+	var cx := (96.0 if g.touch_mode else 22.0) * k + sl
 	var cs := 34.0 * k
 	if g.art.coin != null:
-		draw_texture_rect(g.art.coin, Rect2(cx, 12.0 * k, cs, cs), false)
+		draw_texture_rect(g.art.coin, Rect2(cx, 12.0 * k + st, cs, cs), false)
 	var f_coin := _f(24, true)
 	var coins := _commas(int(g.data.coins))
-	_text(f_coin, Vector2(cx + cs + 8.0 * k, 38.0 * k), coins, Color("ffd23c"))
+	_text(f_coin, Vector2(cx + cs + 8.0 * k, 38.0 * k + st), coins, Color("ffd23c"))
 	if _coin_pop[1] > 0.0:
-		_text(_f(18, true), Vector2(cx + cs + 18.0 * k + f_coin.get_string_size(coins).x, 36.0 * k - (1.6 - _coin_pop[1]) * 6.0 * k), "+%d" % int(_coin_pop[0]), Color(1.0, 0.95, 0.6, min(1.0, _coin_pop[1] * 2.0)))
+		_text(_f(18, true), Vector2(cx + cs + 18.0 * k + f_coin.get_string_size(coins).x, 36.0 * k + st - (1.6 - _coin_pop[1]) * 6.0 * k), "+%d" % int(_coin_pop[0]), Color(1.0, 0.95, 0.6, min(1.0, _coin_pop[1] * 2.0)))
 	if g.net != null:
 		var who: String = g.net.status()
 		if who != "":
-			_text(f_small, Vector2(cx, 66.0 * k), who, Color(1, 1, 1, 0.6))
+			_text(f_small, Vector2(cx, 66.0 * k + st), who, Color(1, 1, 1, 0.6))
 
 	# the keis
 	var ks := 46.0 * k
@@ -228,7 +253,7 @@ func _draw():
 		var tex = g.art.keis[i] if i < g.art.keis.size() else null
 		if tex == null:
 			continue
-		var r := Rect2(W - (5 - i) * (ks * 0.72) - 22.0 * k, 12.0 * k, ks, ks)
+		var r := Rect2(W - (5 - i) * (ks * 0.72) - 22.0 * k - sr, 12.0 * k + st, ks, ks)
 		draw_texture_rect(tex, r, false, Color(1, 1, 1, 1) if g.data.keis[i] else Color(0, 0, 0, 0.5))
 
 	# where we are and what is left
@@ -258,7 +283,9 @@ func _draw():
 	# a hint
 	var pr: String = g.scene.prompt()
 	if pr != "" and not talking() and g.alive and not g.shop_on:
-		_text(_f(18), Vector2(c.x, H - 120.0 * k), pr, Color(1, 1, 1, 0.9), 1)
+		if pr.begins_with("click:"):
+			pr = ("tap USE:" if g.touch_mode else click_word() + ":") + pr.substr(6)
+		_text(_f(18), Vector2(c.x, H - 120.0 * k - sb), pr, Color(1, 1, 1, 0.9), 1)
 
 	if g.touch_mode and not g.paused and not g.shop_on:
 		_draw_touch(W, H)
@@ -267,7 +294,7 @@ func _draw():
 	if talking():
 		var bwid := min(W - 40.0 * k, 820.0 * k)
 		var bh := 150.0 * k
-		var box := Rect2(c.x - bwid * 0.5, H - bh - 26.0 * k, bwid, bh)
+		var box := Rect2(c.x - bwid * 0.5, H - bh - 26.0 * k - sb, bwid, bh)
 		draw_rect(box, Color(0.04, 0.03, 0.06, 0.9))
 		draw_rect(box, Color("ffd23c"), false, max(1.0, 2.0 * k))
 		var fs := 112.0 * k
@@ -281,7 +308,7 @@ func _draw():
 			_text(ft, Vector2(tx, yy), ln, Color(1, 1, 1))
 			yy += 25.0 * k
 		if _typed >= _lines[_line_i].length():
-			_text(_f(13), Vector2(box.end.x - 14.0 * k, box.end.y - 12.0 * k), "tap" if g.touch_mode else "click", Color(1, 1, 1, 0.45 + 0.3 * sin(OS.get_ticks_msec() * 0.006)), 2)
+			_text(_f(13), Vector2(box.end.x - 14.0 * k, box.end.y - 12.0 * k), click_word(), Color(1, 1, 1, 0.45 + 0.3 * sin(OS.get_ticks_msec() * 0.006)), 2)
 
 	if _flash.a > 0.0:
 		draw_rect(Rect2(0, 0, W, H), _flash)
@@ -291,13 +318,16 @@ func _draw():
 # --- touch ------------------------------------------------------------------------
 
 func _buttons(W: float, H: float) -> Array:
+	var R: float = W - safe[2]
+	var B: float = H - safe[3]
 	return [
-		["fire", Vector2(W - 120.0 * k, H - 150.0 * k), 62.0 * k, "FIRE"],
-		["jump", Vector2(W - 262.0 * k, H - 88.0 * k), 44.0 * k, "JUMP"],
-		["use", Vector2(W - 250.0 * k, H - 212.0 * k), 38.0 * k, "USE"],
-		["reload", Vector2(W - 112.0 * k, H - 286.0 * k), 34.0 * k, "R"],
-		["gun", Vector2(W - 200.0 * k, H - 316.0 * k), 32.0 * k, "GUN"],
-		["pause", Vector2(44.0 * k, 44.0 * k), 28.0 * k, "II"]]
+		["fire", Vector2(R - 128.0 * k, B - 158.0 * k), 70.0 * k, "FIRE"],
+		["jump", Vector2(R - 285.0 * k, B - 90.0 * k), 50.0 * k, "JUMP"],
+		["use", Vector2(R - 272.0 * k, B - 228.0 * k), 44.0 * k, "USE"],
+		["reload", Vector2(R - 116.0 * k, B - 304.0 * k), 40.0 * k, "R"],
+		["gun", Vector2(R - 214.0 * k, B - 340.0 * k), 38.0 * k, "GUN"],
+		["cam", Vector2(R - 330.0 * k, B - 330.0 * k), 32.0 * k, "CAM"],
+		["pause", Vector2(safe[0] + 48.0 * k, safe[1] + 48.0 * k), 32.0 * k, "II"]]
 
 func touch_role(pos: Vector2) -> String:
 	for b in _buttons(rect_size.x, rect_size.y):
@@ -314,7 +344,7 @@ func _draw_touch(W: float, H: float):
 		draw_circle(b[1], b[2], Color(1, 1, 1, 0.1))
 		draw_arc(b[1], b[2], 0, TAU, 40, Color(1, 1, 1, 0.45), max(1.0, 2.0 * k))
 		_text(f, b[1] + Vector2(0, 6.0 * k), b[3], Color(1, 1, 1, 0.7), 1)
-	var at := stick_at if stick != Vector2() else Vector2(150.0 * k, H - 150.0 * k)
+	var at := stick_at if stick != Vector2() else Vector2(safe[0] + 160.0 * k, H - safe[3] - 160.0 * k)
 	draw_arc(at, 70.0 * k, 0, TAU, 40, Color(1, 1, 1, 0.3), max(1.0, 2.0 * k))
 	draw_circle(at + stick * 70.0 * k, 30.0 * k, Color(1, 1, 1, 0.25))
 
@@ -339,6 +369,8 @@ func _btn(text: String, method: String) -> Button:
 	b.add_stylebox_override("focus", StyleBoxEmpty.new())
 	b.connect("pressed", self, method)
 	return b
+
+const VR_HELP := "gun hand: trigger fire / pick    grip next gun    B/Y reload    stick: turn, up to jump\nother hand: stick walk    trigger jump    grip previous gun    B/Y pause    (hold A/X: recenter)"
 
 func show_pause(on: bool, page: String = ""):
 	if _pause != null:
@@ -390,8 +422,11 @@ func show_pause(on: bool, page: String = ""):
 	if game.cheats_ok():
 		v.add_child(_btn("CHEATS", "_p_cheats"))
 	var help := Label.new()
-	help.text = "drag on the left to walk, on the right to look" if game.touch_mode else "WASD walk    mouse look    click fire    space jump    R reload    Q or wheel: next gun    E use    C camera    Esc pause" + ("    T aimbot" if game.cheats_ok() else "")
+	help.text = VR_HELP if game.vr != null and not game.vr.fake else "drag on the left to walk, on the right to look; hold FIRE and drag to aim (it pulls toward a kei near your aim); CAM: third person" if game.touch_mode else "WASD walk    mouse look    click fire    space jump    R reload    Q or wheel: next gun    E use    C camera    Esc pause" + ("    T aimbot" if game.cheats_ok() else "")
 	help.align = Label.ALIGN_CENTER
+	if game.touch_mode:
+		help.autowrap = true
+		help.rect_min_size = Vector2(min(760.0 * k, rect_size.x - 60.0 * k), 0)
 	help.add_font_override("font", _f(14))
 	help.modulate.a = 0.7
 	v.add_child(help)
@@ -695,8 +730,8 @@ func show_shop(on: bool, kind: String = "shop"):
 	_shop.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_shop)
 	var panel := PanelContainer.new()
-	panel.anchor_left = 0.02
-	panel.anchor_right = 0.47
+	panel.anchor_left = 0.02 + (safe[0] / max(1.0, rect_size.x) if game.touch_mode else 0.0)
+	panel.anchor_right = 0.62 if game.touch_mode else 0.47
 	panel.anchor_top = 0.03
 	panel.anchor_bottom = 0.97
 	panel.add_stylebox_override("panel", _flat(Color(0.04, 0.03, 0.06, 0.93), tint))
@@ -796,7 +831,7 @@ func _shop_fill():
 		b.mouse_filter = MOUSE_FILTER_PASS # (a drag over the rows scrolls them)
 		b.text = String(it.name)
 		b.align = Button.ALIGN_LEFT
-		b.rect_min_size = Vector2(0, 40) * k
+		b.rect_min_size = Vector2(0, 56 if game.touch_mode else 40) * k
 		b.add_font_override("font", _f(17, true))
 		b.add_stylebox_override("focus", StyleBoxEmpty.new())
 		b.connect("pressed", self, "_shop_pick", [String(it.id)])

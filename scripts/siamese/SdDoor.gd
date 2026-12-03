@@ -7,18 +7,23 @@ extends Control
 
 const Siamese = preload("res://scripts/siamese/Siamese.gd")
 const SIZE := 16.0
+const PAD_TOUCH := 30.0 # (phones and VR: a finger or a pointer needs more room than the face)
 
 var tc: TabContainer
 var _tex: Texture
 var _over := false
+var _pad := 0.0
 
 func _ready():
 	anchor_left = 1.0
 	anchor_top = 1.0
 	anchor_right = 1.0
 	anchor_bottom = 1.0
-	margin_left = -SIZE - 5.0
-	margin_top = -SIZE - 5.0
+	var r = get_node_or_null("/root/Rhythia")
+	if r != null and (bool(r.get("vr")) or String(r.get("dev")) == "mobile"):
+		_pad = PAD_TOUCH
+	margin_left = -SIZE - 5.0 - _pad
+	margin_top = -SIZE - 5.0 - _pad
 	margin_right = -5.0
 	margin_bottom = -5.0
 	mouse_filter = MOUSE_FILTER_STOP
@@ -43,13 +48,10 @@ func _hover(on: bool):
 
 func _draw():
 	if _tex != null:
-		draw_texture_rect(_tex, Rect2(Vector2(), rect_size), false, Color(1, 1, 1, 0.5 if _over else 0.07))
+		draw_texture_rect(_tex, Rect2(Vector2(_pad, _pad), Vector2(SIZE, SIZE)), false, Color(1, 1, 1, 0.5 if _over else 0.07))
 
 func _gui_input(ev):
 	var click: bool = (ev is InputEventMouseButton and ev.pressed and ev.button_index == BUTTON_LEFT) or (ev is InputEventScreenTouch and ev.pressed)
 	if click:
 		accept_event()
-		var r = get_node_or_null("/root/Rhythia")
-		if r != null and bool(r.get("vr")):
-			return
 		Siamese.open(self)

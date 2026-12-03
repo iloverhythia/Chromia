@@ -29,7 +29,8 @@ extends Reference
 # no lobbies, one place for everybody, and the same enemies for everybody there (one game runs them: SdNet).
 #
 # Progress is kept in user://siamese_dungeon.json (coins, what was bought, and
-# the stage and wave each world was left at). Not in VR.
+# the stage and wave each world was left at). In VR you stand in it (SdVr.gd);
+# on phones it has touch controls (SdHud.gd).
 
 const DIR := "res://scripts/siamese/"
 const SAVE := "user://siamese_dungeon.json"
@@ -556,8 +557,6 @@ const PLANETS := [
 static func add_door(ui: Control, tc: TabContainer):
 	if ui == null or tc == null or ui.has_node("SdDoor"):
 		return
-	if OS.has_feature("quest"):
-		return
 	var d = load(DIR + "SdDoor.gd").new()
 	d.name = "SdDoor"
 	d.tc = tc
@@ -577,6 +576,8 @@ static func open(from: Node, with_nuke: bool = true):
 	layer.add_to_group("siamese")
 	var game = load(DIR + "SdGame.gd").new()
 	game.name = "Game"
+	if load(DIR + "SdVr.gd").can(tree):
+		with_nuke = false # (the bomb is drawn flat on the screen: not seen in a headset)
 	if with_nuke:
 		var nuke = load(DIR + "SdNuke.gd").new()
 		nuke.name = "Nuke"

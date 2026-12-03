@@ -34,4 +34,5 @@ in scripts/Savia.gd and empties this list.
 - Content Browser maps: the "by" line hovers to show which account uploaded the map (the line itself now names who mapped it).
 - Chromia maps (.chrm): .chrm files in your maps folder (or any map folder you added) now show in the map list; only .sspm files were looked for. Save video and sharing a map from the Content Browser work with them too.
 - Map editor: exporting a Chromia map (made as one, opened from a .chrm, or with lyrics) saves a .chrm even from the Export SSPM button or key, or with the Export setting on Nightly (SSPM). It used to save a .sspm. The export window has a "Chromia map (.chrm)" box to pick either.
+- The hidden thing now works in VR (you stand in it: the gun is in your hand, real steps and the stick walk you, the stick turns you, windows float in front of you and are clicked with the trigger) and plays better on phones (bigger buttons that keep clear of notches, a CAM button for third person, a little aim help while FIRE is held, a wider shop with bigger rows, a buzz when you're hit).
 - Map editor: shared maps open again (a script error stopped the editor's shared-maps part from loading).

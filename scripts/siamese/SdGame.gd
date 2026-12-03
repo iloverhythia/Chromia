@@ -22,7 +22,7 @@ const Gear = preload("res://scripts/siamese/SdGear.gd")
 var art
 var hud
 var vpc: ViewportContainer
-var vp: Viewport
+var vp: Node # (a Viewport with a world of its own; in VR a Spatial in the headset's world)
 var cam: Camera
 var env: Environment
 var scene = null
@@ -97,6 +97,7 @@ var in_jump := false
 var look := Vector2()
 var paused := false
 var touch_mode := false
+var vr = null # (SdVr.gd: in VR, you stand in the dungeon yourself)
 var _keys := {}
 var _fingers := {} # index -> ["stick", origin] / ["look"] / ["fire"] / ["jump"]
 var _closing := false
@@ -134,8 +135,69 @@ func _ready():
 		art = load(Siamese.DIR + "SdArt.gd").new()
 	art.make_all()
 	_load()
-	touch_mode = OS.has_touchscreen_ui_hint() or OS.get_name() == "Android" or OS.get_name() == "iOS"
+	var in_vr: bool = not headless and load(Siamese.DIR + "SdVr.gd").can(get_tree())
+	touch_mode = not in_vr and not headless and is_phone()
+	if in_vr:
+		third = false
+		vp = Spatial.new()
+		vp.name = "World"
+		add_child(vp)
+	else:
+		_make_vp()
+	env = Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.ambient_light_energy = 1.0
+	env.fog_enabled = true
+	env.fog_depth_enabled = true
+	env.fog_depth_curve = 1.0
+	if not touch_mode and not in_vr and not headless and OS.get_current_video_driver() == OS.VIDEO_DRIVER_GLES3:
+		# (what shines by itself spills a little light around it)
+		env.glow_enabled = true
+		env.glow_intensity = 0.7
+		env.glow_strength = 1.05
+		env.glow_bloom = 0.0
+		env.glow_hdr_threshold = 1.0
+		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+		env.set("glow_levels/3", true)
+		env.set("glow_levels/5", true)
+	if not in_vr:
+		# (in VR the headset's camera has it: the VR menu's world keeps its own)
+		var we := WorldEnvironment.new()
+		we.environment = env
+		vp.add_child(we)
+	cam = Camera.new()
+	cam.fov = 78.0
+	cam.near = 0.06
+	cam.far = 420.0
+	cam.current = not in_vr
+	vp.add_child(cam)
+	if in_vr:
+		vr = load(Siamese.DIR + "SdVr.gd").new()
+		vr.name = "Vr"
+		add_child(vr)
+		vr.begin(self)
+	_grng.seed = 20261203
+	_make_gun()
+	_make_fx()
 
+	hud = load(Siamese.DIR + "SdHud.gd").new()
+	hud.game = self
+	if vr != null:
+		vr.hud_vp.add_child(hud)
+	else:
+		add_child(hud)
+	_ready_rest()
+
+# phones and tablets (Savia.detect_device: not the Quest, which is VR)
+func is_phone() -> bool:
+	var r = get_node_or_null("/root/Rhythia")
+	if r != null and typeof(r.get("dev")) == TYPE_STRING and String(r.get("dev")) != "":
+		return String(r.get("dev")) == "mobile"
+	if OS.has_feature("quest"):
+		return false
+	return OS.has_touchscreen_ui_hint() or OS.get_name() == "Android" or OS.get_name() == "iOS"
+
+func _make_vp():
 	vpc = ViewportContainer.new()
 	vpc.anchor_right = 1.0
 	vpc.anchor_bottom = 1.0
@@ -151,39 +213,8 @@ func _ready():
 	vp.msaa = Viewport.MSAA_DISABLED if touch_mode else Viewport.MSAA_2X
 	vp.gui_disable_input = true
 	vpc.add_child(vp)
-	env = Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.ambient_light_energy = 1.0
-	env.fog_enabled = true
-	env.fog_depth_enabled = true
-	env.fog_depth_curve = 1.0
-	if not touch_mode and not headless and OS.get_current_video_driver() == OS.VIDEO_DRIVER_GLES3:
-		# (what shines by itself spills a little light around it)
-		env.glow_enabled = true
-		env.glow_intensity = 0.7
-		env.glow_strength = 1.05
-		env.glow_bloom = 0.0
-		env.glow_hdr_threshold = 1.0
-		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-		env.set("glow_levels/3", true)
-		env.set("glow_levels/5", true)
-	var we := WorldEnvironment.new()
-	we.environment = env
-	vp.add_child(we)
-	cam = Camera.new()
-	cam.fov = 78.0
-	cam.near = 0.06
-	cam.far = 420.0
-	cam.current = true
-	vp.add_child(cam)
-	_grng.seed = 20261203
-	_make_gun()
-	_make_fx()
 
-	hud = load(Siamese.DIR + "SdHud.gd").new()
-	hud.game = self
-	add_child(hud)
-
+func _ready_rest():
 	var bus_: String = Siamese.bus(-1.0 if headless else float(data.vol))
 	for i in 10:
 		var p := AudioStreamPlayer.new()
@@ -198,8 +229,10 @@ func _ready():
 	add_child(_drone)
 	if headless:
 		# (the timing test: nothing is drawn)
-		vp.render_target_update_mode = Viewport.UPDATE_DISABLED
-		vpc.visible = false
+		if vp is Viewport:
+			vp.render_target_update_mode = Viewport.UPDATE_DISABLED
+		if vpc != null:
+			vpc.visible = false
 		hud.visible = false
 	else:
 		_drone.stream = art.sound("drone")
@@ -242,7 +275,7 @@ func _take_over():
 	grab_focus()
 
 func _grab(on: bool):
-	if headless or touch_mode:
+	if headless or touch_mode or vr != null:
 		return
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED if on else Input.MOUSE_MODE_VISIBLE)
 
@@ -250,6 +283,8 @@ func leave():
 	if _closing:
 		return
 	_closing = true
+	if vr != null:
+		vr.end()
 	if scene != null and scene.has_method("keep"):
 		scene.keep()
 	save_now()
@@ -272,6 +307,8 @@ func leave():
 func _exit_tree():
 	if not _closing:
 		_closing = true
+		if vr != null:
+			vr.end()
 		for c in _hidden:
 			if is_instance_valid(c):
 				c.visible = true
@@ -354,7 +391,7 @@ func _fix_data():
 			if lv > 0:
 				punch[id] = lv
 	data["punch"] = punch
-	third = bool(data.get("third", false))
+	third = bool(data.get("third", false)) and vr == null
 	gun = gun_now(data.gun)
 	if gun.get("admin", false) and not cheats_ok():
 		gun = gun_now(Siamese.GUNS[0].id)
@@ -669,8 +706,10 @@ func _process(delta: float):
 			_fade_dir = -2.0
 		elif _fade <= 0.0 or _fade >= 1.0:
 			_fade_dir = 0.0
+	if vr != null:
+		vr.read(delta)
 	if not paused:
-		if not shop_on:
+		if not shop_on and (vr == null or vr.fake):
 			_read_keys()
 		step(min(delta, 0.05))
 	_show(delta)
@@ -688,8 +727,10 @@ func step(dt: float):
 	yaw -= look.x
 	pitch = clamp(pitch - look.y, -1.45, 1.45)
 	look = Vector2()
-	if alive and bot == null and aimbot_on():
+	if alive and bot == null and vr == null and aimbot_on():
 		_aimbot()
+	elif alive and touch_mode and in_fire and bot == null:
+		_touch_assist(dt)
 	hurt_flash = max(0.0, hurt_flash - dt * 1.8)
 	slow_t = max(0.0, slow_t - dt)
 	rapid_t = max(0.0, rapid_t - dt)
@@ -843,13 +884,58 @@ func _aimbot():
 			pitch = clamp(asin(clamp(d.y, -1.0, 1.0)), -1.45, 1.45)
 			return
 
+# phones: while FIRE is held the aim is pulled, gently, toward the enemy
+# nearest it (within a few degrees, and only one the gun can see): a thumb is
+# not a mouse
+const ASSIST_CONE := 0.16 # radians (about 9 degrees)
+func _touch_assist(dt: float):
+	if scene == null or shop_on or paused or hud.talking():
+		return
+	var o := eye()
+	var cur := aim_dir()
+	var reach: float = gun.get("range", 220.0)
+	var best = null
+	var best_a := ASSIST_CONE
+	var best_d := Vector3()
+	var tries := 0
+	for tg in scene.targets:
+		if tg == null or tg.get("what") != null:
+			continue # (the hall's clickable things: no pull)
+		var dd = tg.get("dead")
+		if typeof(dd) == TYPE_BOOL and dd:
+			continue
+		var to: Vector3 = _aim_point(tg) - o
+		var dist: float = to.length()
+		if dist < 0.5 or dist > reach:
+			continue
+		var d: Vector3 = to / dist
+		var a: float = cur.angle_to(d)
+		if a < best_a and tries < AIMBOT_TRIES:
+			tries += 1
+			var res: Dictionary = scene.raycast(o, d, dist + 1.0)
+			if res.target == tg:
+				best = tg
+				best_a = a
+				best_d = d
+	if best == null:
+		return
+	var want_yaw := atan2(-best_d.x, -best_d.z)
+	var want_pitch: float = clamp(asin(clamp(best_d.y, -1.0, 1.0)), -1.45, 1.45)
+	var pull: float = min(1.0, dt * 5.0)
+	yaw += wrapf(want_yaw - yaw, -PI, PI) * pull
+	pitch = lerp(pitch, want_pitch, pull)
+
 func forward() -> Vector3:
 	return Vector3(-sin(yaw), 0, -cos(yaw))
 
 func aim_dir() -> Vector3:
+	if vr != null:
+		return -vr.aim_from().basis.z
 	return Vector3(-sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch))
 
 func eye() -> Vector3:
+	if vr != null:
+		return vr.aim_from().origin
 	return ppos + Vector3(0, EYE, 0)
 
 func _move(dt: float):
@@ -934,6 +1020,8 @@ func _fire():
 	burst_left = int(gun.get("burst", 1)) - 1
 	burst_t = 0.07
 	_shoot_once()
+	if vr != null:
+		vr.buzz(clamp(0.25 + float(gun.dmg) * float(gun.get("pellets", 1)) / 200.0, 0.25, 0.9), 0.05)
 
 # a little off the line, by up to `by` radians
 func _off_line(d: Vector3, by: float) -> Vector3:
@@ -1148,6 +1236,10 @@ func hurt(dmg: float, from: Vector3 = Vector3(), knock: float = 0.0, why: String
 	if hud != null:
 		hud.hurt_from(from)
 	sfx("hurt", -5.0)
+	if vr != null:
+		vr.buzz(0.8, 0.12)
+	elif touch_mode and data.get("buzz", true):
+		Input.vibrate_handheld(int(clamp(40.0 + dmg * 2.0, 40.0, 120.0)))
 	if hp <= 0.0:
 		hp = 0.0
 		alive = false
@@ -1234,7 +1326,10 @@ func sfx(name: String, db: float = 0.0, pitch_: float = 1.0):
 func _make_gun():
 	if _gun == null:
 		_gun = Spatial.new()
-		cam.add_child(_gun)
+		if vr != null:
+			vp.add_child(_gun) # (in your hand: SdVr.frame)
+		else:
+			cam.add_child(_gun)
 		_flash = art.part("quad", art.halo_mat(Color(1.0, 0.8, 0.35, 1.0)), Vector3(), Vector3(0.3, 0.3, 0.3))
 		_flash.add_child(art.part("quad", art.halo_mat(Color(1.0, 0.95, 0.8, 1.0)), Vector3(), Vector3.ONE * 0.45))
 		_flash.visible = false
@@ -1251,9 +1346,10 @@ func _make_gun():
 	if gun.get("face", false) and art.dj != null:
 		_gun_model.add_child(art.part("quad", art.sprite_mat(art.dj), Vector3(0, 0.17, -0.12), Vector3.ONE * 0.26))
 	# (a long gun is held further out, so its stock is not in your face)
-	var out := Vector3(0, 0, -0.2) if bool(gun.look[4]) else Vector3()
+	# (in VR the gun is in your hand, as it is)
+	var out := Vector3(0, 0, -0.2) if bool(gun.look[4]) and vr == null else Vector3()
 	_gun_model.translation = out
-	_gun_model.scale = Vector3.ONE * (0.82 if bool(gun.look[4]) else 1.0)
+	_gun_model.scale = Vector3.ONE * (0.82 if bool(gun.look[4]) and vr == null else 1.0)
 	_muzzle = _gun_model.get_meta("muzzle") * _gun_model.scale.x + out
 	_flash.translation = _muzzle + Vector3(0, 0, -0.02)
 	var big: float = clamp(float(gun.dmg) * float(gun.get("pellets", 1)) / 40.0, 0.8, 2.2)
@@ -1330,7 +1426,9 @@ func _show(delta: float):
 		e.y = max(0.35, e.y - dead_t * 1.6)
 	e.y += sin(bob) * 0.035
 	var viewing: bool = shop_on and scene != null and scene.has_method("shop_view")
-	if viewing:
+	if vr != null:
+		vr.place(delta) # (your head is the camera)
+	elif viewing:
 		# (a shop: looking at the stand, the stall or the machine where what you picked is shown.
 		# Not after setting the rotation: the engine would then keep that rotation and only take the place.)
 		var _was := cam.transform
@@ -1340,14 +1438,17 @@ func _show(delta: float):
 	else:
 		cam.translation = e
 		cam.rotation = Vector3(pitch + min(recoil, 1.5) * 0.018, yaw, 0.2 * min(1.0, dead_t) if not alive else 0.0)
-	_show_self(delta, third and not viewing)
+	_show_self(delta, third and not viewing and vr == null)
 	var dip: float = sin(clamp(reload_t / float(gun.reload), 0.0, 1.0) * PI)
 	var rc: float = min(recoil, 1.6)
-	_gun.translation = Vector3(0.15, -0.135 - dip * 0.2 + sin(bob) * 0.005, -0.36 + rc * 0.05)
-	_gun.rotation = Vector3(rc * 0.25 - dip * 0.9, 0.05, 0)
+	if vr == null:
+		_gun.translation = Vector3(0.15, -0.135 - dip * 0.2 + sin(bob) * 0.005, -0.36 + rc * 0.05)
+		_gun.rotation = Vector3(rc * 0.25 - dip * 0.9, 0.05, 0)
 	if _gun_model != null and int(gun.look[3]) > 2:
 		_gun_model.rotation.z += delta * (24.0 if in_fire and reload_t <= 0.0 else 3.0) # (the barrels go round)
 	_gun.visible = alive and not shop_on and not third
+	if vr != null:
+		vr.frame(delta, dip, rc)
 	if _flash.visible and (recoil < 0.72 * float(gun.get("kick", 1.0)) or _flash_light.light_energy < 1.0):
 		_flash.visible = false
 	_flash_light.light_energy = max(0.0, _flash_light.light_energy - delta * 22.0)
@@ -1368,12 +1469,14 @@ func _show(delta: float):
 				var c: Color = p[4].albedo_color
 				c.a = 1.0 - k
 				p[4].albedo_color = c
-	hud.fade = _fade
+	hud.fade = 0.0 if vr != null else _fade # (VR: the dark is over your eyes, SdVr.frame)
 	hud.update()
 
 # --- third person (C) -------------------------------------------------------------
 
 func toggle_third():
+	if vr != null:
+		return # (in VR you are the player)
 	third = not third
 	data["third"] = third
 	if hud != null:
@@ -1513,7 +1616,7 @@ func _input(ev):
 		_touch(ev)
 		return
 	if ev is InputEventMouseMotion:
-		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
+		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED and vr == null:
 			look += ev.relative * 0.0022 * data.sens
 	elif ev is InputEventMouseButton and ev.pressed and (ev.button_index == BUTTON_WHEEL_UP or ev.button_index == BUTTON_WHEEL_DOWN):
 		next_gun(-1 if ev.button_index == BUTTON_WHEEL_UP else 1)
@@ -1547,6 +1650,8 @@ func _touch(ev):
 				reload()
 			elif role == "gun":
 				next_gun(1)
+			elif role == "cam":
+				toggle_third()
 		elif _fingers.has(ev.index):
 			var f = _fingers[ev.index]
 			_fingers.erase(ev.index)
@@ -1570,5 +1675,5 @@ func _touch(ev):
 			look += ev.relative * 0.0052 * data.sens / max(hud.k, 0.5)
 
 func _notification(what):
-	if what == MainLoop.NOTIFICATION_WM_FOCUS_OUT and not headless and not _closing and is_inside_tree() and hud != null:
+	if (what == MainLoop.NOTIFICATION_WM_FOCUS_OUT or what == MainLoop.NOTIFICATION_APP_PAUSED) and not headless and not _closing and is_inside_tree() and hud != null:
 		set_paused(true)

@@ -963,7 +963,7 @@ func _make_weather():
 	}
 	var w: Array = W[P.id]
 	_weather = CPUParticles.new()
-	_weather.amount = int(w[0]) if not game.touch_mode else int(w[0]) / 2
+	_weather.amount = int(w[0]) if not game.touch_mode and game.vr == null else int(w[0]) / 2
 	_weather.lifetime = float(w[8])
 	_weather.preprocess = float(w[8])
 	_weather.local_coords = false
