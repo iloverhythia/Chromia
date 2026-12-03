@@ -26,7 +26,7 @@ extends Reference
 # shapes in SdGear.gd). Each stage has its own mix of enemy kinds (STAGE_MIX).
 # A sixth portal is endless mode (ENDLESS): waves until you fall. Other
 # players in the same place are seen walking about and shooting (SdNet.gd):
-# no lobbies, one place for everybody; each game still has its own enemies.
+# no lobbies, one place for everybody, and the same enemies for everybody there (one game runs them: SdNet).
 #
 # Progress is kept in user://siamese_dungeon.json (coins, what was bought, and
 # the stage and wave each world was left at). Not in VR.

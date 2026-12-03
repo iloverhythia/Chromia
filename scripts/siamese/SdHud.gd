@@ -445,7 +445,7 @@ func show_cheats():
 	t.add_color_override("font_color", Color("ff5a4a"))
 	v.add_child(t)
 	var sub := Label.new()
-	sub.text = "staff only (admins). They change only your own game."
+	sub.text = "staff only (admins)"
 	sub.align = Label.ALIGN_CENTER
 	sub.add_font_override("font", _f(14))
 	sub.modulate.a = 0.7

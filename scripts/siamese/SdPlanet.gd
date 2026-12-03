@@ -25,6 +25,14 @@ extends "res://scripts/siamese/SdScene.gd"
 # and tougher enemies than the last, a champion every fifth and one of the
 # five bosses every tenth. Dying ends the run; the furthest wave is kept.
 #
+# Together: everybody in the same world fights the same enemies. One game
+# runs them (the host: SdNet.is_host) and sends what happens ten times a
+# second; the others draw it (enemies and bosses as puppets: Enemy.puppet) and
+# send their hits to the host. The enemies go for whichever player is nearest
+# (foe_for), and what hurts another player is sent to them. Clearing a stage
+# counts for everyone there. With others there a death does not set the world
+# back; only when everyone is down at once (_everyone_down). See the end.
+#
 # How long a world takes is set by HP_TUNE / COUNT_TUNE / BOSS_TUNE below: with
 # a pretend player that aims like a person (the bot test) each world comes to
 # about an hour.
@@ -50,9 +58,17 @@ class Nest:
 	var t := 0.0
 	var dead := false
 	var solid := []
+	var uid := 0
+	var last_by := -1
 	func shot(d, p):
 		if dead:
 			return
+		if not planet.is_host():
+			planet.game.puff(p, planet.P.enemy[1], 0.6, 0.2)
+			planet.game.sfx("hit", -10.0, 0.6)
+			planet.send_hit(uid, d)
+			return
+		last_by = planet.who_shoots()
 		hp -= d
 		planet.game.puff(p, planet.P.enemy[1], 0.6, 0.2)
 		planet.game.sfx("hit", -10.0, 0.6)
@@ -241,12 +257,23 @@ func _build_sky():
 			add_child(art.part("ball", m, Vector3(), Vector3.ONE * 700.0))
 			add_child(art.part("ball", art.mat(Color("b8301c"), 0.0, true), Vector3(0.3, -0.25, -0.9).normalized() * 330.0, Vector3(120, 60, 60)))
 
-func _build_rocks(count: int, ring_only: bool = false):
+# (pre: the nests the host's rocks were built around, when another game builds them)
+func _build_rocks(count: int, ring_only: bool = false, pre = null):
 	for c in _rocks.get_children():
 		c.queue_free()
 	solids.clear()
-	for n in nests:
-		solids.append(n.solid)
+	var around := []
+	if pre is Array:
+		for s in pre:
+			if s is Array and s.size() >= 4:
+				around.append([float(s[0]), float(s[1]), float(s[2]), float(s[3])])
+	else:
+		for n in nests:
+			around.append(n.solid)
+	_rocks_args = [count, ring_only, around.duplicate(true)]
+	for s in around:
+		solids.append(s)
+	var rock_solids := []
 	var rr := RandomNumberGenerator.new()
 	rr.seed = 1000 * (index + 1) + stage * 31 + (500 if ring_only else 0)
 	var rock = art.rock_mat(P.id, P.rock, 300 + index)
@@ -271,6 +298,7 @@ func _build_rocks(count: int, ring_only: bool = false):
 			continue
 		made += 1
 		solids.append([x, z, rad, hh])
+		rock_solids.append([x, z, rad, hh])
 		var kind_ := "cyl"
 		if index == 3 and not low:
 			kind_ = "cone"
@@ -295,6 +323,12 @@ func _build_rocks(count: int, ring_only: bool = false):
 			var shq: MeshInstance = art.part("quad", shade, Vector3(x, 0.04, z) + away * (len_ * 0.5 - rad * 0.4), Vector3(rad * 3.0, len_ + rad, 1.0), Vector3(-PI * 0.5, 0, 0))
 			shq.rotation.y = atan2(away.x, away.z)
 			_rocks.add_child(shq)
+	# (what stands now: the rocks and the nests there still are)
+	solids.clear()
+	for n in nests:
+		solids.append(n.solid)
+	for s in rock_solids:
+		solids.append(s)
 
 # --- stages ------------------------------------------------------------------------
 
@@ -380,7 +414,7 @@ func _wave(count: int) -> Array:
 # the nests still standing, the time left of an onslaught, how far down the
 # boss is. (Not in endless mode: leaving that ends the run.)
 func keep():
-	if endless:
+	if endless or not is_host():
 		return
 	if game.data.keis[index] or phase == "clear" or phase == "kei" or phase == "won" or phase == "gone" or stage != int(game.data.stage[index]):
 		game.data.prog[index] = null
@@ -402,7 +436,7 @@ func keep():
 
 func _begin():
 	_clear_all()
-	game.heal(9999.0)
+	heal_all(9999.0)
 	stage_secs = 0.0
 	warn = ""
 	hazard_on = 0.0
@@ -460,10 +494,11 @@ func _begin():
 		left = "wave %d" % (wave + 1) if wave < waves.size() else "their champion"
 	phase = "intro"
 	phase_t = 3.0
+	_world_changed()
 	if left != "":
-		game.hud.banner("STAGE %d" % (stage + 1), "where you left it: " + left, 3.2)
+		banner_all("STAGE %d" % (stage + 1), "where you left it: " + left, 3.2)
 	else:
-		game.hud.banner("STAGE %d" % (stage + 1), "%s: %s" % [_roster_words(), sub], 3.2)
+		banner_all("STAGE %d" % (stage + 1), "%s: %s" % [_roster_words(), sub], 3.2)
 
 # endless mode: the next wave
 func _begin_round():
@@ -501,7 +536,8 @@ func _begin_round():
 		waves = [_wave(count)]
 	phase = "intro"
 	phase_t = 2.6
-	game.hud.banner("WAVE %d" % n, sub, 2.8)
+	_world_changed()
+	banner_all("WAVE %d" % n, sub, 2.8)
 
 func _begin_boss(back = null):
 	kind = "boss"
@@ -510,17 +546,22 @@ func _begin_boss(back = null):
 	phase_t = 3.5
 	_boss_back = back.boss if back != null and back.get("boss") is Array else []
 	var B: Dictionary = P.boss
-	game.hud.banner(B.name, B.sub, 3.8)
-	game.sfx("roar", -4.0, 0.8)
+	_world_changed()
+	banner_all(B.name, B.sub, 3.8)
+	esfx("roar", -4.0, 0.8, Vector3())
 
 func _add_nest(i: int, count: int):
 	var a: float = i * TAU / count + rng.randf() * 0.5
 	var d := rng.randf_range(22.0, 34.0)
+	var n = _make_nest(Vector3(cos(a) * d, 1.4, sin(a) * d))
+	n.uid = next_uid()
+
+func _make_nest(at: Vector3):
 	var n := Nest.new()
 	n.planet = self
 	n.max_hp = 260.0 * hp_scale()
 	n.hp = n.max_hp
-	n.tpos = Vector3(cos(a) * d, 1.4, sin(a) * d)
+	n.tpos = at
 	n.node = Spatial.new()
 	n.node.translation = Vector3(n.tpos.x, 0, n.tpos.z)
 	n.node.add_child(art.part("sphere", art.mat(P.enemy[0]), Vector3(0, 1.2, 0), Vector3(3.2, 2.8, 3.2)))
@@ -533,22 +574,30 @@ func _add_nest(i: int, count: int):
 	n.t = rng.randf_range(1.0, 3.0)
 	nests.append(n)
 	targets.append(n)
+	return n
 
 func nest_died(n):
+	_nest_gone(n)
+	epuff(n.tpos, P.enemy[1], 7.0, 0.6)
+	esfx("boom", -6.0, 1.3, n.tpos)
+	_drop(n.tpos, "hp")
+	give_to(n.last_by if n.last_by >= 0 else my_id(), 25 + 5 * index, n.tpos)
+	keep()
+	banner_all("", "%d nests left" % nests.size() if nests.size() > 0 else "the nests are gone: finish them off", 2.0)
+
+func _nest_gone(n):
 	targets.erase(n)
 	nests.erase(n)
 	solids.erase(n.solid)
-	game.puff(n.tpos, P.enemy[1], 7.0, 0.6)
-	game.sfx("boom", -6.0, 1.3)
 	n.node.queue_free()
-	_drop(n.tpos, "hp")
-	_give(25 + 5 * index, n.tpos)
-	keep()
-	game.hud.banner("", "%d nests left" % nests.size() if nests.size() > 0 else "the nests are gone: finish them off", 2.0)
 
 # the cheats page (staff: SdGame.cheats_ok): every enemy and nest gone, or the
 # stage counted as done
 func cheat_kill_all():
+	if not is_host():
+		for t in targets:
+			send_hit(t.uid, 1e7)
+		return
 	for e in enemies.duplicate():
 		if not e.dead:
 			e.die(true)
@@ -560,6 +609,9 @@ func cheat_kill_all():
 			b.shot(b.hp + 1.0, b.tpos)
 
 func cheat_skip():
+	if not is_host():
+		cheat_kill_all()
+		return
 	if endless or kind == "boss" or phase == "clear" or phase == "kei" or phase == "won" or phase == "gone":
 		cheat_kill_all() # (a boss: its kei drops as usual)
 		return
@@ -582,13 +634,16 @@ func spawn_enemy(k: String, at: Vector3):
 	at = resolve(Vector3(at.x, 0, at.z), 1.0)
 	add_child(e)
 	e.setup(self, k, at, hp_scale(), dmg_scale())
+	e.uid = next_uid()
 	enemies.append(e)
 	targets.append(e)
 	return e
 
-# somewhere out of reach of the player, not inside a rock
+# somewhere out of reach of the player (one of them), not inside a rock
 func _spawn_point() -> Vector3:
 	var pp: Vector3 = game.ppos
+	if _foes.size() > 1:
+		pp = _foes[rng.randi() % _foes.size()].pos
 	for i in 20:
 		var a := rng.randf() * TAU
 		var d := rng.randf_range(17.0, 32.0)
@@ -603,13 +658,16 @@ func enemy_died(e, by_player: bool):
 	enemies.erase(e)
 	targets.erase(e)
 	if by_player:
-		game.data.kills += 1
-		_give(coins_for(e.kind), e.pos + Vector3(0, e.h * 0.5, 0))
-	game.puff(e.pos + Vector3(0, e.h * 0.5, 0), P.enemy[1], e.r * 4.0, 0.35)
+		if e.last_by == my_id() or e.last_by < 0:
+			game.data.kills += 1
+		elif crowd():
+			_ev.append(["kill", e.last_by])
+		give_to(e.last_by if e.last_by >= 0 else my_id(), coins_for(e.kind), e.pos + Vector3(0, e.h * 0.5, 0))
+	epuff(e.pos + Vector3(0, e.h * 0.5, 0), P.enemy[1], e.r * 4.0, 0.35)
 	if e.ai == "bomb":
 		blast(e.pos, 3.9, e.dmg, true)
 	else:
-		game.sfx("kill", -8.0, rand_range(0.85, 1.2))
+		esfx("kill", -8.0, rand_range(0.85, 1.2), e.pos)
 	if e.K.has("split"):
 		for i in int(e.K.n):
 			var a: float = i * TAU / float(e.K.n)
@@ -626,16 +684,16 @@ func enemy_died(e, by_player: bool):
 func boss_died(b):
 	bosses.erase(b)
 	targets.erase(b)
-	game.puff(b.tpos, b._c1, b.r * 7.0, 0.9)
-	game.sfx("boom", -2.0, 0.7)
+	epuff(b.tpos, b._c1, b.r * 7.0, 0.9)
+	esfx("boom", -2.0, 0.7, b.pos)
 	b.cleanup()
 	var at: Vector3 = b.pos
 	if kind == "boss":
-		_give(600 + 200 * index, at + Vector3(0, 2.0, 0))
+		give_to("all", 600 + 200 * index, at + Vector3(0, 2.0, 0))
 	elif endless and not b.champion:
-		_give(300 + 20 * stage, at + Vector3(0, 2.0, 0))
+		give_to("all", 300 + 20 * stage, at + Vector3(0, 2.0, 0))
 	else:
-		_give(150 + (10 * stage if endless else 40 * index), at + Vector3(0, 2.0, 0))
+		give_to("all", 150 + (10 * stage if endless else 40 * index), at + Vector3(0, 2.0, 0))
 	b.queue_free()
 	if kind == "boss":
 		if bosses.empty():
@@ -644,11 +702,11 @@ func boss_died(b):
 			_clear_shots()
 			phase = "kei"
 			_spawn_kei(Vector3(at.x, 0, at.z))
-			game.hud.banner(P.boss.name + " IS DESTROYED", "take the kei", 4.0)
+			banner_all(P.boss.name + " IS DESTROYED", "take the kei", 4.0)
 		else:
 			for o in bosses:
 				o.rage = 1.5
-			game.hud.banner("", "one left, and it is angry", 2.5)
+			banner_all("", "one left, and it is angry", 2.5)
 	else:
 		_drop(at, "hp")
 		_drop(at + Vector3(1.5, 0, 0), ["rapid", "double", "shield"][rng.randi() % 3])
@@ -684,6 +742,10 @@ func _step_coins(dt: float, pp: Vector3):
 			i += 1
 
 func _spawn_kei(at: Vector3):
+	if crowd() and is_host():
+		_ev.append(["kei", stepify(at.x, 0.01), stepify(at.z, 0.01)])
+	if _kei != null:
+		_kei.queue_free()
 	_kei = Spatial.new()
 	_kei.translation = resolve(at, 1.0) + Vector3(0, 1.5, 0)
 	_kei.add_child(art.part("quad", art.pic_mat(art.keis[index]), Vector3(), Vector3.ONE * 1.8))
@@ -725,14 +787,24 @@ func _clear_all():
 		_kei.queue_free()
 		_kei = null
 
-# the player died: back to the last thing that was finished (see the top)
+# the player died: back to the last thing that was finished (see the top).
+# With others here only you come back: the world goes back only when everyone
+# is down at once (_everyone_down).
 func restart():
 	game.ppos = Vector3(0, 0, 0)
 	game.pvel = Vector3()
 	game.push = Vector3()
 	game.heal(9999.0)
+	if crowd() or not is_host():
+		return
 	if endless:
-		# (the run is over)
+		_run_over()
+	else:
+		_world_reset()
+
+# endless mode: the run is over
+func _run_over():
+	if endless:
 		if phase == "over" or phase == "gone":
 			return
 		for e in enemies:
@@ -750,9 +822,16 @@ func restart():
 		phase_t = 4.0
 		game.save_now()
 		game.hud.banner("THE RUN IS OVER", "you got to wave %d. Your best is wave %d." % [stage + 1, int(game.data.best)], 4.0)
+		if crowd():
+			_ev.append(["over", stage + 1])
 		return
+
+# the wave starts again (see the top)
+func _world_reset():
 	if phase != "fight" and phase != "boss":
 		return
+	if crowd():
+		_ev.append(["reset"])
 	for e in enemies:
 		targets.erase(e)
 		e.queue_free()
@@ -781,9 +860,12 @@ func restart():
 		"sweep", "champion":
 			if bosses.empty() and wave >= 1 and wave <= waves.size():
 				queue = waves[wave - 1].duplicate()
+	_world_changed()
 
 # what the screen says under YOU DIED
 func death_note() -> String:
+	if crowd():
+		return "back when the wave is over" if endless else "back in a moment: the others fight on"
 	if endless:
 		return "wave %d" % (stage + 1)
 	if not bosses.empty():
@@ -843,39 +925,61 @@ func _shot_mat(col: Color) -> Material:
 		_shot_mats[key] = art.mat(col, 0.0, true)
 	return _shot_mats[key]
 
-func shoot(from: Vector3, dir: Vector3, speed: float, dmg: float, col: Color, radius: float = 0.24, homing: float = 0.0, life: float = 6.0, why: String = "shot"):
+# (foe: who a homing shot follows)
+func shoot(from: Vector3, dir: Vector3, speed: float, dmg: float, col: Color, radius: float = 0.24, homing: float = 0.0, life: float = 6.0, why: String = "shot", foe: int = -1):
 	if shots.size() > 140:
 		return
+	_add_shot(from, dir * speed, dmg, col, radius, homing, life, why, foe)
+	if crowd() and is_host():
+		_ev.append(["shot", _v(from), _v(dir * speed), stepify(dmg, 0.01), col.to_html(), radius, homing, life, why, foe])
+
+func _add_shot(from: Vector3, vel: Vector3, dmg: float, col: Color, radius: float, homing: float, life: float, why: String, foe: int):
 	var n = art.part("sphere", _shot_mat(col), from, Vector3.ONE * radius * 2.0)
 	if not game.headless:
 		n.add_child(art.part("quad", art.halo_mat(Color(col.r, col.g, col.b, 0.75)), Vector3(), Vector3.ONE * 3.4))
 	add_child(n)
-	shots.append([n, from, dir * speed, dmg, life, radius, homing, why])
+	shots.append([n, from, vel, dmg, life, radius, homing, why, foe])
 
 # a circle on the ground that bursts after `delay` (and may stay as a pool for `linger` seconds)
-func zone(at: Vector3, radius: float, delay: float, dmg: float, col: Color, linger: float = 0.0):
+# (own: the world's own weather around you, in your game only: the enemies' are everyone's)
+func zone(at: Vector3, radius: float, delay: float, dmg: float, col: Color, linger: float = 0.0, own: bool = false):
 	if zones.size() > 60:
 		return
+	_add_zone(at, radius, delay, dmg, col, linger, own)
+	if not own and crowd() and is_host():
+		_ev.append(["zone", stepify(at.x, 0.01), stepify(at.z, 0.01), radius, delay, stepify(dmg, 0.01), col.to_html(), linger])
+
+func _add_zone(at: Vector3, radius: float, delay: float, dmg: float, col: Color, linger: float, own: bool):
 	var m := SpatialMaterial.new()
 	m.flags_unshaded = true
 	m.flags_transparent = true
 	m.albedo_color = Color(col.r, col.g, col.b, 0.15)
 	var n = art.part("disc", m, Vector3(at.x, 0.06, at.z), Vector3(radius * 2.0, 1.0, radius * 2.0))
 	add_child(n)
-	zones.append([n, Vector3(at.x, 0, at.z), radius, delay, dmg, linger, 0.0, m, col, delay])
+	zones.append([n, Vector3(at.x, 0, at.z), radius, delay, dmg, linger, 0.0, m, col, delay, own])
 
 func blast(at: Vector3, radius: float, dmg: float, hurts_enemies: bool = false):
-	game.puff(at + Vector3(0, 0.8, 0), Color(1.0, 0.6, 0.2), radius * 2.2, 0.45)
-	game.sfx("boom", -7.0, 1.7)
-	var d: float = game.ppos.distance_to(at)
-	if d < radius:
-		game.hurt(dmg * (1.0 - d / radius * 0.6), at, 9.0, "blast")
+	epuff(at + Vector3(0, 0.8, 0), Color(1.0, 0.6, 0.2), radius * 2.2, 0.45)
+	esfx("boom", -7.0, 1.7, at)
+	for f in _foes:
+		if not f.alive:
+			continue
+		var fp: Vector3 = f.pos
+		var d: float = fp.distance_to(at)
+		if d < radius:
+			hurt_foe(f, dmg * (1.0 - d / radius * 0.6), at, 9.0, "blast")
 	if hurts_enemies:
 		for e in enemies.duplicate():
 			if not e.dead and e.pos.distance_to(at) < radius:
 				e.shot(60.0, e.tpos)
 
 func _drop(at: Vector3, what: String):
+	var uid := next_uid()
+	_drop_local(at, what, uid)
+	if crowd() and is_host():
+		_ev.append(["drop", uid, what, stepify(at.x, 0.01), stepify(at.z, 0.01)])
+
+func _drop_local(at: Vector3, what: String, uid: int):
 	var cols := {"hp": Color("4dff6a"), "rapid": Color("ffd23c"), "double": Color("ff5a4a"), "shield": Color("5ad0ff")}
 	var n := Spatial.new()
 	n.translation = Vector3(at.x, 0.7, at.z)
@@ -887,7 +991,7 @@ func _drop(at: Vector3, what: String):
 		n.add_child(art.part("quad", art.halo_mat(Color(cols[what].r, cols[what].g, cols[what].b, 0.6)), Vector3(), Vector3.ONE * 1.8))
 		n.add_child(art.spot(Color(cols[what].r, cols[what].g, cols[what].b, 0.5), 2.2, true, -0.62))
 	add_child(n)
-	pickups.append([n, n.translation, what, 0.0])
+	pickups.append([n, n.translation, what, 0.0, uid])
 
 func drop_health(at: Vector3):
 	var p := resolve(Vector3(at.x, 0, at.z), 0.8)
@@ -910,8 +1014,53 @@ func _take(what: String):
 func step(dt: float):
 	phase_t -= dt
 	var pp: Vector3 = game.ppos
+	_gather_foes()
+	var host := is_host()
 	if phase != "intro" and phase != "clear" and phase != "kei" and phase != "won" and game.alive:
 		stage_secs += dt
+	if host:
+		_host_phase(dt, pp)
+	else:
+		_drawn_phase(dt)
+	for e in enemies.duplicate():
+		if not e.dead:
+			if e.puppet:
+				e.puppet_step(dt)
+			else:
+				e.step(dt)
+	if host:
+		_separate()
+	for b in bosses.duplicate():
+		if not b.dead:
+			if b.puppet:
+				b.puppet_step(dt)
+			else:
+				b.step(dt)
+	_step_shots(dt, pp)
+	_step_zones(dt, pp)
+	_step_pickups(dt, pp)
+	if not _coins.empty():
+		_step_coins(dt, pp)
+	if host:
+		_keep_t += dt
+		if _keep_t > 10.0:
+			_keep_t = 0.0
+			keep()
+	if _weather != null:
+		_weather.translation = pp + Vector3(0, 5.0, 0) + game.pvel * 0.6
+	if phase == "fight" or phase == "boss":
+		_hazard(dt, pp)
+	if host:
+		if crowd():
+			_everyone_down()
+			_send(dt)
+		else:
+			_ev.clear()
+	else:
+		_flush_hits(dt)
+
+# the stage going on (the host's game)
+func _host_phase(dt: float, pp: Vector3):
 	match phase:
 		"intro":
 			if phase_t <= 0.0:
@@ -936,14 +1085,7 @@ func step(dt: float):
 				if not _boss_back.empty():
 					count = int(min(count, _boss_back.size())) # (a twin that was destroyed stays destroyed)
 				for i in count:
-					var b = Boss.new()
-					add_child(b)
-					b.setup(self, B, Vector3((i * 2 - (count - 1)) * 7.0, 0, -18.0), BOSS_TUNE, 0.9 + 0.2 * float(P.diff))
-					if i == 1:
-						b.gap = 4.0
-						b.atk_i = 2 # (the twins don't do the same thing at once)
-					bosses.append(b)
-					targets.append(b)
+					var b = _make_boss(["world", i], Vector3((i * 2 - (count - 1)) * 7.0, 0, -18.0))
 					total_boss_hp += b.max_hp
 					if i < _boss_back.size():
 						b.check = clamp(float(_boss_back[i]), 0.05, 1.0)
@@ -953,58 +1095,47 @@ func step(dt: float):
 					total_boss_hp *= 2.0
 					bosses[0].rage = 1.5
 				_boss_back = []
+				_world_changed()
 		"boss":
 			pass
 		"kei":
-			if _kei != null:
-				_kei.rotation.y += dt * 2.2
-				_kei.translation.y = 1.5 + sin(game.time * 2.0) * 0.25
-				var d := Vector2(pp.x - _kei.translation.x, pp.z - _kei.translation.z).length()
-				if d < 1.9:
-					_kei.queue_free()
-					_kei = null
-					game.data.keis[index] = true
-					game.data.stage[index] = Siamese.STAGES
-					game.save_now()
-					game.sfx("unlock")
-					game.sfx("pickup", 0.0, 0.8)
-					game.hud.banner("KEI OBTAINED", "the kei of %s: %d of 5" % [P.name, game.keis_owned()], 4.5)
-					times.append(stage_secs)
-					phase = "won"
-					phase_t = 4.5
+			if _kei_step(dt, pp):
+				times.append(stage_secs)
+				phase = "won"
+				phase_t = 4.5
 		"won":
 			if phase_t <= 0.0:
 				phase = "gone"
 				game.go("hub")
-	for e in enemies.duplicate():
-		if not e.dead:
-			e.step(dt)
-	_separate()
-	for b in bosses.duplicate():
-		if not b.dead:
-			b.step(dt)
-	_step_shots(dt, pp)
-	_step_zones(dt, pp)
-	_step_pickups(dt, pp)
-	if not _coins.empty():
-		_step_coins(dt, pp)
-	_keep_t += dt
-	if _keep_t > 10.0:
-		_keep_t = 0.0
-		keep()
-	if _weather != null:
-		_weather.translation = pp + Vector3(0, 5.0, 0) + game.pvel * 0.6
-	if phase == "fight" or phase == "boss":
-		_hazard(dt, pp)
+
+# the kei: turning where the boss fell; walk into it to take it (everyone has
+# their own: each one who takes it has it)
+func _kei_step(dt: float, pp: Vector3) -> bool:
+	if _kei == null:
+		return false
+	_kei.rotation.y += dt * 2.2
+	_kei.translation.y = 1.5 + sin(game.time * 2.0) * 0.25
+	var d := Vector2(pp.x - _kei.translation.x, pp.z - _kei.translation.z).length()
+	if d >= 1.9 or not game.alive:
+		return false
+	_kei.queue_free()
+	_kei = null
+	game.data.keis[index] = true
+	game.data.stage[index] = Siamese.STAGES
+	game.save_now()
+	game.sfx("unlock")
+	game.sfx("pickup", 0.0, 0.8)
+	game.hud.banner("KEI OBTAINED", "the kei of %s: %d of 5" % [P.name, game.keis_owned()], 4.5)
+	return true
 
 func _next_wave():
 	if wave < waves.size():
 		queue = waves[wave].duplicate()
 		wave += 1
 		if waves.size() > 1:
-			game.hud.banner("", "wave %d of %d" % [wave, waves.size()], 1.8)
+			banner_all("", "wave %d of %d" % [wave, waves.size()], 1.8)
 		if wave > 1:
-			game.heal(20.0) # (a breath between waves)
+			heal_all(20.0) # (a breath between waves)
 	keep()
 
 func _fight(dt: float):
@@ -1054,18 +1185,48 @@ func _fight(dt: float):
 		else:
 			_stage_clear()
 
-func _spawn_champion():
-	var ch := {"name": "CHAMPION OF " + P.name, "sub": "", "hp": 1500.0 * (1.0 + stage * 0.05), "r": 1.5, "h": 3.6, "spd": 3.3, "fly": 0.0,
+func _champion_def() -> Dictionary:
+	return {"name": "CHAMPION OF " + P.name, "sub": "", "hp": 1500.0 * (1.0 + stage * 0.05), "r": 1.5, "h": 3.6, "spd": 3.3, "fly": 0.0,
 		"col": P.enemy, "look": "champion", "summon": [_roster()[0]],
 		"phases": [{"to": 0.5, "gap": 1.6, "atk": ["ring", "charge", "aim", "summon"]}, {"to": 0.0, "gap": 1.2, "atk": ["ring2", "charge", "zones", "summon", "fan"]}]}
+
+func _spawn_champion():
+	var b = _make_boss(["champion"], _spawn_point())
+	total_boss_hp = b.max_hp
+	_world_changed()
+	banner_all("", "their champion", 2.2)
+	esfx("roar", -7.0, 1.1, b.pos)
+
+# a boss from what it is (ref: so another game can make the same one)
+#   ["world", i]       this world's boss (i: which of the twins)
+#   ["champion"]       a stage's champion
+#   ["endless", n, i]  endless mode's n-th boss
+func _make_boss(ref: Array, at: Vector3):
 	var b = Boss.new()
 	add_child(b)
-	b.setup(self, ch, _spawn_point(), (0.7 + 0.3 * float(P.diff)) * BOSS_TUNE, dmg_scale(), true)
+	var what := String(ref[0])
+	var i := 0
+	match what:
+		"champion":
+			b.setup(self, _champion_def(), at, (0.7 + 0.3 * float(P.diff)) * BOSS_TUNE, dmg_scale(), true)
+		"endless":
+			var n := int(ref[1])
+			i = int(ref[2]) if ref.size() > 2 else 0
+			var src: Dictionary = Siamese.PLANETS[(n - 1) % Siamese.PLANETS.size()]
+			var B: Dictionary = src.boss.duplicate()
+			B["look"] = src.id
+			b.setup(self, B, at, 0.35 + 0.2 * (n - 1), 1.0 + 0.1 * (n - 1))
+		_:
+			i = int(ref[1]) if ref.size() > 1 else 0
+			b.setup(self, P.boss, at, BOSS_TUNE, 0.9 + 0.2 * float(P.diff))
+	if i == 1:
+		b.gap = 4.0
+		b.atk_i = 2 # (the twins don't do the same thing at once)
+	b.ref = ref
+	b.uid = next_uid()
 	bosses.append(b)
 	targets.append(b)
-	total_boss_hp = b.max_hp
-	game.hud.banner("", "their champion", 2.2)
-	game.sfx("roar", -7.0, 1.1)
+	return b
 
 # endless mode, every tenth wave: one of the five worlds' bosses (in turn, tougher each time round)
 func _spawn_endless_boss():
@@ -1076,24 +1237,22 @@ func _spawn_endless_boss():
 	var count := 2 if B.get("twin", false) else 1
 	total_boss_hp = 0.0
 	for i in count:
-		var b = Boss.new()
-		add_child(b)
-		b.setup(self, B, Vector3((i * 2 - (count - 1)) * 7.0, 0, -18.0), 0.35 + 0.2 * (n - 1), 1.0 + 0.1 * (n - 1))
-		if i == 1:
-			b.gap = 4.0
-			b.atk_i = 2
-		bosses.append(b)
-		targets.append(b)
+		var b = _make_boss(["endless", n, i], Vector3((i * 2 - (count - 1)) * 7.0, 0, -18.0))
 		total_boss_hp += b.max_hp
-	game.hud.banner(B.name, "", 3.0)
-	game.sfx("roar", -4.0, 0.8)
+	_world_changed()
+	banner_all(B.name, "", 3.0)
+	esfx("roar", -4.0, 0.8, Vector3())
 
 # endless mode: a wave is done
 func _round_clear():
 	times.append(stage_secs)
 	_clear_shots()
-	_give(20 + 10 * (stage + 1), game.ppos + game.forward() * 2.0 + Vector3(0, 1.0, 0))
-	game.heal(30.0)
+	give_to("all", 20 + 10 * (stage + 1), game.ppos + game.forward() * 2.0 + Vector3(0, 1.0, 0))
+	heal_all(30.0)
+	if crowd():
+		# (endless mode together: the ones who were down are back for the next wave)
+		game.revive()
+		_ev.append(["revive"])
 	if (stage + 1) % 3 == 0:
 		_drop(game.ppos + game.forward() * 3.0, "hp")
 	stage += 1
@@ -1105,15 +1264,17 @@ func _stage_clear():
 	times.append(stage_secs)
 	phase = "clear"
 	phase_t = 5.0
-	game.data.stage[index] = stage + 1
+	game.data.stage[index] = int(max(int(game.data.stage[index]), stage + 1))
 	game.data.prog[index] = null
-	_give(60 + 15 * stage + 20 * index, game.ppos + game.forward() * 2.0 + Vector3(0, 1.0, 0))
+	if crowd():
+		_ev.append(["clear", stage])
+	give_to("all", 60 + 15 * stage + 20 * index, game.ppos + game.forward() * 2.0 + Vector3(0, 1.0, 0))
 	game.save_now()
 	_clear_shots()
 	var f: Vector3 = game.ppos + game.forward() * 3.0
 	_drop(f, "hp")
-	game.hud.banner("STAGE CLEAR", "%d of %d" % [stage + 1, Siamese.STAGES] if stage + 1 < Siamese.STAGES else "the boss is next", 3.5)
-	game.sfx("pickup", -2.0, 0.7)
+	banner_all("STAGE CLEAR", "%d of %d" % [stage + 1, Siamese.STAGES] if stage + 1 < Siamese.STAGES else "the boss is next", 3.5)
+	esfx("pickup", -2.0, 0.7, Vector3())
 
 # enemies don't stand in each other
 func _separate():
@@ -1134,13 +1295,14 @@ func _separate():
 				b.pos.x += dx * k
 				b.pos.z += dz * k
 
-func _step_shots(dt: float, pp: Vector3):
-	var chest := pp + Vector3(0, 0.95, 0)
+func _step_shots(dt: float, _pp: Vector3):
+	var host := is_host()
 	var i := 0
 	while i < shots.size():
 		var s = shots[i]
 		if s[6] > 0.0:
-			# (follows the player, turning only so fast)
+			# (follows its player, turning only so fast)
+			var chest: Vector3 = _foe_pos(int(s[8])) + Vector3(0, 0.95, 0)
 			var want: Vector3 = (chest - s[1]).normalized() * s[2].length()
 			s[2] = s[2].linear_interpolate(want, min(1.0, s[6] * dt)).normalized() * s[2].length()
 		s[1] += s[2] * dt
@@ -1148,12 +1310,18 @@ func _step_shots(dt: float, pp: Vector3):
 		var p: Vector3 = s[1]
 		var gone: bool = s[4] <= 0.0 or p.y < 0.05 or p.x * p.x + p.z * p.z > (R + 3.0) * (R + 3.0)
 		if not gone:
-			# (the body is a line from the feet to the head)
-			var dy: float = clamp(p.y, pp.y + 0.2, pp.y + 1.7)
-			if Vector3(p.x - pp.x, p.y - dy, p.z - pp.z).length() < s[5] + 0.45 and game.alive:
-				game.hurt(s[3], p - s[2] * 0.1, 2.0, s[7])
-				gone = true
-			else:
+			# (the body is a line from the feet to the head; the host's game says who is hurt)
+			for f in _foes:
+				if not f.alive:
+					continue
+				var fp: Vector3 = f.pos
+				var dy: float = clamp(p.y, fp.y + 0.2, fp.y + 1.7)
+				if Vector3(p.x - fp.x, p.y - dy, p.z - fp.z).length() < s[5] + 0.45:
+					if host:
+						hurt_foe(f, s[3], p - s[2] * 0.1, 2.0, s[7])
+					gone = true
+					break
+			if not gone:
 				for so in solids:
 					if p.y < so[3]:
 						var dx: float = p.x - so[0]
@@ -1168,20 +1336,30 @@ func _step_shots(dt: float, pp: Vector3):
 			s[0].translation = p
 			i += 1
 
+func _in_zone(z, p: Vector3, alive: bool) -> bool:
+	return alive and Vector2(p.x - z[1].x, p.z - z[1].z).length() < z[2] and p.y < 1.5
+
 func _step_zones(dt: float, pp: Vector3):
+	var host := is_host()
 	var i := 0
 	while i < zones.size():
 		var z = zones[i]
+		var own: bool = z[10]
 		z[6] += dt
-		var inside: bool = Vector2(pp.x - z[1].x, pp.z - z[1].z).length() < z[2] and pp.y < 1.5 and game.alive
+		var inside: bool = _in_zone(z, pp, game.alive)
 		var done := false
 		if z[3] > 0.0:
 			z[3] -= dt
 			var k: float = 1.0 - z[3] / z[9]
 			z[7].albedo_color.a = 0.12 + 0.45 * k * k
 			if z[3] <= 0.0:
-				if inside:
-					game.hurt(z[4], z[1], 0.0, "zone")
+				if own:
+					if inside:
+						game.hurt(z[4], z[1], 0.0, "zone")
+				elif host:
+					for f in _foes:
+						if _in_zone(z, f.pos, f.alive):
+							hurt_foe(f, z[4], z[1], 0.0, "zone")
 				game.puff(z[1] + Vector3(0, 1.0, 0), z[8], z[2] * 2.0, 0.3)
 				game.sfx("zap" if z[5] <= 0.0 else "spit", -10.0, rand_range(0.8, 1.1))
 				if z[5] <= 0.0:
@@ -1190,13 +1368,19 @@ func _step_zones(dt: float, pp: Vector3):
 					z[6] = 0.0
 					z[7].albedo_color.a = 0.5
 		else:
-			# a pool that stays
+			# a pool that stays (it slows whoever is in it, in their own game)
 			if inside:
 				game.slow_t = 0.4
-				z[9] -= dt
-				if z[9] <= 0.0:
-					z[9] = 0.5
-					game.hurt(z[4] * 0.3, Vector3(), 0.0, "pool")
+			z[9] -= dt
+			if z[9] <= 0.0:
+				z[9] = 0.5
+				if own:
+					if inside:
+						game.hurt(z[4] * 0.3, Vector3(), 0.0, "pool")
+				elif host:
+					for f in _foes:
+						if _in_zone(z, f.pos, f.alive):
+							hurt_foe(f, z[4] * 0.3, Vector3(), 0.0, "pool")
 			if z[6] > z[5]:
 				done = true
 			elif z[6] > z[5] - 1.0:
@@ -1219,6 +1403,11 @@ func _step_pickups(dt: float, pp: Vector3):
 		p[0].rotation.y += dt * 2.5
 		if d < 1.3 and game.alive and pp.y < 2.5:
 			_take(p[2])
+			if is_host():
+				if crowd():
+					_ev.append(["untake", int(p[4])])
+			elif game.net != null:
+				game.net.send_host({"take": int(p[4])})
 			p[0].queue_free()
 			pickups.remove(i)
 		elif p[3] > 40.0:
@@ -1276,10 +1465,10 @@ func _hazard(dt: float, pp: Vector3):
 			game.sfx("siren", -8.0)
 		"acid":
 			hazard_t = 9.0 * slow
-			zone(pp + game.pvel * 0.5, 2.6, 1.4, 9.0, Color("c8ff2e"), 3.0)
+			zone(pp + game.pvel * 0.5, 2.6, 1.4, 9.0, Color("c8ff2e"), 3.0, true)
 			for i in 2:
 				var a := rng.randf() * TAU
-				zone(pp + Vector3(cos(a), 0, sin(a)) * rng.randf_range(3.0, 9.0), 2.4, 1.5, 9.0, Color("c8ff2e"), 3.0)
+				zone(pp + Vector3(cos(a), 0, sin(a)) * rng.randf_range(3.0, 9.0), 2.4, 1.5, 9.0, Color("c8ff2e"), 3.0, true)
 		"dust":
 			hazard_t = 44.0 * slow
 			hazard_on = 14.0
@@ -1290,10 +1479,10 @@ func _hazard(dt: float, pp: Vector3):
 			wind_dir = Vector3(cos(a2), 0, sin(a2))
 		"lightning":
 			hazard_t = 4.6 * slow
-			zone(pp + game.pvel * 0.6, 3.0, 1.1, 15.0, Color("d8c0ff"))
+			zone(pp + game.pvel * 0.6, 3.0, 1.1, 15.0, Color("d8c0ff"), 0.0, true)
 			for i in 2:
 				var a3 := rng.randf() * TAU
-				zone(pp + Vector3(cos(a3), 0, sin(a3)) * rng.randf_range(4.0, 14.0), 2.8, 1.2, 15.0, Color("d8c0ff"))
+				zone(pp + Vector3(cos(a3), 0, sin(a3)) * rng.randf_range(4.0, 14.0), 2.8, 1.2, 15.0, Color("d8c0ff"), 0.0, true)
 
 func resolve_big(p: Vector3, r: float) -> Vector3:
 	return resolve(p, r)
@@ -1311,13 +1500,13 @@ func hud_info() -> Dictionary:
 	if phase == "fight":
 		match kind:
 			"endless":
-				line = "enemies left %d      your best: wave %d" % [enemies.size() + queue.size(), int(game.data.best)]
+				line = "enemies left %d      your best: wave %d" % [enemies.size() + _queue_n(), int(game.data.best)]
 			"onslaught":
 				line = "hold on  %d:%02d" % [int(max(timer, 0.0)) / 60, int(max(timer, 0.0)) % 60] if timer > 0.0 else "destroy the rest: %d" % enemies.size()
 			"nests":
 				line = "nests %d    enemies %d" % [nests.size(), enemies.size()]
 			_:
-				line = "wave %d / %d    enemies left %d" % [min(wave, waves.size()), waves.size(), enemies.size() + queue.size()]
+				line = "wave %d / %d    enemies left %d" % [min(wave, waves.size()), waves.size(), enemies.size() + _queue_n()]
 	if not bosses.empty():
 		var hp := 0.0
 		for b in bosses:
@@ -1329,3 +1518,547 @@ func prompt() -> String:
 	if phase == "kei":
 		return "the kei is where the boss fell"
 	return ""
+
+# --- together (SdNet) ------------------------------------------------------------------
+# The host's game runs everything above and sends, ten times a second, where
+# the enemies, bosses and nests are and how hurt (_snapshot), with what happened
+# since the last time (_ev: sounds, bursts, shots, circles on the ground,
+# banners, coins, health, damage to another player...). When something big
+# changes (a stage begins, a boss comes) the whole world goes (_full). The
+# others' games draw it (net_world) and send their hits (send_hit -> net_hit).
+
+var _uid := 0
+var _remote_shooter := -1 # (whose hit is being counted: another player's, sent to the host)
+var _ev := []
+var _send_t := 0.0
+var _meta_t := 0.0
+var _full_due := false
+var _hits := []
+var _hits_t := 0.0
+var _rocks_args := [0, false, []]
+var _q_n := 0
+var _all_down := false
+var _left_t := -1.0
+var _drawn := false # (this game draws another's world)
+var _have_world := false
+var _meta_in := {}
+var _foes := [] # this step's players: [{id, pos, vel, alive, me}]
+var _pushes := {} # (a boss pulling another player: sent together)
+
+func is_host() -> bool:
+	return game.net == null or game.net.is_host()
+
+func crowd() -> bool:
+	return game.net != null and game.net.crowd()
+
+func my_id() -> int:
+	return int(game.net.me) if game.net != null else -1
+
+func next_uid() -> int:
+	_uid += 1
+	return _uid
+
+func who_shoots() -> int:
+	return _remote_shooter if _remote_shooter >= 0 else my_id()
+
+func _v(v: Vector3) -> Array:
+	return [stepify(v.x, 0.01), stepify(v.y, 0.01), stepify(v.z, 0.01)]
+
+func _vin(a) -> Vector3:
+	if a is Array and a.size() >= 3:
+		return Vector3(float(a[0]), float(a[1]), float(a[2]))
+	return Vector3()
+
+func _gather_foes():
+	_foes = [{"id": my_id(), "pos": game.ppos, "vel": game.pvel, "alive": game.alive, "me": true}]
+	if crowd():
+		for p in game.net.people():
+			p["me"] = false
+			_foes.append(p)
+
+func foes() -> Array:
+	return _foes
+
+func _foe_pos(id: int) -> Vector3:
+	for f in _foes:
+		if int(f.id) == id:
+			return f.pos
+	return game.ppos
+
+# the player an enemy goes for: the one it went for while they are here and
+# alive, looked at again every second or so (the nearest one that is alive)
+func foe_for(e) -> Dictionary:
+	if _foes.empty():
+		_gather_foes()
+	var cur = null
+	for f in _foes:
+		if int(f.id) == int(e.foe_id):
+			cur = f
+			break
+	if cur == null or not cur.alive or e.foe_t <= 0.0:
+		e.foe_t = 1.2
+		var best = null
+		var bd := 1e20
+		for f in _foes:
+			if not f.alive:
+				continue
+			var fp: Vector3 = f.pos
+			var d: float = Vector2(fp.x - e.pos.x, fp.z - e.pos.z).length()
+			if d < bd:
+				bd = d
+				best = f
+		if best != null:
+			cur = best
+		elif cur == null:
+			cur = _foes[0]
+		e.foe_id = int(cur.id)
+	return cur
+
+func hurt_foe(f: Dictionary, dmg: float, from: Vector3, knock: float = 0.0, why: String = ""):
+	if f.me:
+		game.hurt(dmg, from, knock, why)
+	elif crowd():
+		_ev.append(["hurt", int(f.id), stepify(dmg, 0.01), _v(from), knock, why])
+
+func push_foe(f: Dictionary, v: Vector3):
+	if f.me:
+		game.push += v
+	else:
+		_pushes[int(f.id)] = _pushes.get(int(f.id), Vector3()) + v
+
+# sounds, bursts, lines, banners and health: here, and in the others' games
+func esfx(n: String, db: float, pitch: float, at: Vector3):
+	game.sfx(n, db, pitch)
+	if crowd() and is_host():
+		_ev.append(["sfx", n, db, pitch, _v(at)])
+
+func epuff(at: Vector3, col: Color, size: float, life: float):
+	game.puff(at, col, size, life)
+	if crowd() and is_host():
+		_ev.append(["puff", _v(at), col.to_html(), size, life])
+
+func eline(a: Vector3, b: Vector3, col: Color, wide: float, secs: float):
+	game.line_fx(a, b, col, wide, secs)
+	if crowd() and is_host():
+		_ev.append(["line", _v(a), _v(b), col.to_html(), wide, secs])
+
+func banner_all(a: String, b: String, secs: float):
+	game.hud.banner(a, b, secs)
+	if crowd() and is_host():
+		_ev.append(["ban", a, b, secs])
+
+func heal_all(n: float):
+	game.heal(n)
+	if crowd() and is_host():
+		_ev.append(["heal", n])
+
+# Jarvis coins: to one player (who: their id) or to everyone here ("all")
+func give_to(who, n: int, at: Vector3):
+	var all := typeof(who) == TYPE_STRING
+	if all or int(who) == my_id():
+		_give(n, at)
+	if crowd() and is_host() and (all or int(who) != my_id()):
+		_ev.append(["coins", who, n, _v(at)])
+
+func _queue_n() -> int:
+	return queue.size() if is_host() else _q_n
+
+func _world_changed():
+	_full_due = true
+
+# endless mode together: down until the wave is over (or everyone is down)
+func hold_dead() -> bool:
+	return endless and crowd() and phase != "over" and phase != "gone"
+
+# the host: everyone down at once: the wave starts again (endless: the run is over)
+func _everyone_down():
+	for f in _foes:
+		if f.alive:
+			_all_down = false
+			return
+	if _all_down:
+		return
+	_all_down = true
+	if endless:
+		_run_over()
+	else:
+		_world_reset()
+
+# --- the host's side
+
+func _snapshot() -> Dictionary:
+	var es := []
+	for e in enemies:
+		es.append([e.uid, e.kind, stepify(e.pos.x, 0.01), stepify(e.pos.y, 0.01), stepify(e.pos.z, 0.01), stepify(e.rotation.y, 0.01), int(round(clamp(e.hp / e.max_hp, 0.0, 1.0) * 1000.0))])
+	var bs := []
+	for b in bosses:
+		bs.append([b.uid, stepify(b.pos.x, 0.01), stepify(b.pos.y, 0.01), stepify(b.pos.z, 0.01), stepify(b.rotation.y, 0.01), int(round(b.frac() * 1000.0)),
+			1 if b.beam_t > 0.0 else 0, stepify(b.beam_a, 0.001), 1 if b.beam_t > 3.8 else 0, 1 if b.wind > 0.0 else 0])
+	var ns := []
+	for n in nests:
+		ns.append([n.uid, int(round(clamp(n.hp / n.max_hp, 0.0, 1.0) * 1000.0))])
+	return {"ph": phase, "pt": stepify(phase_t, 0.01), "k": kind, "st": stage, "w": wave, "q": queue.size(), "tm": stepify(timer, 0.1), "e": es, "b": bs, "n": ns}
+
+func _meta() -> Dictionary:
+	return {"waves": waves, "queue": queue, "cap": cap, "tf": timer_full, "mix": _mix, "big": _big, "tb": total_boss_hp}
+
+func _full() -> Dictionary:
+	var d := _snapshot()
+	d["full"] = 1
+	d["meta"] = _meta()
+	d["rocks"] = _rocks_args
+	var ns := []
+	for n in nests:
+		ns.append([n.uid, stepify(n.tpos.x, 0.01), stepify(n.tpos.z, 0.01), n.hp, n.max_hp])
+	d["nests"] = ns
+	var bs := []
+	for b in bosses:
+		bs.append([b.uid, b.ref, stepify(b.pos.x, 0.01), stepify(b.pos.z, 0.01), b.hp, b.check, b.gave])
+	d["bosses"] = bs
+	var ps := []
+	for p in pickups:
+		ps.append([p[4], p[2], stepify(p[1].x, 0.01), stepify(p[1].z, 0.01)])
+	d["picks"] = ps
+	if _kei != null:
+		d["kei"] = [stepify(_kei.translation.x, 0.01), stepify(_kei.translation.z, 0.01)]
+	return d
+
+func _send(dt: float):
+	_send_t -= dt
+	if _send_t > 0.0:
+		return
+	_send_t = 0.1
+	var d: Dictionary = _full() if _full_due else _snapshot()
+	_full_due = false
+	_meta_t -= 0.1
+	if _meta_t <= 0.0 and not d.has("meta"):
+		_meta_t = 1.0
+		d["meta"] = _meta()
+	for id in _pushes:
+		var v: Vector3 = _pushes[id]
+		_ev.append(["push", id, stepify(v.x, 0.01), stepify(v.z, 0.01)])
+	_pushes.clear()
+	if not _ev.empty():
+		d["ev"] = _ev.slice(0, 249) if _ev.size() > 250 else _ev
+		_ev = _ev.slice(250, _ev.size() - 1) if _ev.size() > 250 else []
+	game.net.send_world(d)
+
+func _by_uid(uid: int):
+	for e in enemies:
+		if e.uid == uid:
+			return e
+	for b in bosses:
+		if b.uid == uid:
+			return b
+	for n in nests:
+		if n.uid == uid:
+			return n
+	return null
+
+# another player's hits (and what they picked up)
+func net_hit(from: int, d: Dictionary):
+	if not is_host():
+		return
+	var hs = d.get("h", null)
+	if hs is Array:
+		for h in hs:
+			if h is Array and h.size() >= 2:
+				var t = _by_uid(int(h[0]))
+				if t != null and not t.dead:
+					_remote_shooter = from
+					t.shot(clamp(float(h[1]), 0.0, 1e7), t.tpos)
+					_remote_shooter = -1
+	if d.has("take"):
+		_unpick(int(d.take))
+		if crowd():
+			_ev.append(["untake", int(d.take)])
+
+func net_newcomer(id: int):
+	if is_host() and id >= 0 and game.net != null:
+		game.net.send_world(_full(), id)
+
+# who runs the world changed (you came in, or the host left)
+func net_role():
+	if is_host():
+		if _drawn:
+			_take_over()
+	elif not _drawn:
+		# someone else's game runs it: this game's is dropped, theirs comes
+		_clear_all()
+		_ev.clear()
+		_drawn = true
+		_have_world = false
+		phase = "wait"
+
+# this game runs the world now, from where it was drawing it
+func _take_over():
+	_drawn = false
+	var top := _uid
+	for e in enemies:
+		e.puppet = false
+		e.foe_t = 0.0
+		e.vel = Vector3()
+		top = int(max(top, e.uid))
+	for b in bosses:
+		b.puppet = false
+		b.events.clear()
+		b.busy = 0.0
+		b.gap = 2.0
+		top = int(max(top, b.uid))
+	for n in nests:
+		top = int(max(top, n.uid))
+	for p in pickups:
+		top = int(max(top, int(p[4])))
+	_uid = top
+	var m: Dictionary = _meta_in
+	if m.get("waves") is Array:
+		waves = m.waves.duplicate(true)
+	if m.get("queue") is Array:
+		queue = m.queue.duplicate()
+	cap = int(m.get("cap", cap))
+	timer_full = float(m.get("tf", timer_full))
+	if m.get("mix") is Array:
+		_mix = m.mix.duplicate()
+	_big = String(m.get("big", ""))
+	total_boss_hp = float(m.get("tb", total_boss_hp))
+	spawn_cd = 1.5
+	if phase == "wait":
+		_begin()
+	elif phase_t < 0.5:
+		phase_t = 0.5
+	_full_due = true
+
+# --- the others' side
+
+# your hits on what the host's game runs: sent together, twenty times a second at most
+func send_hit(uid: int, dmg: float):
+	if _hits.size() < 200:
+		_hits.append([uid, stepify(dmg, 0.01)])
+
+func _flush_hits(dt: float):
+	_hits_t -= dt
+	if _hits_t > 0.0 or _hits.empty() or game.net == null:
+		return
+	_hits_t = 0.05
+	var n: int = min(40, _hits.size())
+	game.net.send_host({"h": _hits.slice(0, n - 1)})
+	_hits = _hits.slice(n, _hits.size() - 1) if _hits.size() > n else []
+
+func _drawn_phase(dt: float):
+	if _kei_step(dt, game.ppos):
+		_left_t = 4.5
+	if _left_t > 0.0:
+		_left_t -= dt
+		if _left_t <= 0.0:
+			_left_t = -1.0
+			phase = "gone"
+			game.go("hub")
+
+func net_world(d: Dictionary):
+	if is_host():
+		return
+	if d.has("full"):
+		_apply_full(d)
+	if not _have_world:
+		return
+	_apply_snap(d)
+	if d.get("meta") is Dictionary:
+		_meta_in = d.meta
+		if d.meta.get("waves") is Array:
+			waves = d.meta.waves.duplicate(true)
+		total_boss_hp = float(d.meta.get("tb", total_boss_hp))
+	var ev = d.get("ev", null)
+	if ev is Array:
+		for e in ev:
+			if e is Array and not e.empty():
+				_apply_ev(e)
+
+func _apply_full(d: Dictionary):
+	_clear_all()
+	_have_world = true
+	_drawn = true
+	_resume = null
+	stage = int(d.get("st", stage))
+	kind = String(d.get("k", kind))
+	phase = String(d.get("ph", phase))
+	phase_t = float(d.get("pt", 1.0))
+	if d.get("meta") is Dictionary:
+		var m: Dictionary = d.meta
+		_meta_in = m
+		if m.get("waves") is Array:
+			waves = m.waves.duplicate(true)
+		if m.get("mix") is Array:
+			_mix = m.mix.duplicate()
+		_big = String(m.get("big", ""))
+		total_boss_hp = float(m.get("tb", 1.0))
+	var ns = d.get("nests", [])
+	if ns is Array:
+		for v in ns:
+			if v is Array and v.size() >= 5:
+				var n = _make_nest(Vector3(float(v[1]), 1.4, float(v[2])))
+				n.uid = int(v[0])
+				n.max_hp = float(v[4])
+				n.hp = float(v[3])
+	var ra = d.get("rocks", null)
+	if ra is Array and ra.size() >= 3 and int(ra[0]) > 0:
+		_build_rocks(int(ra[0]), bool(ra[1]), ra[2])
+	var bs = d.get("bosses", [])
+	if bs is Array:
+		for v in bs:
+			if v is Array and v.size() >= 7 and v[1] is Array and not v[1].empty():
+				var b = _make_boss(v[1], Vector3(float(v[2]), 0, float(v[3])))
+				b.uid = int(v[0])
+				b.puppet = true
+				b.hp = float(v[4])
+				b.check = float(v[5])
+				b.gave = float(v[6])
+				b.net_to = b.pos
+	var ps = d.get("picks", [])
+	if ps is Array:
+		for v in ps:
+			if v is Array and v.size() >= 4:
+				_drop_local(Vector3(float(v[2]), 0, float(v[3])), String(v[1]), int(v[0]))
+	var k = d.get("kei", null)
+	if k is Array and k.size() >= 2 and not game.data.keis[index]:
+		_spawn_kei(Vector3(float(k[0]), 0, float(k[1])))
+
+func _apply_snap(d: Dictionary):
+	phase = String(d.get("ph", phase))
+	phase_t = float(d.get("pt", phase_t))
+	kind = String(d.get("k", kind))
+	stage = int(d.get("st", stage))
+	wave = int(d.get("w", wave))
+	_q_n = int(d.get("q", 0))
+	timer = float(d.get("tm", timer))
+	if endless and int(game.data.best) < stage + 1:
+		game.data.best = stage + 1
+	# the enemies: new ones made, gone ones taken away
+	var seen := {}
+	var es = d.get("e", [])
+	if es is Array:
+		var have := {}
+		for e in enemies:
+			have[e.uid] = e
+		for v in es:
+			if not (v is Array) or v.size() < 7:
+				continue
+			var uid := int(v[0])
+			seen[uid] = true
+			var e = have.get(uid, null)
+			var at := Vector3(float(v[2]), float(v[3]), float(v[4]))
+			if e == null:
+				if not Siamese.KINDS.has(String(v[1])) or enemies.size() >= 200:
+					continue
+				e = Enemy.new()
+				add_child(e)
+				e.setup(self, String(v[1]), at, hp_scale(), dmg_scale())
+				e.uid = uid
+				e.puppet = true
+				e.pos = at
+				enemies.append(e)
+				targets.append(e)
+			e.net_to = at
+			e.net_rot = float(v[5])
+			e.hp = e.max_hp * float(v[6]) / 1000.0
+		for e in enemies.duplicate():
+			if not seen.has(e.uid):
+				enemies.erase(e)
+				targets.erase(e)
+				e.queue_free()
+	var bs = d.get("b", [])
+	if bs is Array:
+		var bseen := {}
+		for v in bs:
+			if not (v is Array) or v.size() < 10:
+				continue
+			bseen[int(v[0])] = true
+			for b in bosses:
+				if b.uid == int(v[0]):
+					b.net_to = Vector3(float(v[1]), float(v[2]), float(v[3]))
+					b.net_rot = float(v[4])
+					b.hp = b.max_hp * float(v[5]) / 1000.0
+					b.net_beam = [int(v[6]) != 0, float(v[7]), int(v[8]) != 0]
+					b.net_wind = int(v[9]) != 0
+		for b in bosses.duplicate():
+			if not bseen.has(b.uid):
+				bosses.erase(b)
+				targets.erase(b)
+				b.cleanup()
+				b.queue_free()
+	var ns = d.get("n", [])
+	if ns is Array:
+		var nseen := {}
+		for v in ns:
+			if v is Array and v.size() >= 2:
+				nseen[int(v[0])] = true
+				for n in nests:
+					if n.uid == int(v[0]):
+						n.hp = n.max_hp * float(v[1]) / 1000.0
+		for n in nests.duplicate():
+			if not nseen.has(n.uid):
+				_nest_gone(n)
+
+func _unpick(uid: int):
+	for i in range(pickups.size() - 1, -1, -1):
+		if int(pickups[i][4]) == uid:
+			pickups[i][0].queue_free()
+			pickups.remove(i)
+
+func _apply_ev(e: Array):
+	var me := my_id()
+	match String(e[0]):
+		"sfx":
+			if e.size() >= 5:
+				var at := _vin(e[4])
+				game.sfx(String(e[1]), float(e[2]) - min(at.distance_to(game.ppos), 40.0) * 0.3, float(e[3]))
+		"puff":
+			if e.size() >= 5:
+				game.puff(_vin(e[1]), Color(String(e[2])), float(e[3]), float(e[4]))
+		"line":
+			if e.size() >= 6:
+				game.line_fx(_vin(e[1]), _vin(e[2]), Color(String(e[3])), float(e[4]), float(e[5]))
+		"ban":
+			if e.size() >= 4:
+				game.hud.banner(String(e[1]), String(e[2]), float(e[3]))
+		"heal":
+			game.heal(float(e[1]))
+		"coins":
+			if e.size() >= 4 and (typeof(e[1]) == TYPE_STRING or int(e[1]) == me):
+				_give(int(e[2]), _vin(e[3]))
+		"kill":
+			if int(e[1]) == me:
+				game.data.kills += 1
+		"hurt":
+			if e.size() >= 6 and int(e[1]) == me:
+				game.hurt(float(e[2]), _vin(e[3]), float(e[4]), String(e[5]))
+		"push":
+			if e.size() >= 4 and int(e[1]) == me:
+				game.push += Vector3(float(e[2]), 0, float(e[3]))
+		"shot":
+			if e.size() >= 10 and shots.size() <= 140:
+				var v := _vin(e[2])
+				_add_shot(_vin(e[1]), v, float(e[3]), Color(String(e[4])), float(e[5]), float(e[6]), float(e[7]), String(e[8]), int(e[9]))
+		"zone":
+			if e.size() >= 8 and zones.size() <= 60:
+				_add_zone(Vector3(float(e[1]), 0, float(e[2])), float(e[3]), float(e[4]), float(e[5]), Color(String(e[6])), float(e[7]), false)
+		"drop":
+			if e.size() >= 5:
+				_drop_local(Vector3(float(e[3]), 0, float(e[4])), String(e[2]), int(e[1]))
+		"untake":
+			_unpick(int(e[1]))
+		"kei":
+			if e.size() >= 3 and not game.data.keis[index]:
+				_spawn_kei(Vector3(float(e[1]), 0, float(e[2])))
+		"clear":
+			if not endless:
+				game.data.stage[index] = int(max(int(game.data.stage[index]), int(e[1]) + 1))
+				game.data.prog[index] = null
+				game.save_now()
+		"reset":
+			_clear_shots()
+		"revive":
+			game.revive()
+		"over":
+			game.save_now()
+			game.hud.banner("THE RUN IS OVER", "you got to wave %d. Your best is wave %d." % [int(e[1]), int(game.data.best)], 4.0)
+			_left_t = 4.0

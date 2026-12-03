@@ -17,6 +17,10 @@ extends Spatial
 #   lob     keeps far away and drops bursts on where you are going
 #   blink   walks at you, and every few seconds is suddenly next to you
 #   heal    hurts nobody: keeps away and mends the others (destroy it first)
+#
+# It goes for the nearest player (SdPlanet.foe_for). In another player's game
+# it is a puppet: drawn where the host's game says it is (puppet_step), and a
+# hit on it is sent to the host (SdPlanet.send_hit).
 
 const Siamese = preload("res://scripts/siamese/Siamese.gd")
 
@@ -56,6 +60,13 @@ var _wings := []
 var tpos_y := 0.5
 var _c0: Color
 var _c1: Color
+var uid := 0
+var puppet := false
+var foe_id := -1
+var foe_t := 0.0
+var last_by := -1 # (who hit it last: their coins)
+var net_to := Vector3()
+var net_rot := 0.0
 
 func setup(planet_, kind_: String, at: Vector3, hp_scale: float, dmg_scale: float):
 	planet = planet_
@@ -174,6 +185,15 @@ func _build():
 func shot(damage: float, point: Vector3):
 	if dead:
 		return
+	if puppet:
+		_flash = 0.09
+		for p in _parts:
+			p[0].material_override = _white
+		game.puff(point, _c1, 0.5, 0.18)
+		game.sfx("hit", -10.0, rand_range(0.9, 1.1))
+		planet.send_hit(uid, damage)
+		return
+	last_by = planet.who_shoots()
 	hp -= damage
 	_flash = 0.09
 	for p in _parts:
@@ -202,14 +222,16 @@ func step(dt: float):
 		scale = Vector3.ONE * clamp(1.0 - spawn_t / 0.7, 0.05, 1.0)
 		translation = pos
 		return
-	var pp: Vector3 = game.ppos
+	foe_t -= dt
+	var F: Dictionary = planet.foe_for(self)
+	var pp: Vector3 = F.pos
 	var to := Vector3(pp.x - pos.x, 0, pp.z - pos.z)
 	var dist := to.length()
 	var dir := to / max(dist, 0.001)
 	var perp := Vector3(-dir.z, 0, dir.x)
 	var want := Vector3()
 	cd -= dt
-	var can_see: bool = game.alive
+	var can_see: bool = F.alive
 	match ai:
 		"chase", "zig", "blink":
 			want = dir * spd
@@ -223,10 +245,10 @@ func step(dt: float):
 				elif side_t <= 0.0 and dist > 7.0 and can_see and wind <= 0.0:
 					side_t = planet.rng.randf_range(3.2, 4.6)
 					var ba: float = planet.rng.randf() * TAU
-					game.puff(pos + Vector3(0, h * 0.5, 0), _c1, 1.6, 0.3)
+					planet.epuff(pos + Vector3(0, h * 0.5, 0), _c1, 1.6, 0.3)
 					pos = planet.resolve(Vector3(pp.x + cos(ba) * 6.0, 0, pp.z + sin(ba) * 6.0), r)
-					game.puff(pos + Vector3(0, h * 0.5, 0), _c1, 1.6, 0.3)
-					game.sfx("zap", -14.0, 1.8)
+					planet.epuff(pos + Vector3(0, h * 0.5, 0), _c1, 1.6, 0.3)
+					planet.esfx("zap", -14.0, 1.8, pos)
 					vel = Vector3()
 					want = Vector3()
 					st = 0.9
@@ -237,7 +259,7 @@ func step(dt: float):
 				if wind <= 0.0:
 					cd = 0.9
 					if dist < r + 1.5 and abs(pp.y - pos.y) < 2.3 and can_see:
-						game.hurt(dmg, pos, 5.0, kind)
+						planet.hurt_foe(F, dmg, pos, 5.0, kind)
 			elif dist < r + 0.95 and cd <= 0.0 and can_see and (ai != "blink" or st <= 0.0):
 				wind = 0.32
 			elif dist < r + 0.6:
@@ -256,14 +278,14 @@ func step(dt: float):
 			if cd <= 0.0 and dist < 36.0 and can_see:
 				var muzzle := pos + Vector3(0, h * 0.6, 0) + dir * r
 				if not planet.blocked(muzzle, pp + Vector3(0, 1.0, 0)):
-					_shoot(muzzle, pp, float(K.shot), 0.5)
+					_shoot(muzzle, F, float(K.shot), 0.5)
 				cd = float(K.cd) * planet.rng.randf_range(0.8, 1.25)
 		"fly":
 			var ty := 2.9 + sin(t * 1.3 + phase) * 0.9
 			pos.y += (ty - pos.y) * min(1.0, dt * 2.0)
 			want = perp * side * spd * 0.85 + dir * clamp(dist - 10.0, -1.0, 1.0) * spd * 0.7
 			if cd <= 0.0 and dist < 34.0 and can_see:
-				_shoot(pos + Vector3(0, h * 0.2, 0), pp, float(K.shot), 0.35)
+				_shoot(pos + Vector3(0, h * 0.2, 0), F, float(K.shot), 0.35)
 				cd = float(K.cd) * planet.rng.randf_range(0.8, 1.25)
 		"bomb":
 			if mode == 0:
@@ -271,7 +293,7 @@ func step(dt: float):
 				if dist < 2.5 and can_see:
 					mode = 1
 					st = 0.7
-					game.sfx("warn", -10.0, 1.4)
+					planet.esfx("warn", -10.0, 1.4, pos)
 			else:
 				st -= dt
 				if _eye != null:
@@ -298,7 +320,7 @@ func step(dt: float):
 						mode = 1
 						st = 0.85
 						run = Vector3()
-						game.sfx("warn", -12.0, 1.8)
+						planet.esfx("warn", -12.0, 1.8, pos)
 				1:
 					if _eye != null:
 						_eye.scale = Vector3.ONE * r * (0.5 + (0.85 - st) * 1.2)
@@ -312,7 +334,7 @@ func step(dt: float):
 					want = run * 17.0
 					vel = want
 					if dist < r + 1.0 and abs(pp.y - pos.y) < 2.0 and can_see:
-						game.hurt(dmg, pos, 9.0, kind)
+						planet.hurt_foe(F, dmg, pos, 9.0, kind)
 						mode = 3
 						st = 1.3
 					elif st <= 0.0:
@@ -336,9 +358,9 @@ func step(dt: float):
 			else:
 				want = perp * side * spd * 0.6
 			if cd <= 0.0 and dist < 40.0 and can_see:
-				planet.zone(pp + game.pvel * 0.75, 3.0, 1.25, dmg, _c1)
-				game.puff(pos + Vector3(0, h, 0), _c1, 1.2, 0.3)
-				game.sfx("spit", -11.0, 0.6)
+				planet.zone(pp + F.vel * 0.75, 3.0, 1.25, dmg, _c1)
+				planet.epuff(pos + Vector3(0, h, 0), _c1, 1.2, 0.3)
+				planet.esfx("spit", -11.0, 0.6, pos)
 				cd = float(K.cd) * planet.rng.randf_range(0.85, 1.2)
 		"heal":
 			if dist < 13.0:
@@ -361,8 +383,8 @@ func step(dt: float):
 							worst = o
 				if worst != null:
 					worst.hp = min(worst.max_hp, worst.hp + 12.0 * max_hp / float(K.hp))
-					game.puff(worst.tpos, Color(0.3, 1.0, 0.45), 1.2, 0.35)
-					game.line_fx(pos + Vector3(0, tpos_y, 0), worst.tpos, Color(0.3, 1.0, 0.45, 0.8), 0.05, 0.25)
+					planet.epuff(worst.tpos, Color(0.3, 1.0, 0.45), 1.2, 0.35)
+					planet.eline(pos + Vector3(0, tpos_y, 0), worst.tpos, Color(0.3, 1.0, 0.45, 0.8), 0.05, 0.25)
 		"snipe":
 			if dist < 16.0:
 				want = -dir * spd
@@ -373,8 +395,8 @@ func step(dt: float):
 			if cd <= 0.0 and can_see:
 				var m2 := pos + Vector3(0, h * 0.95, 0) + dir * r * 2.0
 				if dist < 60.0 and not planet.blocked(m2, pp + Vector3(0, 1.0, 0)):
-					_shoot(m2, pp, float(K.shot), 0.0)
-					game.sfx("zap", -12.0, 1.5)
+					_shoot(m2, F, float(K.shot), 0.0)
+					planet.esfx("zap", -12.0, 1.5, pos)
 				cd = float(K.cd) * planet.rng.randf_range(0.85, 1.2)
 	vel = vel.move_toward(want, 22.0 * dt)
 	pos.x += vel.x * dt
@@ -392,12 +414,40 @@ func step(dt: float):
 		w[0].rotation.z = w[1] * sin(t * 18.0 + phase) * 0.45
 	_aim_point()
 
-# a shot at where the player is (lead 0..1: how much of their walking is allowed for)
-func _shoot(from: Vector3, pp: Vector3, speed: float, lead: float):
-	var target := pp + Vector3(0, 1.05, 0)
+# a shot at where its player is (lead 0..1: how much of their walking is allowed for)
+func _shoot(from: Vector3, F: Dictionary, speed: float, lead: float):
+	var fp: Vector3 = F.pos
+	var fv: Vector3 = F.vel
+	var target := fp + Vector3(0, 1.05, 0)
 	var tt: float = from.distance_to(target) / speed
-	target += game.pvel * tt * lead
+	target += fv * tt * lead
 	var d := (target - from).normalized()
 	d = (d + Vector3(planet.rng.randf_range(-0.03, 0.03), planet.rng.randf_range(-0.015, 0.015), planet.rng.randf_range(-0.03, 0.03))).normalized()
-	planet.shoot(from, d, speed, dmg, _c1, 0.24, 0.0, 6.0, kind)
-	game.sfx("spit", -13.0, rand_range(0.85, 1.15))
+	planet.shoot(from, d, speed, dmg, _c1, 0.24, 0.0, 6.0, kind, int(F.id))
+	planet.esfx("spit", -13.0, rand_range(0.85, 1.15), from)
+
+# another player's game: where the host's game says it is, a moment behind
+func puppet_step(dt: float):
+	t += dt
+	if _flash > 0.0:
+		_flash -= dt
+		if _flash <= 0.0:
+			for p in _parts:
+				p[0].material_override = p[1]
+	if spawn_t > 0.0:
+		spawn_t -= dt
+		scale = Vector3.ONE * clamp(1.0 - spawn_t / 0.7, 0.05, 1.0)
+	elif scale.x < 1.0:
+		scale = Vector3.ONE
+	var k: float = min(1.0, dt * 10.0)
+	var moving: bool = pos.distance_to(net_to) > 0.05
+	pos = net_to if pos.distance_to(net_to) > 8.0 else pos.linear_interpolate(net_to, k)
+	translation = pos
+	rotation.y = lerp_angle(rotation.y, net_rot, k)
+	if moving and (ai == "chase" or ai == "zig" or ai == "brute" or ai == "blink" or ai == "charge"):
+		translation.y = pos.y + abs(sin(t * spd * 1.6 + phase)) * 0.12
+	if _shadow != null and pos.y > 0.01:
+		_shadow.translation.y = 0.03 - translation.y
+	for w in _wings:
+		w[0].rotation.z = w[1] * sin(t * 18.0 + phase) * 0.45
+	_aim_point()

@@ -14,6 +14,9 @@ extends Spatial
 #   sweep    a beam along the ground that turns: jump it
 #   rockets  slow shots that follow you          spikes   a line of bursts at you
 #   pull     drags you towards it, then a ring
+#
+# Like an enemy it goes for the nearest player (SdPlanet.foe_for), and in the
+# others' games it is a puppet (puppet_step) whose hits go to the host.
 
 const Siamese = preload("res://scripts/siamese/Siamese.gd")
 
@@ -44,7 +47,7 @@ var rage := 1.0
 var events := [] # [when, method, args]
 var charge_t := 0.0
 var charge_dir := Vector3()
-var charge_hit := false
+var charge_hits := {} # (who this charge has run into)
 var wind := 0.0
 var beam_t := 0.0
 var beam_a := 0.0
@@ -68,6 +71,15 @@ var tballs := [] # [height, radius]: what a shot can hit (see SdScene.raycast)
 var aim_y := 2.0
 var _c0: Color
 var _c1: Color
+var uid := 0
+var ref := [] # (what it is: SdPlanet._make_boss)
+var puppet := false
+var foe_id := -1
+var foe_t := 0.0
+var net_to := Vector3()
+var net_rot := 0.0
+var net_beam := [false, 0.0, false] # (drawn: the beam on, its angle, still warming)
+var net_wind := false
 
 func setup(planet_, def: Dictionary, at: Vector3, hp_scale: float, dmg_scale: float, champion_: bool = false):
 	planet = planet_
@@ -182,6 +194,14 @@ func frac() -> float:
 func shot(damage: float, point: Vector3):
 	if dead or spawn_t > 0.0:
 		return
+	if puppet:
+		_flash = 0.07
+		for p in _parts:
+			p[0].material_override = p[2]
+		game.puff(point, _c1, 0.7, 0.2)
+		game.sfx("hit", -10.0, rand_range(0.7, 0.85))
+		planet.send_hit(uid, damage)
+		return
 	hp -= damage
 	_flash = 0.07
 	for p in _parts:
@@ -226,6 +246,16 @@ func _after(delay: float, method: String, args: Array = []):
 	events.append([t + delay, method, args])
 
 func step(dt: float):
+	_anim(dt)
+	if spawn_t > 0.0:
+		spawn_t -= dt
+		scale = Vector3.ONE * clamp(1.0 - spawn_t / 1.6, 0.05, 1.0)
+		translation = pos
+		return
+	_fight(dt)
+
+# what moves on it whatever it is doing
+func _anim(dt: float):
 	t += dt
 	if _flash > 0.0:
 		_flash -= dt
@@ -247,12 +277,37 @@ func step(dt: float):
 	if _core != null:
 		# (the glowing part beats, and swells before a charge)
 		_core.scale = _core_base * (1.0 + sin(t * 5.0) * 0.08 + (0.35 if wind > 0.0 else 0.0))
+
+# another player's game: where the host's game says it is
+func puppet_step(dt: float):
+	wind = 1.0 if net_wind else 0.0
+	_anim(dt)
 	if spawn_t > 0.0:
 		spawn_t -= dt
 		scale = Vector3.ONE * clamp(1.0 - spawn_t / 1.6, 0.05, 1.0)
-		translation = pos
-		return
-	var pp: Vector3 = game.ppos
+	elif scale.x < 1.0:
+		scale = Vector3.ONE
+	var k: float = min(1.0, dt * 8.0)
+	pos = net_to if pos.distance_to(net_to) > 12.0 else pos.linear_interpolate(net_to, k)
+	translation = pos
+	rotation.y = lerp_angle(rotation.y, net_rot, k)
+	tpos = pos + Vector3(0, aim_y, 0)
+	if bool(net_beam[0]):
+		var a: float = float(net_beam[1])
+		var d := Vector3(sin(a), 0, cos(a))
+		var length: float = planet.bound_r * 2.0
+		_beam.visible = true
+		_beam.translation = Vector3(pos.x, 0.45, pos.z) + d * length * 0.5
+		_beam.rotation = Vector3(0, a, 0)
+		var thick := 0.12 if bool(net_beam[2]) else 0.7
+		_beam.scale = Vector3(thick, thick, length)
+	elif _beam.visible:
+		_beam.visible = false
+
+func _fight(dt: float):
+	foe_t -= dt
+	var F: Dictionary = planet.foe_for(self)
+	var pp: Vector3 = F.pos
 	var to := Vector3(pp.x - pos.x, 0, pp.z - pos.z)
 	var dist := to.length()
 	var dir := to / max(dist, 0.001)
@@ -273,14 +328,16 @@ func step(dt: float):
 		charge_dir = dir
 		if wind <= 0.0:
 			charge_t = 1.25
-			charge_hit = false
-			game.sfx("roar", -9.0, 1.5)
+			charge_hits = {}
+			planet.esfx("roar", -9.0, 1.5, pos)
 	elif charge_t > 0.0:
 		charge_t -= dt
 		vel = charge_dir * 21.0
-		if not charge_hit and dist < r + 1.0 and pp.y < h and game.alive:
-			charge_hit = true
-			game.hurt(dmg * 1.6, pos, 17.0, "charge")
+		for f in planet.foes():
+			var fp: Vector3 = f.pos
+			if f.alive and not charge_hits.has(int(f.id)) and Vector2(fp.x - pos.x, fp.z - pos.z).length() < r + 1.0 and fp.y < h:
+				charge_hits[int(f.id)] = true
+				planet.hurt_foe(f, dmg * 1.6, pos, 17.0, "charge")
 		var edge := Vector2(pos.x, pos.z).length()
 		if edge > planet.bound_r - r - 1.0:
 			charge_t = 0.0
@@ -308,14 +365,14 @@ func step(dt: float):
 	_beam_step(dt, pp)
 	if pull_t > 0.0:
 		pull_t -= dt
-		if game.alive and dist > r + 2.0:
-			game.push -= dir * 44.0 * dt
+		if F.alive and dist > r + 2.0:
+			planet.push_foe(F, -dir * 44.0 * dt)
 		if pull_t <= 0.0:
 			_ring(18, 12.0, 0.0)
 	# the next attack
 	if busy > 0.0:
 		busy -= dt
-	elif game.alive:
+	elif F.alive:
 		gap -= dt
 		if gap <= 0.0:
 			var ph := _phase()
@@ -323,9 +380,10 @@ func step(dt: float):
 			var a: String = list[atk_i % list.size()]
 			atk_i += 1
 			gap = float(ph.gap) / rage
-			_attack(a, pp, dir, dist)
+			_attack(a, pp, dir, dist, F)
 
-func _attack(a: String, pp: Vector3, dir: Vector3, _dist: float):
+func _attack(a: String, pp: Vector3, dir: Vector3, _dist: float, F: Dictionary):
+	var fv: Vector3 = F.vel
 	match a:
 		"aim":
 			for i in 4:
@@ -346,7 +404,7 @@ func _attack(a: String, pp: Vector3, dir: Vector3, _dist: float):
 		"charge":
 			wind = 1.1
 			busy = 2.6
-			game.sfx("warn", -8.0, 0.8)
+			planet.esfx("warn", -8.0, 0.8, pos)
 		"summon":
 			var kinds: Array = D.get("summon", ["grunt"])
 			var n := 2 if champion else 3
@@ -354,10 +412,10 @@ func _attack(a: String, pp: Vector3, dir: Vector3, _dist: float):
 				if planet.alive_count() < 5:
 					var an: float = planet.rng.randf() * TAU
 					planet.spawn_enemy(kinds[i % kinds.size()], pos + Vector3(cos(an), 0, sin(an)) * (r + 2.5))
-			game.sfx("roar", -12.0, 1.3)
+			planet.esfx("roar", -12.0, 1.3, pos)
 			busy = 1.0
 		"zones":
-			planet.zone(pp + game.pvel * 0.5, 3.2, 1.15, dmg * 1.6, _c1)
+			planet.zone(pp + fv * 0.5, 3.2, 1.15, dmg * 1.6, _c1)
 			for i in 5:
 				var an2: float = planet.rng.randf() * TAU
 				planet.zone(pp + Vector3(cos(an2), 0, sin(an2)) * planet.rng.randf_range(3.5, 10.0), 3.0, 1.15 + i * 0.12, dmg * 1.6, _c1)
@@ -378,7 +436,7 @@ func _attack(a: String, pp: Vector3, dir: Vector3, _dist: float):
 			beam_a = atan2(dir.x, dir.z) - beam_dir * 1.9
 			beam_tick = 0.0
 			busy = 5.0
-			game.sfx("warn", -8.0, 1.2)
+			planet.esfx("warn", -8.0, 1.2, pos)
 		"rockets":
 			for i in 3:
 				_after(0.3 + i * 0.35, "_rocket", [i])
@@ -393,7 +451,7 @@ func _attack(a: String, pp: Vector3, dir: Vector3, _dist: float):
 		"pull":
 			pull_t = 2.8
 			busy = 3.4
-			game.sfx("roar", -10.0, 0.7)
+			planet.esfx("roar", -10.0, 0.7, pos)
 		_:
 			busy = 0.5
 
@@ -404,12 +462,15 @@ func _shot_at(off: float, speed: float, why: String):
 	if dead:
 		return
 	var from := _muzzle()
-	var target: Vector3 = game.ppos + Vector3(0, 1.0, 0)
+	var F: Dictionary = planet.foe_for(self)
+	var fp: Vector3 = F.pos
+	var fv: Vector3 = F.vel
+	var target: Vector3 = fp + Vector3(0, 1.0, 0)
 	var tt: float = from.distance_to(target) / speed
-	target += game.pvel * tt * 0.6
+	target += fv * tt * 0.6
 	var d := (target - from).normalized().rotated(Vector3.UP, off)
-	planet.shoot(from + d * r, d, speed, dmg, _c1, 0.34, 0.0, 6.0, why)
-	game.sfx("spit", -11.0, 0.7)
+	planet.shoot(from + d * r, d, speed, dmg, _c1, 0.34, 0.0, 6.0, why, int(F.id))
+	planet.esfx("spit", -11.0, 0.7, from)
 
 # shots in every direction along the ground (jump them)
 func _ring(n: int, speed: float, turn: float):
@@ -419,13 +480,13 @@ func _ring(n: int, speed: float, turn: float):
 		var an: float = turn + i * TAU / n
 		var d := Vector3(cos(an), 0, sin(an))
 		planet.shoot(Vector3(pos.x, 0.5, pos.z) + d * r, d, speed, dmg, _c1, 0.3, 0.0, 6.0, "ring")
-	game.sfx("zap", -9.0, 0.6)
+	planet.esfx("zap", -9.0, 0.6, pos)
 
 func _rain_drop():
 	if dead:
 		return
 	var an: float = planet.rng.randf() * TAU
-	var pp: Vector3 = game.ppos
+	var pp: Vector3 = planet.foe_for(self).pos
 	planet.zone(pp + Vector3(cos(an), 0, sin(an)) * planet.rng.randf_range(0.0, 14.0), 2.5, 1.25, dmg * 1.5, _c1)
 
 func _rocket(i: int):
@@ -433,8 +494,8 @@ func _rocket(i: int):
 		return
 	var an: float = (i - 1.0) * 0.8
 	var d := Vector3(sin(rotation.y + an), 0.5, cos(rotation.y + an)).normalized()
-	planet.shoot(_muzzle() + Vector3(0, h * 0.3, 0), d, 8.5, dmg * 1.1, Color(1.0, 0.5, 0.2), 0.4, 0.95, 4.8, "rocket")
-	game.sfx("spit", -9.0, 0.5)
+	planet.shoot(_muzzle() + Vector3(0, h * 0.3, 0), d, 8.5, dmg * 1.1, Color(1.0, 0.5, 0.2), 0.4, 0.95, 4.8, "rocket", int(planet.foe_for(self).id))
+	planet.esfx("spit", -9.0, 0.5, pos)
 
 # the turning beam: it hurts along its whole length unless you are in the air
 func _beam_step(dt: float, pp: Vector3):
@@ -456,12 +517,17 @@ func _beam_step(dt: float, pp: Vector3):
 	if warm:
 		return
 	beam_tick -= dt
-	if beam_tick <= 0.0 and game.alive and pp.y < 0.75:
-		var rel := Vector3(pp.x - pos.x, 0, pp.z - pos.z)
+	if beam_tick > 0.0:
+		return
+	for f in planet.foes():
+		var fp: Vector3 = f.pos
+		if not f.alive or fp.y >= 0.75:
+			continue
+		var rel := Vector3(fp.x - pos.x, 0, fp.z - pos.z)
 		var along := rel.dot(d)
 		var off := (rel - d * along).length()
 		if along > 0.0 and off < 0.9:
-			game.hurt(dmg * 1.5, pos, 0.0, "beam")
+			planet.hurt_foe(f, dmg * 1.5, pos, 0.0, "beam")
 			beam_tick = 0.45
 
 func cleanup():

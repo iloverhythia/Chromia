@@ -520,7 +520,8 @@ func step(dt: float):
 			hp = min(max_hp, hp + 4.0 * dt)
 	else:
 		dead_t += dt
-		if dead_t > 2.6:
+		# (endless mode together: down until the wave is over: SdPlanet.hold_dead)
+		if dead_t > 2.6 and not (scene != null and scene.has_method("hold_dead") and scene.hold_dead()):
 			alive = true
 			hp = max_hp
 			if scene != null and scene.has_method("restart"):
@@ -911,6 +912,17 @@ func hurt(dmg: float, from: Vector3 = Vector3(), knock: float = 0.0, why: String
 		data.deaths += 1
 		if hud != null:
 			hud.banner("YOU DIED", scene.death_note() if scene != null and scene.has_method("death_note") else "", 2.4)
+
+# back on your feet (endless mode together: a wave is over)
+func revive():
+	if alive:
+		return
+	alive = true
+	hp = max_hp
+	dead_t = 0.0
+	ppos = Vector3()
+	pvel = Vector3()
+	push = Vector3()
 
 func heal(n: float):
 	hp = min(max_hp, hp + n)

@@ -6,7 +6,15 @@ extends Node
 # shooting. It goes over the game's own connection to the server (LobbyManager;
 # the server's side is savia_web's src/dungeon.js): where you are is sent ten
 # times a second while you move, and the others' places come back the same
-# way. Only people are shared: each game has its own enemies.
+# way.
+#
+# The enemies are shared too. The server makes one player in each place its
+# host (the one who has been there longest; `host`). The host's game runs the
+# enemies, the stage and the waves (SdPlanet: is_host) and sends them ten
+# times a second (send_world -> the others' SdPlanet.net_world); the others'
+# games draw them and send their hits to the host (send_host -> the host's
+# SdPlanet.net_hit). When the host goes, the next one's game takes over from
+# what it was drawing (SdPlanet.net_role).
 #
 # Without the server (Offline Mode, an old server, no connection, the small
 # test project) none of this does anything and the dungeon is played alone.
@@ -17,7 +25,9 @@ const Gear = preload("res://scripts/siamese/SdGear.gd")
 var game
 var room := ""
 var joined := false
-var others := {} # id -> {node, model, name, av, gun, to, yaw, pitch, t, walk}
+var me := -1 # (your number here: the server's connection id)
+var host := -1 # (whose game runs this place's enemies)
+var others := {} # id -> {node, model, name, av, gun, to, yaw, pitch, t, walk, alive, vel, at}
 var _lm: Node = null
 var _send_t := 0.0
 var _join_t := 0.0
@@ -47,6 +57,44 @@ func status() -> String:
 	if others.empty():
 		return "nobody else is here right now"
 	return "1 other player is here" if others.size() == 1 else "%d other players are here" % others.size()
+
+# does this game run the enemies? (alone, offline, or before the server has answered: yes)
+func is_host() -> bool:
+	return not joined or host < 0 or host == me
+
+# are there other players here
+func crowd() -> bool:
+	return joined and not others.empty()
+
+# the other players, for the enemies to go for: [{id, pos, vel, alive}]
+func people() -> Array:
+	var out := []
+	for id in others:
+		var o = others[id]
+		out.append({"id": int(id), "pos": o.to, "vel": o.vel, "alive": o.alive})
+	return out
+
+func person(id: int):
+	return others.get(id, null)
+
+# the host's world, to everyone else here (or to one of them)
+func send_world(d: Dictionary, to: int = -1):
+	if not joined or not _usable() or not is_host():
+		return
+	var msg := {"type": "sd_w", "d": d}
+	if to >= 0:
+		msg["to"] = to
+	_lm.dungeon_send(msg)
+
+# your hits and pickups, to the host
+func send_host(d: Dictionary):
+	if not joined or not _usable() or is_host():
+		return
+	_lm.dungeon_send({"type": "sd_h", "d": d})
+
+func _scene_call(method: String, args: Array = []):
+	if game != null and game.scene != null and game.scene.has_method(method):
+		game.scene.callv(method, args)
 
 func _me() -> Array:
 	return [stepify(game.ppos.x, 0.01), stepify(game.ppos.y, 0.01), stepify(game.ppos.z, 0.01), stepify(game.yaw, 0.01), stepify(game.pitch, 0.01)]
@@ -109,12 +157,14 @@ func _process(delta: float):
 		var shots: Array = game.fired
 		game.fired = []
 		if joined:
-			var me := _me()
+			var mine := _me()
+			mine.append(1 if game.alive else 0)
 			_still_t += 0.1
-			if me != _last or not shots.empty() or _still_t > 5.0:
-				_last = me
+			if mine != _last or not shots.empty() or _still_t > 5.0:
+				_last = mine
+				mine = mine.slice(0, 4)
 				_still_t = 0.0
-				var msg := {"type": "sd_pos", "p": me}
+				var msg := {"type": "sd_pos", "p": mine, "a": 1 if game.alive else 0}
 				if not shots.empty():
 					var s := []
 					for e in shots:
@@ -172,7 +222,8 @@ func _add(p):
 	node.translation = to
 	node.rotation.y = yaw
 	game.scene.add_child(node)
-	others[id] = {"node": node, "model": model, "name": l.text, "av": av, "gun": String(p.get("gun", "pistol")), "to": to, "yaw": yaw, "pitch": pitch, "t": 0.0, "walk": 0.0}
+	others[id] = {"node": node, "model": model, "name": l.text, "av": av, "gun": String(p.get("gun", "pistol")), "to": to, "yaw": yaw, "pitch": pitch, "t": 0.0, "walk": 0.0,
+		"alive": int(p.get("a", 1)) != 0, "vel": Vector3(), "at": OS.get_ticks_msec()}
 
 func _drop(id: int):
 	if others.has(id):
@@ -191,15 +242,31 @@ func _on_event(msg: Dictionary):
 			_forget()
 			joined = true
 			_last = []
+			me = int(msg.get("you", -1))
+			host = int(msg.get("host", me)) # (an older server has no host: every game runs its own)
 			var list = msg.get("players", [])
 			if list is Array:
 				for p in list:
 					_add(p)
+			_scene_call("net_role")
 		"sd_in":
 			if joined:
 				_add(msg.get("p"))
+				var np = msg.get("p")
+				if np is Dictionary and is_host():
+					_scene_call("net_newcomer", [int(np.get("id", -1))])
 		"sd_out":
 			_drop(int(msg.get("id", -1)))
+		"sd_host":
+			if joined:
+				host = int(msg.get("id", -1))
+				_scene_call("net_role")
+		"sd_w":
+			if joined and not is_host() and msg.get("d") is Dictionary:
+				_scene_call("net_world", [msg.d])
+		"sd_h":
+			if joined and is_host() and msg.get("d") is Dictionary:
+				_scene_call("net_hit", [int(msg.get("from", -1)), msg.d])
 		"sd_look":
 			var id := int(msg.get("id", -1))
 			if others.has(id):
@@ -218,9 +285,16 @@ func _on_event(msg: Dictionary):
 				for e in m:
 					if e is Array and e.size() >= 6 and others.has(int(e[0])):
 						var o2 = others[int(e[0])]
-						o2.to = Vector3(float(e[1]), float(e[2]), float(e[3]))
+						var to2 := Vector3(float(e[1]), float(e[2]), float(e[3]))
+						var now := OS.get_ticks_msec()
+						var gap: float = max(0.05, (now - int(o2.at)) / 1000.0)
+						o2.vel = (to2 - o2.to) / gap if gap < 0.6 else Vector3() # (how fast they go, for the enemies' aim)
+						o2.at = now
+						o2.to = to2
 						o2.yaw = float(e[4])
 						o2.pitch = float(e[5])
+						if e.size() >= 7:
+							o2.alive = int(e[6]) != 0
 			var s = msg.get("s", [])
 			if s is Array:
 				for e2 in s:
