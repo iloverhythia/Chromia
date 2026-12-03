@@ -34,3 +34,4 @@ in scripts/Savia.gd and empties this list.
 - Content Browser maps: the "by" line hovers to show which account uploaded the map (the line itself now names who mapped it).
 - Chromia maps (.chrm): .chrm files in your maps folder (or any map folder you added) now show in the map list; only .sspm files were looked for. Save video and sharing a map from the Content Browser work with them too.
 - Map editor: exporting a Chromia map (made as one, opened from a .chrm, or with lyrics) saves a .chrm even from the Export SSPM button or key, or with the Export setting on Nightly (SSPM). It used to save a .sspm. The export window has a "Chromia map (.chrm)" box to pick either.
+- Map editor: shared maps open again (a script error stopped the editor's shared-maps part from loading).

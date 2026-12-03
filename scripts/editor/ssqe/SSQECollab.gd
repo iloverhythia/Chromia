@@ -293,10 +293,10 @@ func _on_event(msg: Dictionary):
 				up.i = 0
 		"cmap_ready":
 			if up != null and String(up.id) == id:
-				var seed: Dictionary = up
+				var got: Dictionary = up
 				up = null
 				_fill_list()
-				open_shared(id, seed)
+				open_shared(id, got)
 		"cmap_added":
 			var st: Dictionary = page.ed.s if page and page.ed else SSQESettings.load_settings()
 			var text := "%s added you to \"%s\"." % [Globals.s(msg.get("name", "Someone")), Globals.s(msg.get("title", "a map"))]
@@ -459,7 +459,7 @@ func delete_project(id: String):
 
 # ================================================================== opening one
 
-func open_shared(id: String, seed = null):
+func open_shared(id: String, first = null):
 	if not can_collab():
 		return
 	if s != null:
@@ -470,9 +470,9 @@ func open_shared(id: String, seed = null):
 		page.close_project()
 	var p = project_of(id)
 	s = {
-		"id": id, "title": Globals.s(p.get("title", "Shared map")) if p is Dictionary else (String(seed.title) if seed is Dictionary else "Shared map"),
+		"id": id, "title": Globals.s(p.get("title", "Shared map")) if p is Dictionary else (String(first.title) if first is Dictionary else "Shared map"),
 		"mine": false, "ext": "mp3", "size": 0, "v": "", "n": 0, "got_state": false,
-		"phase": "loading", "seed": seed, "song": null, "song_ok": false, "snap": null, "snap_done": null,
+		"phase": "loading", "seed": first, "song": null, "song_ok": false, "snap": null, "snap_done": null,
 		"peers": {}, "order": [], # number -> peer; colors by order in the room
 		"map": null, "synced": {}, "version": -1, "extra": "", "last_p": "", "last_sel": "",
 		"last_send": 0, "last_local": 0, "last_full": 0, "misses": 0, "got_snap": false,
