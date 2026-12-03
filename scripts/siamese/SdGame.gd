@@ -504,6 +504,8 @@ func step(dt: float):
 	yaw -= look.x
 	pitch = clamp(pitch - look.y, -1.45, 1.45)
 	look = Vector2()
+	if alive and bot == null and aimbot_on():
+		_aimbot()
 	hurt_flash = max(0.0, hurt_flash - dt * 1.8)
 	slow_t = max(0.0, slow_t - dt)
 	rapid_t = max(0.0, rapid_t - dt)
@@ -528,6 +530,64 @@ func step(dt: float):
 	if not _rockets.empty():
 		_step_rockets(dt)
 	_coin_snd = max(0.0, _coin_snd - dt)
+
+# --- aimbot (T, or the pause menu): the aim snaps onto the thing to shoot
+# nearest the middle of the screen that the gun can reach and see. With
+# nothing in sight you look around as usual. (Each game runs its own enemies:
+# nobody else's game is changed by it.)
+const AIMBOT_TRIES := 6 # (lines of sight checked a step at most)
+
+func aimbot_on() -> bool:
+	return bool(data.get("aimbot", false))
+
+func toggle_aimbot():
+	data["aimbot"] = not aimbot_on()
+	if hud != null:
+		hud.banner("AIMBOT ON" if aimbot_on() else "AIMBOT OFF", "T turns it " + ("off" if aimbot_on() else "on"), 1.4)
+
+# where to aim at a target: the middle of something tall, else its centre
+func _aim_point(tg) -> Vector3:
+	var balls = tg.get("tballs")
+	if balls is Array and not balls.empty():
+		var b: Array = balls[balls.size() / 2]
+		return Vector3(tg.pos.x, tg.pos.y + float(b[0]), tg.pos.z)
+	return tg.tpos
+
+func _aimbot():
+	if scene == null or shop_on or paused:
+		return
+	var o := eye()
+	var reach: float = gun.get("range", 220.0)
+	var cur := aim_dir()
+	var cands := [] # [score, target, direction, distance]
+	for tg in scene.targets:
+		if tg == null:
+			continue
+		var dd = tg.get("dead")
+		if typeof(dd) == TYPE_BOOL and dd:
+			continue
+		var to: Vector3 = _aim_point(tg) - o
+		var dist: float = to.length()
+		if dist < 0.3 or dist > reach:
+			continue
+		var d: Vector3 = to / dist
+		# (nearest the crosshair first, then the nearer one)
+		cands.append([cur.angle_to(d) * 10.0 + dist * 0.05, tg, d, dist])
+	for _n in range(AIMBOT_TRIES):
+		if cands.empty():
+			return
+		var bi := 0
+		for i in range(1, cands.size()):
+			if float(cands[i][0]) < float(cands[bi][0]):
+				bi = i
+		var c: Array = cands[bi]
+		cands.remove(bi)
+		var res: Dictionary = scene.raycast(o, c[2], float(c[3]) + 1.0)
+		if res.target == c[1]:
+			var d: Vector3 = c[2]
+			yaw = atan2(-d.x, -d.z)
+			pitch = clamp(asin(clamp(d.y, -1.0, 1.0)), -1.45, 1.45)
+			return
 
 func forward() -> Vector3:
 	return Vector3(-sin(yaw), 0, -cos(yaw))
@@ -987,6 +1047,8 @@ func _input(ev):
 			reload()
 		elif sc == KEY_Q:
 			next_gun(1)
+		elif sc == KEY_T:
+			toggle_aimbot()
 		elif sc == KEY_SPACE and hud.talking():
 			hud.next_line()
 		return

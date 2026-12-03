@@ -373,6 +373,7 @@ func show_pause(on: bool):
 	if game.scene_kind == "planet":
 		v.add_child(_btn("BACK TO THE DUNGEON", "_p_hub"))
 	v.add_child(_btn("LEAVE TO CHROMIA", "_p_leave"))
+	v.add_child(_btn("AIMBOT: ON" if game.aimbot_on() else "AIMBOT: OFF", "_p_aimbot"))
 	var sl := Label.new()
 	sl.text = "look speed"
 	sl.align = Label.ALIGN_CENTER
@@ -387,7 +388,7 @@ func show_pause(on: bool):
 	_sens.connect("value_changed", self, "_p_sens")
 	v.add_child(_sens)
 	var help := Label.new()
-	help.text = "drag on the left to walk, on the right to look" if game.touch_mode else "WASD walk    mouse look    click fire    space jump    R reload    Q or wheel: next gun    E use    Esc pause"
+	help.text = "drag on the left to walk, on the right to look" if game.touch_mode else "WASD walk    mouse look    click fire    space jump    R reload    Q or wheel: next gun    E use    T aimbot    Esc pause"
 	help.align = Label.ALIGN_CENTER
 	help.add_font_override("font", _f(14))
 	help.modulate.a = 0.7
@@ -410,6 +411,10 @@ func _p_leave():
 	game.set_paused(false)
 	game.save_now()
 	game.leave()
+
+func _p_aimbot():
+	game.toggle_aimbot()
+	show_pause(true) # (the button says which it is now)
 
 func _p_sens(v: float):
 	game.data.sens = v
