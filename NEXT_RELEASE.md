@@ -16,3 +16,4 @@ in scripts/Savia.gd and empties this list.
 - Computers: stutters in the first seconds of a song started soon after the menu opened (every attempt, for someone retrying a map). The anti-cheat's look at running programs started the moment the menu opened and was still going when the song began. It now waits until the menu has been up for five seconds without a song being started, runs at most every two minutes, and a pass still gets its own fresh check.
 - Map list > Filters: your map folders show at the bottom of the Filters page again (they were there but invisible), and a folder made while the menu is open appears straight away.
 - Something is hidden somewhere in the game. Nobody will tell you where.
+- Map editor: new SCALE TIME button (Patterns, next to SCALE). It stretches or squeezes the selected notes in time by the percent in the box, keeping the first one where it is: 200% doubles the gaps, 50% halves them. Undo works on it.

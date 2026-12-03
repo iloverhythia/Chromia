@@ -981,6 +981,10 @@ static func horizontal_flip(n):
 static func vertical_flip(n):
 	n.y = 2.0 - n.y
 
+# scale in time: the gap from anchor (the first selected note's ms) times s
+static func scale_note_time(n, anchor: int, s: float):
+	n.ms = int(round((n.ms - anchor) * s)) + anchor
+
 static func rotate_note(n, deg: float, clamp_sr: bool):
 	var angle := rad2deg(atan2(n.y - 1.0, n.x - 1.0))
 	var distance := Vector2(n.x - 1.0, n.y - 1.0).length()

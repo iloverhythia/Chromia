@@ -1062,6 +1062,22 @@ func rotate_notes(deg: float):
 func scale_notes(scale: float):
 	map.notes.edit("SCALE %s%%" % SSQEMap.fmt(scale), null, SSQEMap, "scale_note", [scale, bool(s.clampSR)])
 
+# the selected notes stretched (over 100%) or squeezed (under) in time; the
+# first of them stays where it is
+func scale_notes_time(scale: float):
+	var sel: Array = map.notes.selected
+	if sel.size() < 2:
+		toast("SELECT 2 OR MORE NOTES TO SCALE IN TIME")
+		return
+	if scale <= 0:
+		toast("SCALE IN TIME NEEDS A PERCENT OVER 0")
+		return
+	var anchor: int = sel[0].ms
+	for n in sel:
+		if n.ms < anchor:
+			anchor = n.ms
+	map.notes.edit("SCALE TIME %s%%" % SSQEMap.fmt(scale), null, SSQEMap, "scale_note_time", [anchor, scale / 100.0])
+
 func store_nodes():
 	var nodes: Array = map.notes.selected.duplicate()
 	SSQEMap.ObjList._stable_sort(nodes)
