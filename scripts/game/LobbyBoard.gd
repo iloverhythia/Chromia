@@ -97,8 +97,9 @@ func set_board(rows: Array, title: String, footer: String = "", show_continue: b
 		if card.get_index() != i:
 			_rows.move_child(card, i)
 			changed = true
-		changed = _set_text(n.rank, "#%d" % (i + 1)) or changed
-		n.rank.add_color_override("font_color", RANK_COLORS[i] if i < 3 else S.DIM)
+		var place := int(r.get("rank", i + 1)) # (a big lobby: only the top and you are here)
+		changed = _set_text(n.rank, "#%d" % place) or changed
+		n.rank.add_color_override("font_color", RANK_COLORS[place - 1] if place <= 3 else S.DIM)
 		changed = _set_text(n.score, _commas(int(r.score))) or changed
 		changed = _set_text(n.sub, _sub(r)) or changed
 	if changed:
@@ -122,7 +123,7 @@ func _rebuild(rows: Array, results: bool):
 		c.queue_free()
 	_rowmap.clear()
 	for i in rows.size():
-		_row(rows[i], i + 1, results)
+		_row(rows[i], int(rows[i].get("rank", i + 1)), results)
 
 func _row(r: Dictionary, rank: int, results: bool):
 	var card := PanelContainer.new()

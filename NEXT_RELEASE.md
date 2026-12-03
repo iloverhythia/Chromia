@@ -17,3 +17,4 @@ in scripts/Savia.gd and empties this list.
 - Map list > Filters: your map folders show at the bottom of the Filters page again (they were there but invisible), and a folder made while the menu is open appears straight away.
 - Something is hidden somewhere in the game. Nobody will tell you where.
 - Map editor: new SCALE TIME button (Patterns, next to SCALE). It stretches or squeezes the selected notes in time by the percent in the box, keeping the first one where it is: 200% doubles the gaps, 50% halves them. Undo works on it.
+- Multiplayer lobbies hold up to 100 players (were 16). In a big lobby the in-game leaderboard shows the top 10 and you, with your real place, and how many more are playing.

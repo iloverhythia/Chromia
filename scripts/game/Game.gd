@@ -584,11 +584,24 @@ func _update_lobby_score_ui():
 		})
 
 	rows.sort_custom(self, "_sort_lobby_player_stats")
+	# a big lobby (up to 100): the top BOARD_ROWS and you, each with their real place
+	var more := 0
+	if rows.size() > BOARD_ROWS:
+		var top := []
+		for i in rows.size():
+			rows[i]["rank"] = i + 1
+			if i < BOARD_ROWS or rows[i].is_you:
+				top.append(rows[i])
+		more = rows.size() - top.size()
+		rows = top
 
 	# the board in the Online menu's look (LobbyBoard.gd); in VR also on a
 	# panel beside the left grid panel (HUD.gd)
 	var title := "Results" if showing_round_results else "Leaderboard"
 	var footer := _results_countdown_label.text if showing_round_results else ""
+	if more > 0:
+		var more_text := "and %d more player%s" % [more, "" if more == 1 else "s"]
+		footer = more_text if footer == "" else more_text + "  ·  " + footer
 	if flat:
 		_ensure_board()
 		_board.set_board(rows, title, footer, showing_round_results and not Rhythia.vr)
@@ -599,6 +612,7 @@ func _update_lobby_score_ui():
 
 var _board = null # LobbyBoard.gd (on the screen)
 const BOARD_EVERY_MS := 150
+const BOARD_ROWS := 10 # (a bigger lobby shows these and you)
 var _board_built_at := -100000
 # Tab hides / shows the board while playing (when not watching someone: then
 # Tab switches the view, HUD.gd)
