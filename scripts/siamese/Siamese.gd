@@ -162,6 +162,168 @@ const GUNS := [
 		"desc": "Goes through everything in the line.", "look": [0.5, 0.44, 0.026, 2, true, 0, true, Color("2a3550"), Color("4ad0ff")]},
 	{"id": "jarvis", "name": "JARVIS CANNON", "price": 20000, "dmg": 420.0, "gap": 0.55, "mag": 8, "reload": 2.6, "proj": 40.0, "grav": 0.0, "boom": 6.5, "coin": true, "kick": 2.2,
 		"desc": "Fires Jarvis coins. They explode.", "look": [0.4, 0.2, 0.09, 1, true, 2, false, Color("d9a93a"), Color("fff0a0")]},
+	# Eighty more, dearer and stronger one after the other: eight makes (IRON up to
+	# SIAMESE), ten kinds of each. Their prices count on Breckens Upgrades' coin multiplier.
+	{"id": "iron_pistol", "name": "IRON PISTOL", "price": 26000, "dmg": 80.6, "gap": 0.16, "mag": 14, "reload": 1.0,
+		"desc": "A quick sidearm. Plain iron, built to last.", "look": [0.2, 0.06, 0.016, 1, false, 0, false, Color("6a6e78"), Color("2a2c33")]},
+	{"id": "iron_smg", "name": "IRON SMG", "price": 28000, "dmg": 40.3, "gap": 0.07, "mag": 36, "reload": 1.2, "spread": 0.028, "kick": 0.5,
+		"desc": "A hose of small bullets. Plain iron, built to last.", "look": [0.26, 0.09, 0.016, 1, false, 1, false, Color("6a6e78"), Color("2a2c33")]},
+	{"id": "iron_scatter", "name": "IRON SCATTERGUN", "price": 30000, "dmg": 45.4, "pellets": 9, "gap": 0.6, "mag": 7, "reload": 1.7, "spread": 0.085, "range": 48.0, "kick": 2.0,
+		"desc": "Nine pellets a shot. Stand close. Plain iron, built to last.", "look": [0.3, 0.3, 0.026, 1, true, 0, false, Color("6a6e78"), Color("2a2c33")]},
+	{"id": "iron_carbine", "name": "IRON CARBINE", "price": 33000, "dmg": 57.9, "gap": 0.095, "mag": 32, "reload": 1.4, "spread": 0.012, "kick": 0.6,
+		"desc": "Steady and fast. Plain iron, built to last.", "look": [0.36, 0.22, 0.018, 1, true, 1, false, Color("6a6e78"), Color("2a2c33")]},
+	{"id": "iron_repeater", "name": "IRON REPEATER", "price": 35000, "dmg": 75.2, "burst": 3, "gap": 0.36, "mag": 27, "reload": 1.3, "spread": 0.008,
+		"desc": "Three shots on every pull. Plain iron, built to last.", "look": [0.34, 0.24, 0.016, 1, true, 1, false, Color("6a6e78"), Color("2a2c33")]},
+	{"id": "iron_crossbow", "name": "IRON CROSSBOW", "price": 38000, "dmg": 387.0, "gap": 0.8, "mag": 6, "reload": 1.5, "pierce": 3, "bow": true,
+		"desc": "A bolt through four of them. Plain iron, built to last.", "look": [0.34, 0.16, 0.012, 1, true, 0, false, Color("6a6e78"), Color("2a2c33")]},
+	{"id": "iron_rifle", "name": "IRON LONG RIFLE", "price": 41000, "dmg": 477.0, "gap": 0.9, "mag": 6, "reload": 1.9, "pierce": 2, "kick": 2.6,
+		"desc": "One shot, through three of them. Plain iron, built to last.", "look": [0.42, 0.5, 0.016, 1, true, 1, true, Color("6a6e78"), Color("2a2c33")]},
+	{"id": "iron_launcher", "name": "IRON LAUNCHER", "price": 45000, "dmg": 327.0, "gap": 0.8, "mag": 5, "reload": 2.2, "proj": 34.0, "grav": 0.0, "boom": 5.0, "kick": 2.4,
+		"desc": "Flies straight and bursts wide. Plain iron, built to last.", "look": [0.46, 0.2, 0.065, 1, false, 0, true, Color("6a6e78"), Color("2a2c33")]},
+	{"id": "iron_beam", "name": "IRON BEAM", "price": 48000, "dmg": 33.3, "gap": 0.05, "mag": 110, "reload": 1.9, "kick": 0.1, "beam": Color(1.0, 0.8, 0.5),
+		"desc": "A line of light that never misses. Plain iron, built to last.", "look": [0.4, 0.2, 0.02, 1, true, 0, false, Color("6a6e78"), Color("2a2c33")]},
+	{"id": "iron_chaingun", "name": "IRON CHAINGUN", "price": 52000, "dmg": 27.0, "gap": 0.034, "mag": 260, "reload": 3.2, "spread": 0.04, "kick": 0.4,
+		"desc": "Six barrels going round. Plain iron, built to last.", "look": [0.3, 0.42, 0.014, 6, false, 2, false, Color("6a6e78"), Color("2a2c33")]},
+	{"id": "venom_twins", "name": "VENOM TWINS", "price": 56000, "dmg": 70.5, "gap": 0.1, "mag": 28, "reload": 1.4, "dual": true,
+		"desc": "One in each hand. Green, and it stings.", "look": [0.2, 0.06, 0.016, 1, false, 0, false, Color("3a7a2a"), Color("9aff3a")]},
+	{"id": "venom_smg", "name": "VENOM SMG", "price": 61000, "dmg": 53.4, "gap": 0.07, "mag": 36, "reload": 1.2, "spread": 0.028, "kick": 0.5,
+		"desc": "A hose of small bullets. Green, and it stings.", "look": [0.26, 0.09, 0.016, 1, false, 1, false, Color("3a7a2a"), Color("9aff3a")]},
+	{"id": "venom_scatter", "name": "VENOM SCATTERGUN", "price": 66000, "dmg": 60.2, "pellets": 9, "gap": 0.6, "mag": 7, "reload": 1.7, "spread": 0.085, "range": 48.0, "kick": 2.0,
+		"desc": "Nine pellets a shot. Stand close. Green, and it stings.", "look": [0.3, 0.3, 0.026, 2, true, 0, false, Color("3a7a2a"), Color("9aff3a")]},
+	{"id": "venom_carbine", "name": "VENOM CARBINE", "price": 71000, "dmg": 76.7, "gap": 0.095, "mag": 32, "reload": 1.4, "spread": 0.012, "kick": 0.6,
+		"desc": "Steady and fast. Green, and it stings.", "look": [0.36, 0.22, 0.018, 1, true, 1, false, Color("3a7a2a"), Color("9aff3a")]},
+	{"id": "venom_repeater", "name": "VENOM REPEATER", "price": 77000, "dmg": 99.6, "burst": 3, "gap": 0.36, "mag": 27, "reload": 1.3, "spread": 0.008,
+		"desc": "Three shots on every pull. Green, and it stings.", "look": [0.34, 0.24, 0.016, 1, true, 1, false, Color("3a7a2a"), Color("9aff3a")]},
+	{"id": "venom_crossbow", "name": "VENOM CROSSBOW", "price": 83000, "dmg": 512.0, "gap": 0.8, "mag": 6, "reload": 1.5, "pierce": 3, "bow": true,
+		"desc": "A bolt through four of them. Green, and it stings.", "look": [0.34, 0.16, 0.012, 1, true, 0, false, Color("3a7a2a"), Color("9aff3a")]},
+	{"id": "venom_rifle", "name": "VENOM LONG RIFLE", "price": 90000, "dmg": 632.0, "gap": 0.9, "mag": 6, "reload": 1.9, "pierce": 2, "kick": 2.6,
+		"desc": "One shot, through three of them. Green, and it stings.", "look": [0.42, 0.5, 0.016, 1, true, 1, true, Color("3a7a2a"), Color("9aff3a")]},
+	{"id": "venom_launcher", "name": "VENOM LAUNCHER", "price": 97000, "dmg": 433.0, "gap": 0.8, "mag": 5, "reload": 2.2, "proj": 34.0, "grav": 0.0, "boom": 5.25, "kick": 2.4,
+		"desc": "Flies straight and bursts wide. Green, and it stings.", "look": [0.46, 0.2, 0.065, 1, false, 0, true, Color("3a7a2a"), Color("9aff3a")]},
+	{"id": "venom_burner", "name": "VENOM BURNER", "price": 110000, "dmg": 27.9, "gap": 0.04, "mag": 160, "reload": 2.4, "spread": 0.06, "range": 15.0, "pierce": 4, "kick": 0.15, "flame": true,
+		"desc": "Short reach. Burns a whole crowd. Green, and it stings.", "look": [0.36, 0.26, 0.03, 1, false, 2, false, Color("3a7a2a"), Color("9aff3a")]},
+	{"id": "venom_chaingun", "name": "VENOM CHAINGUN", "price": 120000, "dmg": 35.7, "gap": 0.034, "mag": 260, "reload": 3.2, "spread": 0.04, "kick": 0.4,
+		"desc": "Six barrels going round. Green, and it stings.", "look": [0.3, 0.42, 0.014, 6, false, 2, false, Color("3a7a2a"), Color("9aff3a")]},
+	{"id": "frost_pistol", "name": "FROST PISTOL", "price": 130000, "dmg": 141.0, "gap": 0.16, "mag": 14, "reload": 1.0,
+		"desc": "A quick sidearm. Cold to hold.", "look": [0.2, 0.06, 0.016, 1, false, 0, false, Color("cfe8ff"), Color("4ab8ff")]},
+	{"id": "frost_smg", "name": "FROST SMG", "price": 140000, "dmg": 70.7, "gap": 0.07, "mag": 36, "reload": 1.2, "spread": 0.028, "kick": 0.5,
+		"desc": "A hose of small bullets. Cold to hold.", "look": [0.26, 0.09, 0.016, 1, false, 1, false, Color("cfe8ff"), Color("4ab8ff")]},
+	{"id": "frost_scatter", "name": "FROST SCATTERGUN", "price": 150000, "dmg": 79.7, "pellets": 9, "gap": 0.6, "mag": 7, "reload": 1.7, "spread": 0.085, "range": 48.0, "kick": 2.0,
+		"desc": "Nine pellets a shot. Stand close. Cold to hold.", "look": [0.3, 0.3, 0.026, 1, true, 0, false, Color("cfe8ff"), Color("4ab8ff")]},
+	{"id": "frost_carbine", "name": "FROST CARBINE", "price": 160000, "dmg": 102.0, "gap": 0.095, "mag": 32, "reload": 1.4, "spread": 0.012, "kick": 0.6,
+		"desc": "Steady and fast. Cold to hold.", "look": [0.36, 0.22, 0.018, 1, true, 1, false, Color("cfe8ff"), Color("4ab8ff")]},
+	{"id": "frost_repeater", "name": "FROST REPEATER", "price": 170000, "dmg": 132.0, "burst": 3, "gap": 0.36, "mag": 27, "reload": 1.3, "spread": 0.008,
+		"desc": "Three shots on every pull. Cold to hold.", "look": [0.34, 0.24, 0.016, 1, true, 1, false, Color("cfe8ff"), Color("4ab8ff")]},
+	{"id": "frost_crossbow", "name": "FROST CROSSBOW", "price": 180000, "dmg": 678.0, "gap": 0.8, "mag": 6, "reload": 1.5, "pierce": 3, "bow": true,
+		"desc": "A bolt through four of them. Cold to hold.", "look": [0.34, 0.16, 0.012, 1, true, 0, false, Color("cfe8ff"), Color("4ab8ff")]},
+	{"id": "frost_rifle", "name": "FROST LONG RIFLE", "price": 200000, "dmg": 837.0, "gap": 0.9, "mag": 6, "reload": 1.9, "pierce": 2, "kick": 2.6,
+		"desc": "One shot, through three of them. Cold to hold.", "look": [0.42, 0.5, 0.016, 1, true, 1, true, Color("cfe8ff"), Color("4ab8ff")]},
+	{"id": "frost_launcher", "name": "FROST LAUNCHER", "price": 210000, "dmg": 574.0, "gap": 0.8, "mag": 5, "reload": 2.2, "proj": 34.0, "grav": 0.0, "boom": 5.5, "kick": 2.4,
+		"desc": "Flies straight and bursts wide. Cold to hold.", "look": [0.46, 0.2, 0.065, 1, false, 0, true, Color("cfe8ff"), Color("4ab8ff")]},
+	{"id": "frost_beam", "name": "FROST BEAM", "price": 230000, "dmg": 58.4, "gap": 0.05, "mag": 110, "reload": 1.9, "kick": 0.1, "beam": Color(0.5, 0.85, 1.0),
+		"desc": "A line of light that never misses. Cold to hold.", "look": [0.4, 0.2, 0.02, 1, true, 0, false, Color("cfe8ff"), Color("4ab8ff")]},
+	{"id": "frost_chaingun", "name": "FROST CHAINGUN", "price": 250000, "dmg": 47.3, "gap": 0.034, "mag": 260, "reload": 3.2, "spread": 0.04, "kick": 0.4,
+		"desc": "Six barrels going round. Cold to hold.", "look": [0.3, 0.42, 0.014, 6, false, 2, false, Color("cfe8ff"), Color("4ab8ff")]},
+	{"id": "ember_twins", "name": "EMBER TWINS", "price": 270000, "dmg": 124.0, "gap": 0.1, "mag": 28, "reload": 1.4, "dual": true,
+		"desc": "One in each hand. Still glowing from the forge.", "look": [0.2, 0.06, 0.016, 1, false, 0, false, Color("8a2a16"), Color("ff8a2a")]},
+	{"id": "ember_smg", "name": "EMBER SMG", "price": 290000, "dmg": 93.7, "gap": 0.07, "mag": 36, "reload": 1.2, "spread": 0.028, "kick": 0.5,
+		"desc": "A hose of small bullets. Still glowing from the forge.", "look": [0.26, 0.09, 0.016, 1, false, 1, false, Color("8a2a16"), Color("ff8a2a")]},
+	{"id": "ember_scatter", "name": "EMBER SCATTERGUN", "price": 310000, "dmg": 106.0, "pellets": 9, "gap": 0.6, "mag": 7, "reload": 1.7, "spread": 0.085, "range": 48.0, "kick": 2.0,
+		"desc": "Nine pellets a shot. Stand close. Still glowing from the forge.", "look": [0.3, 0.3, 0.026, 2, true, 0, false, Color("8a2a16"), Color("ff8a2a")]},
+	{"id": "ember_carbine", "name": "EMBER CARBINE", "price": 340000, "dmg": 134.0, "gap": 0.095, "mag": 32, "reload": 1.4, "spread": 0.012, "kick": 0.6,
+		"desc": "Steady and fast. Still glowing from the forge.", "look": [0.36, 0.22, 0.018, 1, true, 1, false, Color("8a2a16"), Color("ff8a2a")]},
+	{"id": "ember_repeater", "name": "EMBER REPEATER", "price": 360000, "dmg": 175.0, "burst": 3, "gap": 0.36, "mag": 27, "reload": 1.3, "spread": 0.008,
+		"desc": "Three shots on every pull. Still glowing from the forge.", "look": [0.34, 0.24, 0.016, 1, true, 1, false, Color("8a2a16"), Color("ff8a2a")]},
+	{"id": "ember_crossbow", "name": "EMBER CROSSBOW", "price": 390000, "dmg": 898.0, "gap": 0.8, "mag": 6, "reload": 1.5, "pierce": 3, "bow": true,
+		"desc": "A bolt through four of them. Still glowing from the forge.", "look": [0.34, 0.16, 0.012, 1, true, 0, false, Color("8a2a16"), Color("ff8a2a")]},
+	{"id": "ember_rifle", "name": "EMBER LONG RIFLE", "price": 420000, "dmg": 1109.0, "gap": 0.9, "mag": 6, "reload": 1.9, "pierce": 2, "kick": 2.6,
+		"desc": "One shot, through three of them. Still glowing from the forge.", "look": [0.42, 0.5, 0.016, 1, true, 1, true, Color("8a2a16"), Color("ff8a2a")]},
+	{"id": "ember_launcher", "name": "EMBER LAUNCHER", "price": 460000, "dmg": 760.0, "gap": 0.8, "mag": 5, "reload": 2.2, "proj": 34.0, "grav": 0.0, "boom": 5.75, "kick": 2.4,
+		"desc": "Flies straight and bursts wide. Still glowing from the forge.", "look": [0.46, 0.2, 0.065, 1, false, 0, true, Color("8a2a16"), Color("ff8a2a")]},
+	{"id": "ember_burner", "name": "EMBER BURNER", "price": 500000, "dmg": 48.9, "gap": 0.04, "mag": 160, "reload": 2.4, "spread": 0.06, "range": 17.0, "pierce": 4, "kick": 0.15, "flame": true,
+		"desc": "Short reach. Burns a whole crowd. Still glowing from the forge.", "look": [0.36, 0.26, 0.03, 1, false, 2, false, Color("8a2a16"), Color("ff8a2a")]},
+	{"id": "ember_chaingun", "name": "EMBER CHAINGUN", "price": 540000, "dmg": 62.7, "gap": 0.034, "mag": 260, "reload": 3.2, "spread": 0.04, "kick": 0.4,
+		"desc": "Six barrels going round. Still glowing from the forge.", "look": [0.3, 0.42, 0.014, 6, false, 2, false, Color("8a2a16"), Color("ff8a2a")]},
+	{"id": "storm_pistol", "name": "STORM PISTOL", "price": 580000, "dmg": 248.0, "gap": 0.16, "mag": 14, "reload": 1.0,
+		"desc": "A quick sidearm. It hums before it fires.", "look": [0.2, 0.06, 0.016, 1, false, 0, false, Color("2a3550"), Color("ffe94a")]},
+	{"id": "storm_smg", "name": "STORM SMG", "price": 630000, "dmg": 124.0, "gap": 0.07, "mag": 36, "reload": 1.2, "spread": 0.028, "kick": 0.5,
+		"desc": "A hose of small bullets. It hums before it fires.", "look": [0.26, 0.09, 0.016, 1, false, 1, false, Color("2a3550"), Color("ffe94a")]},
+	{"id": "storm_scatter", "name": "STORM SCATTERGUN", "price": 680000, "dmg": 140.0, "pellets": 9, "gap": 0.6, "mag": 7, "reload": 1.7, "spread": 0.085, "range": 48.0, "kick": 2.0,
+		"desc": "Nine pellets a shot. Stand close. It hums before it fires.", "look": [0.3, 0.3, 0.026, 1, true, 0, false, Color("2a3550"), Color("ffe94a")]},
+	{"id": "storm_carbine", "name": "STORM CARBINE", "price": 730000, "dmg": 178.0, "gap": 0.095, "mag": 32, "reload": 1.4, "spread": 0.012, "kick": 0.6,
+		"desc": "Steady and fast. It hums before it fires.", "look": [0.36, 0.22, 0.018, 1, true, 1, false, Color("2a3550"), Color("ffe94a")]},
+	{"id": "storm_repeater", "name": "STORM REPEATER", "price": 790000, "dmg": 231.0, "burst": 3, "gap": 0.36, "mag": 27, "reload": 1.3, "spread": 0.008,
+		"desc": "Three shots on every pull. It hums before it fires.", "look": [0.34, 0.24, 0.016, 1, true, 1, false, Color("2a3550"), Color("ffe94a")]},
+	{"id": "storm_crossbow", "name": "STORM CROSSBOW", "price": 850000, "dmg": 1190.0, "gap": 0.8, "mag": 6, "reload": 1.5, "pierce": 3, "bow": true,
+		"desc": "A bolt through four of them. It hums before it fires.", "look": [0.34, 0.16, 0.012, 1, true, 0, false, Color("2a3550"), Color("ffe94a")]},
+	{"id": "storm_rifle", "name": "STORM LONG RIFLE", "price": 920000, "dmg": 1469.0, "gap": 0.9, "mag": 6, "reload": 1.9, "pierce": 2, "kick": 2.6,
+		"desc": "One shot, through three of them. It hums before it fires.", "look": [0.42, 0.5, 0.016, 1, true, 1, true, Color("2a3550"), Color("ffe94a")]},
+	{"id": "storm_launcher", "name": "STORM LAUNCHER", "price": 1000000, "dmg": 1007.0, "gap": 0.8, "mag": 5, "reload": 2.2, "proj": 34.0, "grav": 0.0, "boom": 6.0, "kick": 2.4,
+		"desc": "Flies straight and bursts wide. It hums before it fires.", "look": [0.46, 0.2, 0.065, 1, false, 0, true, Color("2a3550"), Color("ffe94a")]},
+	{"id": "storm_beam", "name": "STORM BEAM", "price": 1100000, "dmg": 102.0, "gap": 0.05, "mag": 110, "reload": 1.9, "kick": 0.1, "beam": Color(1.0, 0.95, 0.4),
+		"desc": "A line of light that never misses. It hums before it fires.", "look": [0.4, 0.2, 0.02, 1, true, 0, false, Color("2a3550"), Color("ffe94a")]},
+	{"id": "storm_chaingun", "name": "STORM CHAINGUN", "price": 1200000, "dmg": 83.0, "gap": 0.034, "mag": 260, "reload": 3.2, "spread": 0.04, "kick": 0.4,
+		"desc": "Six barrels going round. It hums before it fires.", "look": [0.3, 0.42, 0.014, 6, false, 2, false, Color("2a3550"), Color("ffe94a")]},
+	{"id": "void_twins", "name": "VOID TWINS", "price": 1300000, "dmg": 217.0, "gap": 0.1, "mag": 28, "reload": 1.4, "dual": true,
+		"desc": "One in each hand. Made of what is behind the gate.", "look": [0.2, 0.06, 0.016, 1, false, 0, false, Color("1a1226"), Color("a04aff")]},
+	{"id": "void_smg", "name": "VOID SMG", "price": 1400000, "dmg": 164.0, "gap": 0.07, "mag": 36, "reload": 1.2, "spread": 0.028, "kick": 0.5,
+		"desc": "A hose of small bullets. Made of what is behind the gate.", "look": [0.26, 0.09, 0.016, 1, false, 1, false, Color("1a1226"), Color("a04aff")]},
+	{"id": "void_scatter", "name": "VOID SCATTERGUN", "price": 1500000, "dmg": 185.0, "pellets": 9, "gap": 0.6, "mag": 7, "reload": 1.7, "spread": 0.085, "range": 48.0, "kick": 2.0,
+		"desc": "Nine pellets a shot. Stand close. Made of what is behind the gate.", "look": [0.3, 0.3, 0.026, 2, true, 0, false, Color("1a1226"), Color("a04aff")]},
+	{"id": "void_carbine", "name": "VOID CARBINE", "price": 1600000, "dmg": 236.0, "gap": 0.095, "mag": 32, "reload": 1.4, "spread": 0.012, "kick": 0.6,
+		"desc": "Steady and fast. Made of what is behind the gate.", "look": [0.36, 0.22, 0.018, 1, true, 1, false, Color("1a1226"), Color("a04aff")]},
+	{"id": "void_repeater", "name": "VOID REPEATER", "price": 1700000, "dmg": 306.0, "burst": 3, "gap": 0.36, "mag": 27, "reload": 1.3, "spread": 0.008,
+		"desc": "Three shots on every pull. Made of what is behind the gate.", "look": [0.34, 0.24, 0.016, 1, true, 1, false, Color("1a1226"), Color("a04aff")]},
+	{"id": "void_crossbow", "name": "VOID CROSSBOW", "price": 1900000, "dmg": 1576.0, "gap": 0.8, "mag": 6, "reload": 1.5, "pierce": 3, "bow": true,
+		"desc": "A bolt through four of them. Made of what is behind the gate.", "look": [0.34, 0.16, 0.012, 1, true, 0, false, Color("1a1226"), Color("a04aff")]},
+	{"id": "void_rifle", "name": "VOID LONG RIFLE", "price": 2000000, "dmg": 1945.0, "gap": 0.9, "mag": 6, "reload": 1.9, "pierce": 2, "kick": 2.6,
+		"desc": "One shot, through three of them. Made of what is behind the gate.", "look": [0.42, 0.5, 0.016, 1, true, 1, true, Color("1a1226"), Color("a04aff")]},
+	{"id": "void_launcher", "name": "VOID LAUNCHER", "price": 2200000, "dmg": 1334.0, "gap": 0.8, "mag": 5, "reload": 2.2, "proj": 34.0, "grav": 0.0, "boom": 6.25, "kick": 2.4,
+		"desc": "Flies straight and bursts wide. Made of what is behind the gate.", "look": [0.46, 0.2, 0.065, 1, false, 0, true, Color("1a1226"), Color("a04aff")]},
+	{"id": "void_burner", "name": "VOID BURNER", "price": 2300000, "dmg": 85.7, "gap": 0.04, "mag": 160, "reload": 2.4, "spread": 0.06, "range": 19.0, "pierce": 4, "kick": 0.15, "flame": true,
+		"desc": "Short reach. Burns a whole crowd. Made of what is behind the gate.", "look": [0.36, 0.26, 0.03, 1, false, 2, false, Color("1a1226"), Color("a04aff")]},
+	{"id": "void_chaingun", "name": "VOID CHAINGUN", "price": 2500000, "dmg": 110.0, "gap": 0.034, "mag": 260, "reload": 3.2, "spread": 0.04, "kick": 0.4,
+		"desc": "Six barrels going round. Made of what is behind the gate.", "look": [0.3, 0.42, 0.014, 6, false, 2, false, Color("1a1226"), Color("a04aff")]},
+	{"id": "royal_pistol", "name": "ROYAL PISTOL", "price": 2700000, "dmg": 435.0, "gap": 0.16, "mag": 14, "reload": 1.0,
+		"desc": "A quick sidearm. White and gold, for show and for war.", "look": [0.2, 0.06, 0.016, 1, false, 0, false, Color("f2f0ea"), Color("d9a93a")]},
+	{"id": "royal_smg", "name": "ROYAL SMG", "price": 3000000, "dmg": 218.0, "gap": 0.07, "mag": 36, "reload": 1.2, "spread": 0.028, "kick": 0.5,
+		"desc": "A hose of small bullets. White and gold, for show and for war.", "look": [0.26, 0.09, 0.016, 1, false, 1, false, Color("f2f0ea"), Color("d9a93a")]},
+	{"id": "royal_scatter", "name": "ROYAL SCATTERGUN", "price": 3200000, "dmg": 245.0, "pellets": 9, "gap": 0.6, "mag": 7, "reload": 1.7, "spread": 0.085, "range": 48.0, "kick": 2.0,
+		"desc": "Nine pellets a shot. Stand close. White and gold, for show and for war.", "look": [0.3, 0.3, 0.026, 1, true, 0, false, Color("f2f0ea"), Color("d9a93a")]},
+	{"id": "royal_carbine", "name": "ROYAL CARBINE", "price": 3500000, "dmg": 312.0, "gap": 0.095, "mag": 32, "reload": 1.4, "spread": 0.012, "kick": 0.6,
+		"desc": "Steady and fast. White and gold, for show and for war.", "look": [0.36, 0.22, 0.018, 1, true, 1, false, Color("f2f0ea"), Color("d9a93a")]},
+	{"id": "royal_repeater", "name": "ROYAL REPEATER", "price": 3700000, "dmg": 406.0, "burst": 3, "gap": 0.36, "mag": 27, "reload": 1.3, "spread": 0.008,
+		"desc": "Three shots on every pull. White and gold, for show and for war.", "look": [0.34, 0.24, 0.016, 1, true, 1, false, Color("f2f0ea"), Color("d9a93a")]},
+	{"id": "royal_crossbow", "name": "ROYAL CROSSBOW", "price": 4000000, "dmg": 2087.0, "gap": 0.8, "mag": 6, "reload": 1.5, "pierce": 3, "bow": true,
+		"desc": "A bolt through four of them. White and gold, for show and for war.", "look": [0.34, 0.16, 0.012, 1, true, 0, false, Color("f2f0ea"), Color("d9a93a")]},
+	{"id": "royal_rifle", "name": "ROYAL LONG RIFLE", "price": 4400000, "dmg": 2576.0, "gap": 0.9, "mag": 6, "reload": 1.9, "pierce": 2, "kick": 2.6,
+		"desc": "One shot, through three of them. White and gold, for show and for war.", "look": [0.42, 0.5, 0.016, 1, true, 1, true, Color("f2f0ea"), Color("d9a93a")]},
+	{"id": "royal_launcher", "name": "ROYAL LAUNCHER", "price": 4700000, "dmg": 1767.0, "gap": 0.8, "mag": 5, "reload": 2.2, "proj": 34.0, "grav": 0.0, "boom": 6.5, "kick": 2.4,
+		"desc": "Flies straight and bursts wide. White and gold, for show and for war.", "look": [0.46, 0.2, 0.065, 1, false, 0, true, Color("f2f0ea"), Color("d9a93a")]},
+	{"id": "royal_beam", "name": "ROYAL BEAM", "price": 5100000, "dmg": 180.0, "gap": 0.05, "mag": 110, "reload": 1.9, "kick": 0.1, "beam": Color(1.0, 0.85, 0.4),
+		"desc": "A line of light that never misses. White and gold, for show and for war.", "look": [0.4, 0.2, 0.02, 1, true, 0, false, Color("f2f0ea"), Color("d9a93a")]},
+	{"id": "royal_chaingun", "name": "ROYAL CHAINGUN", "price": 5500000, "dmg": 146.0, "gap": 0.034, "mag": 260, "reload": 3.2, "spread": 0.04, "kick": 0.4,
+		"desc": "Six barrels going round. White and gold, for show and for war.", "look": [0.3, 0.42, 0.014, 6, false, 2, false, Color("f2f0ea"), Color("d9a93a")]},
+	{"id": "siamese_twins", "name": "SIAMESE TWINS", "price": 5900000, "dmg": 380.0, "gap": 0.1, "mag": 28, "reload": 1.4, "dual": true,
+		"desc": "One in each hand. The dungeon's own. Nothing is better.", "look": [0.2, 0.06, 0.016, 1, false, 0, false, Color("e8d8b8"), Color("3a2a22")]},
+	{"id": "siamese_smg", "name": "SIAMESE SMG", "price": 6400000, "dmg": 288.0, "gap": 0.07, "mag": 36, "reload": 1.2, "spread": 0.028, "kick": 0.5,
+		"desc": "A hose of small bullets. The dungeon's own. Nothing is better.", "look": [0.26, 0.09, 0.016, 1, false, 1, false, Color("e8d8b8"), Color("3a2a22")]},
+	{"id": "siamese_scatter", "name": "SIAMESE SCATTERGUN", "price": 6900000, "dmg": 325.0, "pellets": 9, "gap": 0.6, "mag": 7, "reload": 1.7, "spread": 0.085, "range": 48.0, "kick": 2.0,
+		"desc": "Nine pellets a shot. Stand close. The dungeon's own. Nothing is better.", "look": [0.3, 0.3, 0.026, 2, true, 0, false, Color("e8d8b8"), Color("3a2a22")]},
+	{"id": "siamese_carbine", "name": "SIAMESE CARBINE", "price": 7500000, "dmg": 414.0, "gap": 0.095, "mag": 32, "reload": 1.4, "spread": 0.012, "kick": 0.6,
+		"desc": "Steady and fast. The dungeon's own. Nothing is better.", "look": [0.36, 0.22, 0.018, 1, true, 1, false, Color("e8d8b8"), Color("3a2a22")]},
+	{"id": "siamese_repeater", "name": "SIAMESE REPEATER", "price": 8100000, "dmg": 538.0, "burst": 3, "gap": 0.36, "mag": 27, "reload": 1.3, "spread": 0.008,
+		"desc": "Three shots on every pull. The dungeon's own. Nothing is better.", "look": [0.34, 0.24, 0.016, 1, true, 1, false, Color("e8d8b8"), Color("3a2a22")]},
+	{"id": "siamese_crossbow", "name": "SIAMESE CROSSBOW", "price": 8800000, "dmg": 2765.0, "gap": 0.8, "mag": 6, "reload": 1.5, "pierce": 3, "bow": true,
+		"desc": "A bolt through four of them. The dungeon's own. Nothing is better.", "look": [0.34, 0.16, 0.012, 1, true, 0, false, Color("e8d8b8"), Color("3a2a22")]},
+	{"id": "siamese_rifle", "name": "SIAMESE LONG RIFLE", "price": 9500000, "dmg": 3412.0, "gap": 0.9, "mag": 6, "reload": 1.9, "pierce": 2, "kick": 2.6,
+		"desc": "One shot, through three of them. The dungeon's own. Nothing is better.", "look": [0.42, 0.5, 0.016, 1, true, 1, true, Color("e8d8b8"), Color("3a2a22")]},
+	{"id": "siamese_launcher", "name": "SIAMESE LAUNCHER", "price": 10000000, "dmg": 2340.0, "gap": 0.8, "mag": 5, "reload": 2.2, "proj": 34.0, "grav": 0.0, "boom": 6.75, "kick": 2.4,
+		"desc": "Flies straight and bursts wide. The dungeon's own. Nothing is better.", "look": [0.46, 0.2, 0.065, 1, false, 0, true, Color("e8d8b8"), Color("3a2a22")]},
+	{"id": "siamese_burner", "name": "SIAMESE BURNER", "price": 11000000, "dmg": 150.0, "gap": 0.04, "mag": 160, "reload": 2.4, "spread": 0.06, "range": 21.0, "pierce": 4, "kick": 0.15, "flame": true,
+		"desc": "Short reach. Burns a whole crowd. The dungeon's own. Nothing is better.", "look": [0.36, 0.26, 0.03, 1, false, 2, false, Color("e8d8b8"), Color("3a2a22")]},
+	{"id": "siamese_chaingun", "name": "SIAMESE CHAINGUN", "price": 12000000, "dmg": 193.0, "gap": 0.034, "mag": 260, "reload": 3.2, "spread": 0.04, "kick": 0.4,
+		"desc": "Six barrels going round. The dungeon's own. Nothing is better.", "look": [0.3, 0.42, 0.014, 6, false, 2, false, Color("e8d8b8"), Color("3a2a22")]},
 ]
 
 # The avatars of the shop: what the others see you as. The first is free: the
@@ -224,6 +386,76 @@ static func gun(id: String) -> Dictionary:
 		if g.id == id:
 			return g
 	return GUNS[0]
+
+# Breckens Upgrades (the stall with the cat): each is bought a level at a time,
+# for good, and works with every gun. A level costs base x grow^(the level you
+# have), rounded.
+#   dmg     damage x1.10 a level            coin   Jarvis coins x1.20 a level
+#   speed   +4% walking a level             aim    shots 12% straighter, the gun 12% steadier, what it throws 5% faster
+#   reload  5% quicker a level              rate   3% less wait between shots
+#   mag     +10% bullets a level            hp     +15 health a level
+#   regen   health comes back 30% faster and 0.3 s sooner
+const UPGRADES := [
+	{"id": "dmg", "name": "DAMAGE", "max": 30, "base": 400, "grow": 1.3, "desc": "Every gun you have hits harder."},
+	{"id": "coin", "name": "COIN MULTI", "max": 25, "base": 500, "grow": 1.32, "desc": "More Jarvis coins from everything."},
+	{"id": "speed", "name": "SPEED", "max": 15, "base": 300, "grow": 1.5, "desc": "You walk faster."},
+	{"id": "aim", "name": "AIM SPEED", "max": 10, "base": 300, "grow": 1.6, "desc": "Shots go straighter, the gun settles sooner, and what it throws flies faster."},
+	{"id": "reload", "name": "RELOAD", "max": 15, "base": 350, "grow": 1.5, "desc": "Reloading takes less time."},
+	{"id": "rate", "name": "FIRE RATE", "max": 15, "base": 600, "grow": 1.55, "desc": "Less waiting between shots."},
+	{"id": "mag", "name": "MAGAZINE", "max": 10, "base": 400, "grow": 1.7, "desc": "More bullets before a reload."},
+	{"id": "hp", "name": "HEALTH", "max": 20, "base": 250, "grow": 1.4, "desc": "More health."},
+	{"id": "regen", "name": "HEALING", "max": 10, "base": 400, "grow": 1.7, "desc": "Health comes back sooner and faster."},
+]
+
+# Jarv a Punch (the machine in the hall): a gun you own, made stronger, up to
+# ten times. Each time: damage x1.25 and a tenth more in the magazine. It costs
+# a quarter of the gun's price (of 2,000 at least), and x1.35 more each time.
+const PUNCH_MAX := 10
+const PUNCH_DMG := 1.25
+const ROMAN := ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
+
+static func upgrade(id: String) -> Dictionary:
+	for u in UPGRADES:
+		if u.id == id:
+			return u
+	return UPGRADES[0]
+
+# a price with two leading digits and the rest noughts (12,345 -> 12,000)
+static func _round_price(v: float) -> int:
+	var e := 1.0
+	while v / e >= 100.0:
+		e *= 10.0
+	return int(round(v / e) * e)
+
+static func up_price(id: String, level: int) -> int:
+	var u := upgrade(id)
+	return _round_price(float(u.base) * pow(float(u.grow), level))
+
+static func punch_price(gun_id: String, level: int) -> int:
+	return _round_price(max(2000.0, float(gun(gun_id).price)) * 0.25 * pow(1.35, level))
+
+# what an upgrade is worth at a level (a multiplier; for "hp" the health added)
+static func up_value(id: String, level: int) -> float:
+	match id:
+		"dmg":
+			return pow(1.1, level)
+		"coin":
+			return pow(1.2, level)
+		"speed":
+			return 1.0 + 0.04 * level
+		"aim":
+			return pow(0.88, level)
+		"reload":
+			return pow(0.95, level)
+		"rate":
+			return pow(0.97, level)
+		"mag":
+			return 1.0 + 0.1 * level
+		"hp":
+			return 15.0 * level
+		"regen":
+			return 1.0 + 0.3 * level
+	return 1.0
 
 static func avatar(id: String) -> Dictionary:
 	for a in AVATARS:

@@ -57,6 +57,7 @@ var ammo := 12
 var burst_left := 0
 var burst_t := 0.0
 var shop_on := false
+var shop_kind := "shop" # which window is open: "shop" (guns, avatars), "ups" (Breckens Upgrades), "punch" (Jarv a Punch)
 var net = null # (the other players: SdNet.gd)
 # Solo or multiplayer: asked when the dungeon opens (hud.show_mode, pick_mode).
 # Solo: nobody else, your own stage and wave in each world, kept in your save.
@@ -322,9 +323,23 @@ func _load():
 		if not (pg[i] is Dictionary) or int(pg[i].get("stage", -1)) != int(data.stage[i]):
 			pg[i] = null
 	data["prog"] = pg
-	gun = Siamese.gun(data.gun)
+	# Breckens Upgrades (a level each) and Jarv a Punch (a level for each gun you own)
+	var ups := {}
+	var had = data.get("ups")
+	for u in Siamese.UPGRADES:
+		ups[u.id] = int(clamp(int(had.get(u.id, 0)) if had is Dictionary else 0, 0, int(u.max)))
+	data["ups"] = ups
+	var punch := {}
+	had = data.get("punch")
+	if had is Dictionary:
+		for id in data.guns:
+			var lv := int(clamp(int(had.get(id, 0)), 0, Siamese.PUNCH_MAX))
+			if lv > 0:
+				punch[id] = lv
+	data["punch"] = punch
+	gun = gun_now(data.gun)
 	if gun.get("admin", false) and not cheats_ok():
-		gun = Siamese.GUNS[0]
+		gun = gun_now(Siamese.GUNS[0].id)
 	ammo = int(gun.mag)
 
 func save_now():
@@ -337,9 +352,12 @@ func save_now():
 
 # --- coins, and what they buy -----------------------------------------------------
 
-func add_coins(n: int):
+# (`raw`: as given, without Breckens Upgrades' coin multiplier)
+func add_coins(n: int, raw: bool = false):
 	if n <= 0:
 		return
+	if not raw:
+		n = int(round(n * up_mul("coin")))
 	data.coins += n
 	data.earned += n
 	if hud != null:
@@ -354,6 +372,10 @@ func owns(what: String, id: String) -> bool:
 # buys it (if it is not yours yet and you can pay) and takes it in hand / puts it on.
 # -> "" when done, or why not
 func take(what: String, id: String) -> String:
+	if what == "up":
+		return _take_up(id)
+	if what == "punch":
+		return _take_punch(id)
 	var it: Dictionary = Siamese.gun(id) if what == "gun" else Siamese.avatar(id)
 	if it.id != id:
 		return "There is no such thing."
@@ -372,10 +394,93 @@ func take(what: String, id: String) -> String:
 		net.changed()
 	return ""
 
+# --- Breckens Upgrades, and Jarv a Punch --------------------------------------------
+
+func up(id: String) -> int:
+	var u = data.get("ups")
+	return int(u.get(id, 0)) if u is Dictionary else 0
+
+func up_mul(id: String) -> float:
+	return Siamese.up_value(id, up(id))
+
+func punched(gun_id: String) -> int:
+	var u = data.get("punch")
+	return int(u.get(gun_id, 0)) if u is Dictionary else 0
+
+# The gun as it is in your hand: the shop's gun with its Jarv a Punch levels
+# and Breckens Upgrades counted in. (`gun` is always one of these.)
+func gun_now(id: String) -> Dictionary:
+	var G: Dictionary = Siamese.gun(id).duplicate()
+	var lv := 0 if G.get("admin", false) else punched(String(G.id))
+	G["dmg"] = float(G.dmg) * pow(Siamese.PUNCH_DMG, lv) * up_mul("dmg")
+	G["gap"] = float(G.gap) * up_mul("rate")
+	G["mag"] = int(ceil(float(G.mag) * up_mul("mag") * (1.0 + 0.1 * lv)))
+	G["reload"] = float(G.reload) * up_mul("reload")
+	var steady := up_mul("aim")
+	if G.has("spread"):
+		G["spread"] = float(G.spread) * steady
+	G["kick"] = float(G.get("kick", 1.0)) * steady
+	if G.has("proj"):
+		G["proj"] = float(G.proj) * (1.0 + 0.05 * up("aim"))
+	if lv > 0:
+		G["punch"] = lv
+		G["name"] = "JARV'D %s %s" % [String(G.name), Siamese.ROMAN[lv]]
+	return G
+
+func _max_hp() -> float:
+	return 100.0 + 10.0 * keis_owned() + up_mul("hp")
+
+# after an upgrade or a punch: what is in your hand is counted again
+func _regun(remodel: bool = false):
+	var id := String(gun.id)
+	gun = gun_now(id)
+	ammo = int(gun.mag)
+	reload_t = 0.0
+	if remodel and not headless and cam != null:
+		_make_gun()
+	var was := max_hp
+	max_hp = _max_hp()
+	hp = min(max_hp, hp + max(0.0, max_hp - was))
+
+func _take_up(id: String) -> String:
+	var U := Siamese.upgrade(id)
+	if U.id != id:
+		return "There is no such thing."
+	var lv := up(id)
+	if lv >= int(U.max):
+		return "It is as high as it goes."
+	var cost := Siamese.up_price(id, lv)
+	if int(data.coins) < cost:
+		return "You need %d more Jarvis coins." % (cost - int(data.coins))
+	data.coins -= cost
+	data.ups[id] = lv + 1
+	sfx("unlock", -3.0, 1.0 + 0.03 * lv)
+	_regun()
+	save_now()
+	return ""
+
+func _take_punch(id: String) -> String:
+	if Siamese.gun(id).id != id or Siamese.gun(id).get("admin", false) or not owns("gun", id):
+		return "That gun is not yours."
+	var lv := punched(id)
+	if lv >= Siamese.PUNCH_MAX:
+		return "It is as high as it goes."
+	var cost := Siamese.punch_price(id, lv)
+	if int(data.coins) < cost:
+		return "You need %d more Jarvis coins." % (cost - int(data.coins))
+	data.coins -= cost
+	data.punch[id] = lv + 1
+	sfx("unlock", -2.0, 0.6)
+	sfx("zap", -6.0, 0.5)
+	if String(gun.id) == id:
+		_regun(true)
+	save_now()
+	return ""
+
 func set_gun(id: String):
-	gun = Siamese.gun(id)
+	gun = gun_now(id)
 	if gun.get("admin", false) and not cheats_ok():
-		gun = Siamese.GUNS[0]
+		gun = gun_now(Siamese.GUNS[0].id)
 	data.gun = gun.id
 	ammo = int(gun.mag)
 	reload_t = 0.0
@@ -405,15 +510,17 @@ func next_gun(dir: int = 1):
 	if net != null:
 		net.changed()
 
-func open_shop(on: bool = true):
+func open_shop(on: bool = true, kind: String = "shop"):
 	if shop_on == on or _closing or headless:
 		return
 	shop_on = on
+	if on:
+		shop_kind = kind
 	in_fire = false
 	in_move = Vector2()
 	in_jump = false
 	_keys.clear()
-	hud.show_shop(on)
+	hud.show_shop(on, shop_kind)
 	_grab(not on)
 	if not on:
 		save_now()
@@ -466,7 +573,7 @@ func _set_scene(s, kind: String, i: int):
 	pvel = Vector3()
 	push = Vector3()
 	vy = 0.0
-	max_hp = 100.0 + 10.0 * keis_owned()
+	max_hp = _max_hp()
 	hp = max_hp
 	alive = true
 	ammo = int(gun.mag)
@@ -551,8 +658,9 @@ func step(dt: float):
 		_move(dt)
 		_gun_step(dt)
 		unhurt_t += dt
-		if unhurt_t > 5.0 and hp < max_hp:
-			hp = min(max_hp, hp + 4.0 * dt)
+		var mend := up("regen")
+		if unhurt_t > 5.0 - 0.3 * mend and hp < max_hp:
+			hp = min(max_hp, hp + 4.0 * (1.0 + 0.3 * mend) * dt)
 	else:
 		dead_t += dt
 		# (endless mode together: down until the wave is over: SdPlanet.hold_dead)
@@ -620,7 +728,7 @@ func toggle_aimbot():
 # the CHEATS page's buttons
 func cheat_coins(n: int):
 	if cheats_ok():
-		add_coins(n)
+		add_coins(n, true)
 
 func cheat_dj_gun():
 	if cheats_ok():
@@ -702,7 +810,7 @@ func _move(dt: float):
 	if want.length() > 1.0:
 		want = want.normalized()
 	var fast := cheat_num("speed", 1.0, 6.0)
-	want *= SPEED * fast * (0.7 if slow_t > 0.0 else 1.0)
+	want *= SPEED * fast * up_mul("speed") * (0.7 if slow_t > 0.0 else 1.0)
 	var acc: float = (lerp(70.0, 7.0, scene.slip) if grounded else 16.0) * fast
 	var flying := cheat_on("fly")
 	if flying:
@@ -1133,8 +1241,15 @@ func _show(delta: float):
 	if not alive:
 		e.y = max(0.35, e.y - dead_t * 1.6)
 	e.y += sin(bob) * 0.035
-	cam.translation = e
-	cam.rotation = Vector3(pitch + min(recoil, 1.5) * 0.018, yaw, 0.2 * min(1.0, dead_t) if not alive else 0.0)
+	var viewing: bool = shop_on and scene != null and scene.has_method("shop_view")
+	if viewing:
+		# (a shop: looking at the stand, the stall or the machine where what you picked is shown.
+		# Not after setting the rotation: the engine would then keep that rotation and only take the place.)
+		var _was := cam.transform
+		cam.global_transform = scene.shop_view()
+	else:
+		cam.translation = e
+		cam.rotation = Vector3(pitch + min(recoil, 1.5) * 0.018, yaw, 0.2 * min(1.0, dead_t) if not alive else 0.0)
 	var dip: float = sin(clamp(reload_t / float(gun.reload), 0.0, 1.0) * PI)
 	var rc: float = min(recoil, 1.6)
 	_gun.translation = Vector3(0.15, -0.135 - dip * 0.2 + sin(bob) * 0.005, -0.36 + rc * 0.05)
@@ -1142,9 +1257,6 @@ func _show(delta: float):
 	if _gun_model != null and int(gun.look[3]) > 2:
 		_gun_model.rotation.z += delta * (24.0 if in_fire and reload_t <= 0.0 else 3.0) # (the barrels go round)
 	_gun.visible = alive and not shop_on
-	if shop_on and scene != null and scene.has_method("shop_view"):
-		# (the shop: looking at the stand where what you picked is shown)
-		cam.global_transform = scene.shop_view()
 	if _flash.visible and (recoil < 0.72 * float(gun.get("kick", 1.0)) or _flash_light.light_energy < 1.0):
 		_flash.visible = false
 	_flash_light.light_energy = max(0.0, _flash_light.light_energy - delta * 22.0)

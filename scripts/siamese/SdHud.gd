@@ -27,6 +27,8 @@ var _back_btn: Button = null
 var _coin_pop := [0, 0.0] # the coins just earned, and how long they are still shown
 var _shop: Control = null
 var _shop_tab := "gun"
+var _shop_kind := "shop"
+var _shop_scroll: ScrollContainer = null
 var _shop_sel := ""
 var _shop_rows := {}
 var _shop_box: VBoxContainer = null
@@ -667,13 +669,25 @@ func _small_btn(text: String, method: String, binds: Array = []) -> Button:
 	b.connect("pressed", self, method, binds)
 	return b
 
-func show_shop(on: bool):
+func show_shop(on: bool, kind: String = "shop"):
 	if _shop != null:
 		_shop.queue_free()
 		_shop = null
 		_shop_rows = {}
 	if not on:
 		return
+	_shop_kind = kind
+	if kind == "ups":
+		_shop_tab = "up"
+	elif kind == "punch":
+		_shop_tab = "punch"
+	elif _shop_tab != "avatar":
+		_shop_tab = "gun"
+	var tint := Color("ffd23c")
+	if kind == "ups":
+		tint = Color("cdb8ff")
+	elif kind == "punch":
+		tint = Color("ff8ae6")
 	k = max(0.3, rect_size.y / 720.0)
 	_shop = Control.new()
 	_shop.anchor_right = 1.0
@@ -685,7 +699,7 @@ func show_shop(on: bool):
 	panel.anchor_right = 0.47
 	panel.anchor_top = 0.03
 	panel.anchor_bottom = 0.97
-	panel.add_stylebox_override("panel", _flat(Color(0.04, 0.03, 0.06, 0.93), Color("ffd23c")))
+	panel.add_stylebox_override("panel", _flat(Color(0.04, 0.03, 0.06, 0.93), tint))
 	_shop.add_child(panel)
 	var v := VBoxContainer.new()
 	v.add_constant_override("separation", int(8 * k))
@@ -693,10 +707,11 @@ func show_shop(on: bool):
 	var top := HBoxContainer.new()
 	v.add_child(top)
 	var t := Label.new()
-	t.text = "JARVIS SHOP"
-	t.add_font_override("font", _f(30, true))
-	t.add_color_override("font_color", Color("ffd23c"))
+	t.text = {"ups": "BRECKENS UPGRADES", "punch": "JARV A PUNCH"}.get(kind, "JARVIS SHOP")
+	t.add_font_override("font", _f(30 if kind == "shop" else 26, true))
+	t.add_color_override("font_color", tint)
 	t.size_flags_horizontal = SIZE_EXPAND_FILL
+	t.clip_text = true
 	top.add_child(t)
 	var ci := TextureRect.new()
 	ci.texture = game.art.coin
@@ -712,16 +727,35 @@ func show_shop(on: bool):
 	tabs.add_constant_override("separation", int(8 * k))
 	v.add_child(tabs)
 	_shop_tabs = {}
-	for pair in [["gun", "GUNS"], ["avatar", "AVATARS"]]:
-		var tb := _small_btn(pair[1], "_shop_tab_to", [pair[0]])
-		tb.size_flags_horizontal = SIZE_EXPAND_FILL
-		tabs.add_child(tb)
-		_shop_tabs[pair[0]] = tb
+	if kind == "shop":
+		for pair in [["gun", "GUNS"], ["avatar", "AVATARS"]]:
+			var tb := _small_btn(pair[1], "_shop_tab_to", [pair[0]])
+			tb.size_flags_horizontal = SIZE_EXPAND_FILL
+			tabs.add_child(tb)
+			_shop_tabs[pair[0]] = tb
+	else:
+		# (who you are talking to, and what he or it has to say)
+		if kind == "ups":
+			var who := TextureRect.new()
+			who.texture = game.art.brecken_flat
+			who.expand = true
+			who.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			who.rect_min_size = Vector2(58, 74) * k
+			tabs.add_child(who)
+		var say := Label.new()
+		say.autowrap = true
+		say.size_flags_horizontal = SIZE_EXPAND_FILL
+		say.valign = Label.VALIGN_CENTER
+		say.add_font_override("font", _f(15))
+		say.add_color_override("font_color", Color(1, 1, 1, 0.8))
+		say.text = "Brecken: \"What you buy from me you keep, and it works with every gun.\"" if kind == "ups" else "Put in a gun you own. It comes out stronger: x%s damage and a tenth more in the magazine, up to %d times." % [str(Siamese.PUNCH_DMG), Siamese.PUNCH_MAX]
+		tabs.add_child(say)
 	tabs.add_child(_small_btn("CLOSE", "_shop_close"))
 	var sc := ScrollContainer.new()
 	sc.size_flags_vertical = SIZE_EXPAND_FILL
 	sc.scroll_horizontal_enabled = false
 	v.add_child(sc)
+	_shop_scroll = sc
 	_shop_box = VBoxContainer.new()
 	_shop_box.size_flags_horizontal = SIZE_EXPAND_FILL
 	_shop_box.add_constant_override("separation", int(5 * k))
@@ -738,7 +772,19 @@ func show_shop(on: bool):
 	_shop_fill()
 
 func _shop_items() -> Array:
-	return Siamese.GUNS if _shop_tab == "gun" else Siamese.AVATARS
+	match _shop_tab:
+		"gun":
+			return Siamese.GUNS
+		"up":
+			return Siamese.UPGRADES
+		"punch":
+			# (only the guns that are yours)
+			var mine := []
+			for g in Siamese.GUNS:
+				if game.owns("gun", String(g.id)):
+					mine.append(g)
+			return mine
+	return Siamese.AVATARS
 
 func _shop_fill():
 	for c in _shop_box.get_children():
@@ -765,22 +811,81 @@ func _shop_fill():
 		b.add_child(r)
 		_shop_box.add_child(b)
 		_shop_rows[String(it.id)] = [b, r]
-	_shop_pick(String(game.gun.id) if _shop_tab == "gun" else String(game.data.avatar))
+	match _shop_tab:
+		"gun", "punch":
+			_shop_pick(String(game.gun.id) if _shop_rows.has(String(game.gun.id)) else String(Siamese.GUNS[0].id))
+		"up":
+			_shop_pick(_shop_sel if _shop_rows.has(_shop_sel) else String(Siamese.UPGRADES[0].id))
+		_:
+			_shop_pick(String(game.data.avatar))
+	# (a long list opens at what is picked, not at its top)
+	_shop_to_sel()
+
+func _shop_to_sel():
+	var box := _shop_box
+	# (two frames: the rows have their places only once they were laid out)
+	yield(get_tree(), "idle_frame")
+	yield(get_tree(), "idle_frame")
+	if _shop == null or box != _shop_box or not is_instance_valid(box) or not _shop_rows.has(_shop_sel):
+		return
+	var row: Control = _shop_rows[_shop_sel][0]
+	if not is_instance_valid(row):
+		return
+	_shop_scroll.scroll_vertical = int(max(0.0, row.rect_position.y - (_shop_scroll.rect_size.y - row.rect_size.y) * 0.5))
 
 func _shop_worn() -> String:
+	if _shop_tab == "up" or _shop_tab == "punch":
+		return ""
 	return String(game.gun.id) if _shop_tab == "gun" else String(game.data.avatar)
+
+# what a thing costs now (-1: nothing more to buy of it), and whether it is yours
+func _shop_price(it: Dictionary) -> int:
+	var id := String(it.id)
+	if _shop_tab == "up":
+		return -1 if game.up(id) >= int(it.max) else Siamese.up_price(id, game.up(id))
+	if _shop_tab == "punch":
+		return -1 if game.punched(id) >= Siamese.PUNCH_MAX else Siamese.punch_price(id, game.punched(id))
+	return -1 if game.owns(_shop_tab, id) else int(it.price)
+
+# an upgrade's worth at a level, in words
+static func _up_words(id: String, level: int) -> String:
+	var v := Siamese.up_value(id, level)
+	match id:
+		"dmg":
+			return "damage x%.2f" % v
+		"coin":
+			return "coins x%.2f" % v
+		"speed":
+			return "speed +%d%%" % int(round((v - 1.0) * 100.0))
+		"aim":
+			return "%d%% steadier" % int(round((1.0 - v) * 100.0))
+		"reload":
+			return "reload %d%% quicker" % int(round((1.0 - v) * 100.0))
+		"rate":
+			return "fires %d%% faster" % int(round((1.0 / v - 1.0) * 100.0))
+		"mag":
+			return "magazine +%d%%" % int(round((v - 1.0) * 100.0))
+		"hp":
+			return "health +%d" % int(v)
+		"regen":
+			return "heals %d%% faster" % int(round((v - 1.0) * 100.0))
+	return ""
 
 func _shop_pick(id: String):
 	_shop_sel = id
 	var worn := _shop_worn()
-	_shop_coins.text = " " + _commas(int(game.data.coins))
+	var coins := int(game.data.coins)
+	_shop_coins.text = " " + _commas(coins)
 	for key in _shop_tabs:
 		_shop_tabs[key].add_color_override("font_color", Color("ffd23c") if key == _shop_tab else Color(1, 1, 1, 0.7))
+	var levels: bool = _shop_tab == "up" or _shop_tab == "punch"
 	var sel := {}
 	for it in _shop_items():
-		var row: Array = _shop_rows[String(it.id)]
-		var mine: bool = game.owns(_shop_tab, String(it.id))
-		var here: bool = String(it.id) == id
+		var iid := String(it.id)
+		var row: Array = _shop_rows[iid]
+		var price := _shop_price(it)
+		var mine: bool = price < 0 if not levels else true
+		var here: bool = iid == id
 		if here:
 			sel = it
 		var border := Color("ffd23c") if here else Color(1, 1, 1, 0.14)
@@ -788,19 +893,42 @@ func _shop_pick(id: String):
 		for nm in ["normal", "hover", "pressed"]:
 			row[0].add_stylebox_override(nm, _flat(bg.lightened(0.08) if nm == "hover" else bg, border))
 		row[0].add_color_override("font_color", Color(1, 1, 1) if mine else Color(1, 1, 1, 0.75))
-		if String(it.id) == worn:
+		if levels:
+			var lv: int = game.up(iid) if _shop_tab == "up" else game.punched(iid)
+			var top_lv: int = int(it.max) if _shop_tab == "up" else Siamese.PUNCH_MAX
+			if price < 0:
+				row[1].text = "%d / %d   MAX" % [lv, top_lv]
+				row[1].add_color_override("font_color", Color("4dff6a"))
+			else:
+				row[1].text = "%d / %d   %s" % [lv, top_lv, _commas(price)]
+				row[1].add_color_override("font_color", Color("ffd23c") if coins >= price else Color("ff6a5a"))
+		elif iid == worn:
 			row[1].text = "IN HAND" if _shop_tab == "gun" else "WEARING"
 			row[1].add_color_override("font_color", Color("4dff6a"))
 		elif mine:
-			row[1].text = "yours"
+			var lv2: int = game.punched(iid) if _shop_tab == "gun" else 0
+			row[1].text = "yours" if lv2 == 0 else "yours, jarv'd %s" % Siamese.ROMAN[lv2]
 			row[1].add_color_override("font_color", Color(1, 1, 1, 0.55))
 		else:
-			row[1].text = _commas(int(it.price))
-			row[1].add_color_override("font_color", Color("ffd23c") if int(game.data.coins) >= int(it.price) else Color("ff6a5a"))
+			row[1].text = _commas(price)
+			row[1].add_color_override("font_color", Color("ffd23c") if coins >= price else Color("ff6a5a"))
 	if sel.empty():
 		return
+	var cost := _shop_price(sel)
 	var text := String(sel.get("desc", ""))
-	if _shop_tab == "gun":
+	if _shop_tab == "up":
+		var lv3: int = game.up(id)
+		text += "\nnow: %s" % (_up_words(id, lv3) if lv3 > 0 else "not bought yet")
+		if cost >= 0:
+			text += "      next: %s" % _up_words(id, lv3 + 1)
+	elif _shop_tab == "punch":
+		var lv4: int = game.punched(id)
+		var G: Dictionary = game.gun_now(id)
+		text = "%s\ndamage %d%s   %d in the magazine" % [String(G.name), int(G.dmg), " x%d" % int(G.pellets) if G.has("pellets") else "", int(G.mag)]
+		if cost >= 0:
+			text += "\nnext: JARV'D %s: damage %d, %d in the magazine" % [Siamese.ROMAN[lv4 + 1], int(float(G.dmg) * Siamese.PUNCH_DMG),
+				int(ceil(float(sel.mag) * game.up_mul("mag") * (1.0 + 0.1 * (lv4 + 1))))]
+	elif _shop_tab == "gun":
 		var bits := ["damage %d%s" % [int(sel.dmg), " x%d" % int(sel.pellets) if sel.has("pellets") else ""],
 			"%.1f shots a second" % (float(sel.get("burst", 1)) / float(sel.gap)), "%d in the magazine" % int(sel.mag), "reload %.1f s" % float(sel.reload)]
 		if int(sel.get("pierce", 0)) > 0:
@@ -812,15 +940,20 @@ func _shop_pick(id: String):
 		text += "\n" + PoolStringArray(bits).join("   ")
 	_shop_info.text = text
 	_shop_act.disabled = false
-	if id == worn:
+	if levels and cost < 0:
+		_shop_act.text = "AS HIGH AS IT GOES"
+		_shop_act.disabled = true
+	elif levels and coins >= cost:
+		_shop_act.text = ("UPGRADE FOR %s COINS" if _shop_tab == "up" else "JARV A PUNCH IT FOR %s COINS") % _commas(cost)
+	elif id == worn:
 		_shop_act.text = "IT IS IN YOUR HAND" if _shop_tab == "gun" else "YOU ARE WEARING IT"
 		_shop_act.disabled = true
-	elif game.owns(_shop_tab, id):
+	elif cost < 0:
 		_shop_act.text = "TAKE IT" if _shop_tab == "gun" else "WEAR IT"
-	elif int(game.data.coins) >= int(sel.price):
-		_shop_act.text = "BUY FOR %s COINS" % _commas(int(sel.price))
+	elif coins >= cost:
+		_shop_act.text = "BUY FOR %s COINS" % _commas(cost)
 	else:
-		_shop_act.text = "%s MORE COINS NEEDED" % _commas(int(sel.price) - int(game.data.coins))
+		_shop_act.text = "%s MORE COINS NEEDED" % _commas(cost - coins)
 		_shop_act.disabled = true
 	if game.scene != null and game.scene.has_method("show_on_stand"):
 		game.scene.show_on_stand(_shop_tab, id)
@@ -836,6 +969,8 @@ func _shop_do():
 	_shop_pick(_shop_sel)
 	if why != "":
 		_shop_info.text = why
+	elif _shop_tab == "punch" and game.scene != null and game.scene.has_method("show_in_punch"):
+		game.scene.show_in_punch(_shop_sel, true)
 
 func _shop_close():
 	game.open_shop(false)

@@ -22,6 +22,8 @@ var wing: ImageTexture
 var enemy: Texture
 var coin: Texture # a Jarvis coin
 var dj: Texture # DJ's face (the staff's gun: Siamese.ADMIN_GUNS)
+var brecken: Texture # the keeper of Breckens Upgrades (the hall's second stall)
+var brecken_flat: Texture # (the same picture for the windows: one that is used in the world comes out dark on the flat screen)
 var bosses := [] # the pictures of the first four worlds' bosses (the fifth is the face)
 var soft: ImageTexture # a round soft spot: shadows under things, glows around them
 var _mats := {}
@@ -37,6 +39,14 @@ func _init():
 	enemy = _load_tex(ENEMY, Color("f6cb76"))
 	coin = _load_tex("res://assets/images/siamese/coin.png", Color("ffc53a"))
 	dj = _load_tex("res://assets/images/siamese/dj.png", Color("ff3ad0"))
+	brecken = _load_tex("res://assets/images/siamese/brecken.png", Color("8a8f9a"))
+	var bi: Image = brecken.get_data()
+	if bi != null:
+		var bt := ImageTexture.new()
+		bt.create_from_image(bi, Texture.FLAG_FILTER)
+		brecken_flat = bt
+	else:
+		brecken_flat = brecken
 	for i in 4:
 		bosses.append(_load_tex(BOSS % (i + 1), Color("c9a089")))
 	soft = _make_soft()

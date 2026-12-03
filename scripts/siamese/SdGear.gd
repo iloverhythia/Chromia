@@ -35,6 +35,11 @@ static func _one_gun(art, G: Dictionary) -> Spatial:
 	var nb: int = L[3]
 	var body = art.mat(L[7])
 	var acc = art.mat(L[8])
+	# (Jarv a Punch: its second colour turns to a glowing pink-gold, more each level, and a lit line runs along it)
+	var pl := int(G.get("punch", 0))
+	if pl > 0:
+		var hot: Color = L[8].linear_interpolate(Color("c03aa0") if pl < 6 else Color("b88a2a"), 0.25 + 0.03 * pl)
+		acc = art.mat(hot, 0.1 + 0.03 * pl)
 	var dark = art.mat(Color("1d1f25"))
 	var front: float = -(bl - 0.06)
 	# the body, a darker frame under it, the grip, the trigger guard
@@ -77,6 +82,10 @@ static func _one_gun(art, G: Dictionary) -> Spatial:
 	if G.get("flame", false):
 		n.add_child(art.part("sphere", art.mat(Color("6ab8ff"), 3.0), Vector3(0, -0.012, front - brl + 0.01), Vector3.ONE * 0.022))
 		n.add_child(art.part("cyl", acc, Vector3(0, -0.05, 0.1), Vector3(0.07, 0.2, 0.07), Vector3(PI * 0.5, 0, 0)))
+	if pl > 0:
+		var line = art.mat(Color("ff4ad0") if pl < 6 else Color("ffe27a"), 1.0 + 0.1 * pl)
+		for sx in [-1.0, 1.0]:
+			n.add_child(art.part("cube", line, Vector3(sx * (0.019 + bt * 0.2), 0.03, front * 0.5 + 0.03), Vector3(0.003, 0.008, bl * 0.9)))
 	if G.get("coin", false) and art.coin != null:
 		for sx in [-1.0, 1.0]:
 			n.add_child(art.part("quad", art.pic_mat(art.coin), Vector3(sx * (0.022 + bt * 0.2), 0.022, front * 0.5 + 0.03), Vector3(0.1, 0.1, 0.1), Vector3(0, sx * PI * 0.5, 0)))

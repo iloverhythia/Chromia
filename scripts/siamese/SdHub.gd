@@ -21,6 +21,8 @@ const PORTALS := [
 	[Vector3(5.2, 0, 11.3), PI]] # (the sixth: endless mode)
 const SHOP := Vector3(-4.6, 0, 10.6) # the stall
 const STAND := Vector3(-11.4, 0, 8.6) # where what you wear and hold is shown
+const UPS := Vector3(10.6, 0, 10.6) # Breckens Upgrades: the stall with the cat
+const PUNCH := Vector3(10.6, 0, -10.7) # the Jarv a Punch machine
 
 class Clickable:
 	var tpos := Vector3()
@@ -49,6 +51,15 @@ var _near := -1
 var _ending := 0 # 0 not, 1 the gate is opening, 2 said
 var _shop := Clickable.new()
 var _keeper: Spatial
+var _ups := Clickable.new()
+var _brecken: Spatial
+var _punch := Clickable.new()
+var _punch_root: Spatial
+var _punch_gun: Spatial = null
+var _punch_id := ""
+var _punch_rolls := []
+var _punch_light: OmniLight
+var _punch_zap := 0.0
 var _stand: Spatial
 var _stand_av: Spatial = null
 var _stand_gun: Spatial = null
@@ -290,14 +301,131 @@ func _ready():
 	_stand.add_child(stl)
 	solids.append([STAND.x, STAND.z, 1.1, 2.4])
 	show_on_stand("", "")
+	_build_ups(wood, gold)
+	_build_punch(iron, gold)
 
 	if _all_open():
 		_gate = 1.0
 		_ending = 2
 	_place_gate()
 
+# Breckens Upgrades: a second stall, purple, and behind its counter the cat
+func _build_ups(wood, gold):
+	var sr := Spatial.new()
+	sr.translation = UPS
+	add_child(sr)
+	var cloth = art.mat(Color("4a2a7a"))
+	sr.add_child(art.part("cube", wood, Vector3(0, 0.55, 0), Vector3(3.2, 1.1, 0.8)))
+	sr.add_child(art.part("cube", art.mat(Color("b89aff"), 0.3), Vector3(0, 1.12, 0), Vector3(3.4, 0.08, 1.0)))
+	for sx in [-1.0, 1.0]:
+		sr.add_child(art.part("cube", wood, Vector3(sx * 1.55, 1.9, 0.3), Vector3(0.14, 3.8, 0.14)))
+	sr.add_child(art.part("cube", cloth, Vector3(0, 3.75, 0.1), Vector3(3.6, 0.5, 1.3), Vector3(-0.2, 0, 0)))
+	sr.add_child(art.part("cube", gold, Vector3(0, 3.5, -0.52), Vector3(3.6, 0.08, 0.08)))
+	# (what he sells, on the counter: a few glowing bottles)
+	var cols := [Color("ff5a4a"), Color("ffd23c"), Color("4dff6a"), Color("4ab8ff"), Color("ff4ad0")]
+	for i in cols.size():
+		var bx: float = -1.2 + i * 0.6
+		sr.add_child(art.part("cyl", art.mat(cols[i], 1.4), Vector3(bx, 1.3, -0.12), Vector3(0.16, 0.26, 0.16)))
+		sr.add_child(art.part("cyl", art.mat(Color("2b2a33")), Vector3(bx, 1.47, -0.12), Vector3(0.07, 0.1, 0.07)))
+	_brecken = Spatial.new()
+	_brecken.translation = Vector3(0, 2.25, 0.55)
+	_brecken.add_child(art.part("quad", art.sprite_mat(art.brecken), Vector3(), Vector3(1.75, 2.24, 1.0)))
+	sr.add_child(_brecken)
+	var board := _label("BRECKENS UPGRADES", 38, Color("d8c8ff"))
+	board.translation = Vector3(0, 4.45, 0)
+	sr.add_child(board)
+	var board2 := _label("damage, coins, speed and more", 20, Color(1, 1, 1, 0.8))
+	board2.translation = Vector3(0, 4.05, 0)
+	sr.add_child(board2)
+	var sl := OmniLight.new()
+	sl.translation = Vector3(0, 2.7, -1.6)
+	sl.light_color = Color("cdb8ff")
+	sl.light_energy = 1.2
+	sl.omni_range = 7.0
+	sr.add_child(sl)
+	solids.append([UPS.x - 0.9, UPS.z, 0.8, 1.2])
+	solids.append([UPS.x + 0.9, UPS.z, 0.8, 1.2])
+	_ups.what = "ups"
+	_ups.trad = 1.6
+	_ups.tpos = UPS + Vector3(0, 1.8, 0.2)
+	targets.append(_ups)
+
+# Jarv a Punch: a heavy machine against the far wall. A lit chamber in its
+# middle (the gun that is picked turns in it), two rollers on top, pipes.
+func _build_punch(iron, gold):
+	var pr := Spatial.new()
+	pr.translation = PUNCH
+	add_child(pr)
+	_punch_root = pr
+	var hull = art.mat(Color("3a1c4a"))
+	var pink = art.mat(Color("ff4ad0"), 2.2)
+	pr.add_child(art.part("cube", iron, Vector3(0, 0.2, 0), Vector3(3.4, 0.4, 1.7)))
+	pr.add_child(art.part("cube", hull, Vector3(0, 0.75, 0), Vector3(3.0, 0.9, 1.4)))
+	pr.add_child(art.part("cube", gold, Vector3(0, 1.22, 0), Vector3(3.1, 0.06, 1.5)))
+	# (the chamber: open to the front, glowing inside)
+	for sx in [-1.0, 1.0]:
+		pr.add_child(art.part("cube", hull, Vector3(sx * 1.15, 1.85, 0), Vector3(0.7, 1.2, 1.4)))
+		pr.add_child(art.part("cube", gold, Vector3(sx * 0.79, 1.85, 0.69), Vector3(0.06, 1.2, 0.06)))
+	pr.add_child(art.part("cube", art.mat(Color("1a0a22")), Vector3(0, 1.85, -0.55), Vector3(1.6, 1.2, 0.3)))
+	pr.add_child(art.part("cube", art.mat(Color("b02a8e"), 0.45), Vector3(0, 1.85, -0.38), Vector3(1.5, 1.1, 0.04)))
+	pr.add_child(art.part("cube", hull, Vector3(0, 2.75, 0), Vector3(3.0, 0.6, 1.4)))
+	pr.add_child(art.part("cube", gold, Vector3(0, 2.46, 0.69), Vector3(1.6, 0.06, 0.06)))
+	pr.add_child(art.part("cube", gold, Vector3(0, 3.07, 0), Vector3(3.1, 0.06, 1.5)))
+	for sx in [-1.0, 1.0]:
+		var roll = art.part("cyl", art.mat(Color("d9a93a"), 0.3), Vector3(sx * 0.8, 3.45, 0), Vector3(0.6, 1.0, 0.6), Vector3(PI * 0.5, 0, 0))
+		pr.add_child(roll)
+		_punch_rolls.append(roll)
+		pr.add_child(art.part("cube", iron, Vector3(sx * 0.8, 3.25, 0), Vector3(0.2, 0.4, 1.1)))
+		pr.add_child(art.part("cyl", iron, Vector3(sx * 1.62, 1.7, -0.3), Vector3(0.16, 3.0, 0.16)))
+		pr.add_child(art.part("ball", pink, Vector3(sx * 1.62, 3.3, -0.3), Vector3.ONE * 0.3))
+	for i in 3:
+		pr.add_child(art.part("quad", art.pic_mat(art.coin), Vector3(-0.9 + i * 0.9, 0.75, 0.71), Vector3(0.5, 0.5, 0.5)))
+	var board := _label("JARV A PUNCH", 40, Color("ff8ae6"))
+	board.translation = Vector3(0, 4.45, 0.3)
+	pr.add_child(board)
+	var board2 := _label("makes a gun of yours stronger", 20, Color(1, 1, 1, 0.8))
+	board2.translation = Vector3(0, 4.05, 0.3)
+	pr.add_child(board2)
+	_punch_light = OmniLight.new()
+	_punch_light.translation = Vector3(0, 2.0, 1.4)
+	_punch_light.light_color = Color("ff6ad8")
+	_punch_light.light_energy = 0.6
+	_punch_light.omni_range = 5.5
+	pr.add_child(_punch_light)
+	solids.append([PUNCH.x - 0.85, PUNCH.z, 0.9, 3.2])
+	solids.append([PUNCH.x + 0.85, PUNCH.z, 0.9, 3.2])
+	_punch.what = "punch"
+	_punch.trad = 1.7
+	_punch.tpos = PUNCH + Vector3(0, 1.8, 0.4)
+	targets.append(_punch)
+
+# the gun that turns in the machine's chamber ("" for none); `flash`: it was just punched
+func show_in_punch(id: String, flash: bool = false):
+	if flash:
+		_punch_zap = 1.0
+	var key := "%s|%d" % [id, game.punched(id)]
+	if key == _punch_id and _punch_gun != null:
+		return
+	if _punch_gun != null:
+		_punch_gun.queue_free()
+		_punch_gun = null
+	_punch_id = key
+	if id == "":
+		return
+	var G: Dictionary = game.gun_now(id)
+	_punch_gun = Gear.gun_model(art, G)
+	var size: float = float(G.look[0]) + float(G.look[1]) + (0.25 if bool(G.look[4]) else 0.0)
+	_punch_gun.scale = Vector3.ONE * clamp(1.3 / size, 1.3, 3.4)
+	_punch_gun.translation = Vector3(0, 1.85, 0.15)
+	_punch_root.add_child(_punch_gun)
+
 # what stands on the stand: your avatar holding your gun, or what is picked in the shop
 func show_on_stand(what: String, id: String):
+	if what == "punch":
+		show_in_punch(id)
+		return
+	if what == "up":
+		return
 	var av: String = id if what == "avatar" else String(game.data.avatar)
 	var gn: String = id if what == "gun" else String(game.gun.id)
 	if _stand_av == null or _stand_what[0] != av:
@@ -324,9 +452,15 @@ func show_on_stand(what: String, id: String):
 
 # where the eye is while the shop is open: in front of the stand, the stand to the right
 func shop_view() -> Transform:
-	var from := STAND + Vector3(1.45, 1.6, -3.3)
 	var t := Transform()
-	t.origin = from
+	if game.shop_kind == "ups":
+		# (the cat behind his counter)
+		t.origin = UPS + Vector3(1.7, 2.0, -4.2)
+		return t.looking_at(UPS + Vector3(1.5, 2.1, 0.5), Vector3.UP)
+	if game.shop_kind == "punch":
+		t.origin = PUNCH + Vector3(-1.75, 1.9, 4.6)
+		return t.looking_at(PUNCH + Vector3(-1.55, 2.0, 0), Vector3.UP)
+	t.origin = STAND + Vector3(1.45, 1.6, -3.3)
 	return t.looking_at(STAND + Vector3(1.25, 1.3, 0), Vector3.UP)
 
 func _label(text: String, size: int, col: Color) -> Label3D:
@@ -409,6 +543,12 @@ func use_at(o: Vector3, d: Vector3) -> bool:
 	if tg.what == "shop":
 		game.open_shop(true)
 		return true
+	if tg.what == "ups":
+		game.open_shop(true, "ups")
+		return true
+	if tg.what == "punch":
+		game.open_shop(true, "punch")
+		return true
 	return false
 
 func prompt() -> String:
@@ -419,6 +559,10 @@ func prompt() -> String:
 			return "click: open the lock" if game.keis_owned() >= 5 else "a lock (%d of 5 keis)" % game.keis_owned()
 		if _aim.what == "shop":
 			return "click: the shop (you have %d Jarvis coins)" % int(game.data.coins)
+		if _aim.what == "ups":
+			return "click: Breckens Upgrades (damage, coins, speed and more, for good)"
+		if _aim.what == "punch":
+			return "click: Jarv a Punch (makes a gun you own stronger)"
 	if _near == 5:
 		return "ENDLESS MODE. It never ends: how far do you get? Walk in."
 	if _near >= 0:
@@ -488,6 +632,17 @@ func step(dt: float):
 	for i in _orbs.size():
 		_orbs[i].rotation.y = _t * 0.5 + i
 	_keeper.translation.y = 2.3 + sin(_t * 1.7) * 0.18
+	# (the cat sways a little; the machine's rollers turn, faster and brighter just after a punch)
+	_brecken.translation.y = 2.25 + sin(_t * 1.3) * 0.04
+	_brecken.rotation.z = sin(_t * 0.9) * 0.03
+	_punch_zap = max(0.0, _punch_zap - dt * 0.8)
+	for i in _punch_rolls.size():
+		_punch_rolls[i].rotation.z += dt * (1.2 + _punch_zap * 26.0) * (1.0 if i == 0 else -1.0)
+	_punch_light.light_energy = 0.6 + sin(_t * 3.0) * 0.12 + _punch_zap * 4.0
+	if _punch_gun != null:
+		_punch_gun.rotation.y = _t * (1.0 + _punch_zap * 14.0)
+		if not game.shop_on or game.shop_kind != "punch":
+			show_in_punch("")
 	if _stand_av != null:
 		_stand_av.rotation.y = sin(_t * 0.6) * 0.5 if not game.shop_on else _t * 0.9
 	if _stand_gun != null:
