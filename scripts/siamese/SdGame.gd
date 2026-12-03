@@ -68,6 +68,7 @@ var fired := [] # where this step's shots ended (SdNet tells the others)
 var _rockets := [] # what the launchers throw: [node, where, speed, damage, how wide it bursts, how much it drops, seconds left]
 var _grng := RandomNumberGenerator.new()
 var _coin_snd := 0.0
+var _boom_snd := 0.0 # (bursts: one boom sound every so often, however many)
 var reload_t := 0.0
 var cool := 0.0
 var recoil := 0.0
@@ -565,6 +566,7 @@ func step(dt: float):
 	if not _rockets.empty():
 		_step_rockets(dt)
 	_coin_snd = max(0.0, _coin_snd - dt)
+	_boom_snd = max(0.0, _boom_snd - dt)
 
 # --- cheats: only for staff with the "dungeon_cheats" permission (the
 # server's perms.js: the Admin role has it, Moderator doesn't; owners have
@@ -873,12 +875,12 @@ func _throw(o: Vector3, d: Vector3):
 	var from := o + d * 0.6 - Vector3(0, 0.12, 0)
 	var n: Spatial
 	if gun.get("face", false) and art.dj != null:
-		n = art.part("quad", art.sprite_mat(art.dj), from, Vector3.ONE * 1.4)
+		n = art.part("quad", art.sprite_mat(art.dj, Color(0.8, 0.8, 0.8)), from, Vector3.ONE * 1.4)
 	elif gun.get("coin", false) and art.coin != null:
 		n = art.part("quad", art.sprite_mat(art.coin), from, Vector3.ONE * 0.7)
 	else:
 		n = art.part("sphere", art.mat(Color("2a2c33") if float(gun.get("grav", 0.0)) > 0.0 else Color("ff9a2a"), 0.0 if float(gun.get("grav", 0.0)) > 0.0 else 2.5), from, Vector3.ONE * 0.26)
-	if not headless:
+	if not headless and not gun.get("face", false):
 		n.add_child(art.part("quad", art.halo_mat(Color(1.0, 0.7, 0.3, 0.7)), Vector3(), Vector3.ONE * 3.0))
 	vp.add_child(n)
 	var grav: float = gun.get("grav", 0.0)
@@ -926,9 +928,12 @@ func burst(at: Vector3, dmg: float, radius: float):
 		if hud != null:
 			hud.hitmark()
 	if not headless:
-		puff(at + Vector3(0, 0.3, 0), Color(1.0, 0.85, 0.5), radius * 1.3, 0.25)
-		puff(at + Vector3(0, 0.5, 0), Color(1.0, 0.5, 0.15), radius * 2.2, 0.5)
-		sfx("boom", -6.0, 1.5)
+		# (no bigger than a rocket's: a wide burst many times a second, DJ'S FACE, made the screen white)
+		puff(at + Vector3(0, 0.3, 0), Color(1.0, 0.85, 0.5), min(radius, 5.5) * 1.3, 0.25)
+		puff(at + Vector3(0, 0.5, 0), Color(1.0, 0.5, 0.15), min(radius, 5.5) * 2.2, 0.5)
+		if _boom_snd <= 0.0:
+			_boom_snd = 0.08
+			sfx("boom", -6.0, 1.5)
 		if fired.size() < 6:
 			fired.append(at)
 
