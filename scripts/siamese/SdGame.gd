@@ -58,6 +58,12 @@ var burst_left := 0
 var burst_t := 0.0
 var shop_on := false
 var net = null # (the other players: SdNet.gd)
+# Solo or multiplayer: asked when the dungeon opens (hud.show_mode, pick_mode).
+# Solo: nobody else, your own stage and wave in each world, kept in your save.
+# Multiplayer: everybody in the same place, and each world is where the server
+# says it is (the same stage and wave for everyone: SdNet.spot).
+var multi := false
+var picking := false
 var fired := [] # where this step's shots ended (SdNet tells the others)
 var _rockets := [] # what the launchers throw: [node, where, speed, damage, how wide it bursts, how much it drops, seconds left]
 var _grng := RandomNumberGenerator.new()
@@ -191,6 +197,12 @@ func _ready():
 		net.game = self
 		add_child(net)
 	enter_hub(true)
+	if net != null and net.can():
+		# (the choice is on the screen until one is taken: nothing moves behind it)
+		picking = true
+		paused = true
+		_grab(false)
+		hud.show_mode(true)
 	if not from_nuke:
 		_fade = 1.0
 		_fade_dir = -1.4
@@ -272,6 +284,11 @@ func _load():
 		data.stage[i] = int(clamp(int(data.stage[i]), 0, Siamese.STAGES))
 		data.keis[i] = bool(data.keis[i])
 		data.open[i] = bool(data.open[i])
+	# (ver 2: everyone's place in the worlds was put back to the start; coins and what they bought stayed)
+	if int(data.get("ver", 1)) < 2:
+		data["ver"] = 2
+		data["stage"] = [0, 0, 0, 0, 0]
+		data["prog"] = [null, null, null, null, null]
 	data["played"] = float(data.get("played", 0.0))
 	data["sens"] = clamp(float(data.get("sens", 1.0)), 0.2, 4.0)
 	data["vol"] = clamp(float(data.get("vol", 1.0)), 0.0, 1.0)
@@ -430,10 +447,11 @@ func _set_scene(s, kind: String, i: int):
 	for r in _rockets:
 		r[0].queue_free()
 	_rockets.clear()
+	if scene != null:
+		scene.leaving() # (first: a host's last word on where the world is still goes out)
 	if net != null:
 		net.scene_gone()
 	if scene != null:
-		scene.leaving()
 		vp.remove_child(scene)
 		scene.queue_free()
 	if shop_on:
@@ -1162,8 +1180,26 @@ func _read_keys():
 	in_move = m
 	in_jump = _keys.get(KEY_SPACE, false)
 
+# solo (false) or multiplayer (true): the choice was made, or changed in the hall's pause window
+func pick_mode(m: bool):
+	var was := multi
+	multi = m and net != null and net.can()
+	if picking:
+		picking = false
+		paused = false
+		hud.show_mode(false)
+		_grab(true)
+	if net != null:
+		if was and not multi:
+			net.gone()
+			net._forget()
+		if multi and scene != null:
+			net.enter("hub" if scene_kind == "hub" else "p%d" % planet_i)
+	if scene != null and scene.has_method("net_role"):
+		scene.net_role()
+
 func set_paused(on: bool):
-	if paused == on or _closing:
+	if paused == on or _closing or picking:
 		return
 	paused = on
 	if not on:

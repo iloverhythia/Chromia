@@ -194,7 +194,7 @@ func _ready():
 		root.add_child(art.part("cube", iron, Vector3(1.45, 2.2, 0), Vector3(0.5, 4.4, 0.6)))
 		root.add_child(art.part("cube", iron, Vector3(0, 4.6, 0), Vector3(3.6, 0.5, 0.7)))
 		root.add_child(art.part("cube", art.mat(P.kei, 1.2), Vector3(0, 4.6, 0.36), Vector3(3.2, 0.12, 0.04)))
-		var cleared: bool = game.data.keis[i]
+		var cleared := false # (a world whose kei you have can be played again)
 		var sw = art.part("quad", art.portal_mat(P.kei, P.sky.lightened(0.1)) if not cleared else art.mat(Color("0c0b10")), Vector3(0, 2.2, 0.1), Vector3(2.5, 4.2, 1.0))
 		root.add_child(sw)
 		var orb = art.part("ball", art.mat(P.ground[1].linear_interpolate(P.kei, 0.35), 0.35), Vector3(0, 5.7, 0.2), Vector3.ONE * 1.1)
@@ -213,11 +213,7 @@ func _ready():
 		var st := _label("", 22, Color(1, 1, 1, 0.85))
 		st.translation = Vector3(0, 6.55, 0.3)
 		root.add_child(st)
-		var stage := int(game.data.stage[i])
-		st.text = "CLEARED" if cleared else ("the boss is waiting" if stage >= Siamese.STAGES else "stage %d of %d" % [stage + 1, Siamese.STAGES])
-		var pg = game.data.prog[i]
-		if not cleared and stage < Siamese.STAGES and pg is Dictionary and int(pg.get("wave", 0)) > 1:
-			st.text += ", wave %d" % int(pg.wave)
+		st.text = _portal_text(i)
 		_portal_labels.append(st)
 
 	# the sixth portal: endless mode
@@ -240,9 +236,10 @@ func _ready():
 	var elb := _label("ENDLESS", 44, Color("d8c8ff"))
 	elb.translation = Vector3(0, 5.75, 0.3)
 	er.add_child(elb)
-	var est := _label("it never ends" if int(game.data.best) <= 0 else "your best: wave %d" % int(game.data.best), 22, Color(1, 1, 1, 0.85))
+	var est := _label(_portal_text(5), 22, Color(1, 1, 1, 0.85))
 	est.translation = Vector3(0, 5.3, 0.3)
 	er.add_child(est)
+	_portal_labels.append(est)
 
 	# the shop: a stall with Jarvis (the coin) behind it, and a stand beside it
 	var wood = art.mat(Color("5a3a22"))
@@ -427,9 +424,41 @@ func prompt() -> String:
 	if _near >= 0:
 		var P: Dictionary = Siamese.PLANETS[_near]
 		if game.data.keis[_near]:
-			return "%s: cleared. Its kei is yours." % P.name
+			return "%s, %s. Its kei is yours: walk in to play it again." % [P.name, P.title]
 		return "%s, %s. Walk in." % [P.name, P.title]
 	return ""
+
+# What a portal says under its name: where that world is. In multiplayer that
+# is the server's word, the same for everybody (SdNet.spots); solo, your own.
+func _portal_text(i: int) -> String:
+	var together: bool = bool(game.multi) and game.net != null
+	var pg = null
+	var stage := 0
+	if together:
+		if not game.net.joined:
+			return "asking the server..."
+		pg = game.net.spots.get("p%d" % i)
+		stage = int(pg.get("stage", 0)) if pg is Dictionary else 0
+	elif i < 5:
+		stage = int(game.data.stage[i])
+		pg = game.data.prog[i]
+	if i == 5:
+		var best: String = "it never ends" if int(game.data.best) <= 0 else "your best: wave %d" % int(game.data.best)
+		if together:
+			return "everyone is on wave %d      %s" % [stage + 1, best]
+		return best
+	var s: String = "the boss is waiting" if stage >= Siamese.STAGES else "stage %d of %d" % [stage + 1, Siamese.STAGES]
+	if stage < Siamese.STAGES and pg is Dictionary and int(pg.get("wave", 0)) > 1:
+		s += ", wave %d" % int(pg.wave)
+	if together:
+		s = "everyone: " + s
+	return s
+
+# the server answered, or solo / multiplayer was chosen: the portals say where the worlds are
+func net_role():
+	for i in _portal_labels.size():
+		if is_instance_valid(_portal_labels[i]):
+			_portal_labels[i].text = _portal_text(i)
 
 func hud_info() -> Dictionary:
 	return {"title": "SIAMESE DUNGEON", "line": "", "boss": null}
@@ -489,5 +518,5 @@ func step(dt: float):
 		var d2 := dx * dx + dz * dz
 		if d2 < (30.0 if i < 5 else 16.0):
 			_near = i
-			if d2 < 2.4 and (i == 5 or not game.data.keis[i]) and not game.hud.talking():
+			if d2 < 2.4 and not game.hud.talking():
 				game.go("planet", i)

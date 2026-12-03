@@ -83,6 +83,13 @@ var stage := 0 # (in endless mode: the wave, from 0)
 var _mix := [] # (endless mode: this wave's kinds)
 var _big := "" # (endless mode: what comes after this wave's enemies: "", "champion", "boss")
 var _resume = null # where this world was left (game.data.prog), used by the first _begin()
+# Multiplayer: where this world is, is the server's (SdNet.spot), not your
+# save's: the same stage and wave for everybody. The world waits for the
+# server's answer (_await), the host's game starts from that spot and tells
+# the server as it goes on (keep()).
+var shared := false
+var _await := false
+var _await_t := 0.0
 var _keep_t := 0.0
 var _boss_back := [] # (a boss that was left part way: how far down each was)
 var _coins := [] # coins flying to you: [node, where, speed, age]
@@ -167,12 +174,63 @@ func _ready():
 	_build_sky()
 	_rocks = Spatial.new()
 	add_child(_rocks)
+	shared = bool(game.multi) and game.net != null and game.net.can()
+	if shared:
+		stage = 0
+		phase = "wait"
+		_await = true
+		return
 	if endless:
 		stage = 0
 	else:
 		stage = int(game.data.stage[index])
 		_resume = game.data.prog[index]
 	_begin()
+
+# multiplayer: this game is the host and starts the world from where the server says it is
+func _start_from(spot):
+	_await = false
+	stage = 0
+	_resume = null
+	if spot is Dictionary:
+		stage = int(clamp(int(spot.get("stage", 0)), 0, 100000 if endless else Siamese.STAGES))
+		var back: Dictionary = spot.duplicate()
+		back["stage"] = stage
+		_resume = back
+	_begin()
+
+# the server did not answer: the world is played alone after all, from your own save
+func _alone():
+	_await = false
+	shared = false
+	if not endless:
+		stage = int(game.data.stage[index])
+		_resume = game.data.prog[index]
+	_begin()
+	game.hud.banner("NO ANSWER FROM THE SERVER", "you are on your own here", 4.0)
+
+# where the world is now, for the server (null: nothing to say yet)
+func _spot():
+	if _await or phase == "wait" or phase == "intro" or phase == "boss_intro":
+		return null
+	if endless:
+		return {"stage": 0 if (phase == "over" or phase == "gone") else stage, "wave": 0}
+	if phase == "kei" or phase == "won" or phase == "gone":
+		return {"stage": 0, "wave": 0} # (the boss is down: the world starts over for everybody)
+	if phase == "clear":
+		return {"stage": int(min(stage + 1, Siamese.STAGES)), "wave": 0}
+	var pg := {"stage": stage, "wave": wave}
+	match kind:
+		"nests":
+			pg["nests"] = nests.size()
+		"onslaught":
+			pg["timer"] = int(ceil(timer))
+		"boss":
+			var cs := []
+			for b in bosses:
+				cs.append(b.check)
+			pg["boss"] = cs
+	return pg
 
 # --- the place ---------------------------------------------------------------------
 
@@ -414,9 +472,15 @@ func _wave(count: int) -> Array:
 # the nests still standing, the time left of an onslaught, how far down the
 # boss is. (Not in endless mode: leaving that ends the run.)
 func keep():
+	if shared:
+		if is_host() and game.net != null:
+			var sp = _spot()
+			if sp != null:
+				game.net.send_spot(sp)
+		return
 	if endless or not is_host():
 		return
-	if game.data.keis[index] or phase == "clear" or phase == "kei" or phase == "won" or phase == "gone" or stage != int(game.data.stage[index]):
+	if phase == "clear" or phase == "kei" or phase == "won" or phase == "gone" or stage != int(game.data.stage[index]):
 		game.data.prog[index] = null
 		return
 	if phase == "intro" or phase == "boss_intro":
@@ -701,6 +765,7 @@ func boss_died(b):
 				e.die(false)
 			_clear_shots()
 			phase = "kei"
+			keep()
 			_spawn_kei(Vector3(at.x, 0, at.z))
 			banner_all(P.boss.name + " IS DESTROYED", "take the kei", 4.0)
 		else:
@@ -820,6 +885,7 @@ func _run_over():
 		queue = []
 		phase = "over"
 		phase_t = 4.0
+		keep()
 		game.save_now()
 		game.hud.banner("THE RUN IS OVER", "you got to wave %d. Your best is wave %d." % [stage + 1, int(game.data.best)], 4.0)
 		if crowd():
@@ -1012,6 +1078,11 @@ func _take(what: String):
 # --- each step -----------------------------------------------------------------------
 
 func step(dt: float):
+	if _await:
+		_await_t += dt
+		if _await_t > (8.0 if game.net != null and game.net.ever else 3.0):
+			_alone()
+		return
 	phase_t -= dt
 	var pp: Vector3 = game.ppos
 	_gather_foes()
@@ -1121,7 +1192,10 @@ func _kei_step(dt: float, pp: Vector3) -> bool:
 	_kei.queue_free()
 	_kei = null
 	game.data.keis[index] = true
-	game.data.stage[index] = Siamese.STAGES
+	if not shared:
+		# (the world starts over: it can be played again)
+		game.data.stage[index] = 0
+		game.data.prog[index] = null
 	game.save_now()
 	game.sfx("unlock")
 	game.sfx("pickup", 0.0, 0.8)
@@ -1264,8 +1338,11 @@ func _stage_clear():
 	times.append(stage_secs)
 	phase = "clear"
 	phase_t = 5.0
-	game.data.stage[index] = int(max(int(game.data.stage[index]), stage + 1))
-	game.data.prog[index] = null
+	if shared:
+		keep()
+	else:
+		game.data.stage[index] = int(max(int(game.data.stage[index]), stage + 1))
+		game.data.prog[index] = null
 	if crowd():
 		_ev.append(["clear", stage])
 	give_to("all", 60 + 15 * stage + 20 * index, game.ppos + game.forward() * 2.0 + Vector3(0, 1.0, 0))
@@ -1779,6 +1856,13 @@ func net_newcomer(id: int):
 
 # who runs the world changed (you came in, or the host left)
 func net_role():
+	if _await:
+		if game.net == null or not game.net.joined:
+			return
+		if is_host():
+			_start_from(game.net.spot)
+			return
+		_await = false
 	if is_host():
 		if _drawn:
 			_take_over()
@@ -1823,7 +1907,10 @@ func _take_over():
 	total_boss_hp = float(m.get("tb", total_boss_hp))
 	spawn_cd = 1.5
 	if phase == "wait":
-		_begin()
+		if shared and game.net != null:
+			_start_from(game.net.spot)
+		else:
+			_begin()
 	elif phase_t < 0.5:
 		phase_t = 0.5
 	_full_due = true
@@ -1919,7 +2006,7 @@ func _apply_full(d: Dictionary):
 			if v is Array and v.size() >= 4:
 				_drop_local(Vector3(float(v[2]), 0, float(v[3])), String(v[1]), int(v[0]))
 	var k = d.get("kei", null)
-	if k is Array and k.size() >= 2 and not game.data.keis[index]:
+	if k is Array and k.size() >= 2:
 		_spawn_kei(Vector3(float(k[0]), 0, float(k[1])))
 
 func _apply_snap(d: Dictionary):
@@ -2047,10 +2134,10 @@ func _apply_ev(e: Array):
 		"untake":
 			_unpick(int(e[1]))
 		"kei":
-			if e.size() >= 3 and not game.data.keis[index]:
+			if e.size() >= 3:
 				_spawn_kei(Vector3(float(e[1]), 0, float(e[2])))
 		"clear":
-			if not endless:
+			if not endless and not shared:
 				game.data.stage[index] = int(max(int(game.data.stage[index]), int(e[1]) + 1))
 				game.data.prog[index] = null
 				game.save_now()

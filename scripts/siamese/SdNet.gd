@@ -27,6 +27,12 @@ var room := ""
 var joined := false
 var me := -1 # (your number here: the server's connection id)
 var host := -1 # (whose game runs this place's enemies)
+# Where this place's world is, by the server (stage, wave, ..: SdPlanet.keep):
+# the same for everybody, and still there when everyone has left. `spots`: all
+# the worlds', by place ("p0".."p5"), for the hall's portals.
+var spot = null
+var ever := false # (the server has answered at least once: it knows the dungeon)
+var spots := {}
 var _host_quiet := 0.0 # (seconds without the host's world)
 var _host_mute := false # (the host's game is an older one that sends none: every game runs its own)
 var others := {} # id -> {node, model, name, av, gun, to, yaw, pitch, t, walk, alive, vel, at}
@@ -46,11 +52,16 @@ func _ready():
 	else:
 		_lm = null
 
-func _usable() -> bool:
+# is there a server to play together on (not in Offline Mode, not in the small test project)
+func can() -> bool:
 	if _lm == null:
 		return false
 	var rh = get_node_or_null("/root/Rhythia")
 	return rh == null or not bool(rh.get("offline_mode"))
+
+# and was multiplayer chosen (the choice when the dungeon opens: SdGame.multi)
+func _usable() -> bool:
+	return can() and game != null and bool(game.multi)
 
 # what the screen says about it ("" for nothing)
 func status() -> String:
@@ -88,6 +99,14 @@ func send_world(d: Dictionary, to: int = -1):
 		msg["to"] = to
 	_lm.dungeon_send(msg)
 
+# where the world has got to, for the server to keep (the host says)
+func send_spot(d: Dictionary):
+	if not joined or not _usable() or host != me:
+		return
+	spot = d
+	spots[room] = d
+	_lm.dungeon_send({"type": "sd_keep", "d": d})
+
 # your hits and pickups, to the host
 func send_host(d: Dictionary):
 	if not joined or not _usable() or is_host():
@@ -105,6 +124,7 @@ func _me() -> Array:
 func enter(room_: String):
 	room = room_
 	joined = false
+	spot = null
 	_join_t = 0.0
 	_join_wait = 2.0
 	_forget()
@@ -254,6 +274,10 @@ func _on_event(msg: Dictionary):
 			host = int(msg.get("host", me)) # (an older server has no host: every game runs its own)
 			_host_quiet = 0.0
 			_host_mute = false
+			ever = true
+			spot = msg.get("spot") if msg.get("spot") is Dictionary else null
+			if msg.get("spots") is Dictionary:
+				spots = msg.spots
 			var list = msg.get("players", [])
 			if list is Array:
 				for p in list:

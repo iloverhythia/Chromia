@@ -382,6 +382,8 @@ func show_pause(on: bool, page: String = ""):
 	v.add_child(_btn("SETTINGS", "_p_settings"))
 	if game.scene_kind == "planet":
 		v.add_child(_btn("BACK TO THE DUNGEON", "_p_hub"))
+	elif game.net != null and game.net.can():
+		v.add_child(_btn("SWITCH TO SOLO" if game.multi else "SWITCH TO MULTIPLAYER", "_p_mode"))
 	v.add_child(_btn("LEAVE TO CHROMIA", "_p_leave"))
 	if game.cheats_ok():
 		v.add_child(_btn("CHEATS", "_p_cheats"))
@@ -441,6 +443,72 @@ func _p_settings():
 func _p_back():
 	game.save_now()
 	show_pause(true)
+
+# --- solo or multiplayer: asked when the dungeon opens ---------------------------------
+
+var _mode: Control = null
+
+func show_mode(on: bool):
+	if _mode != null:
+		_mode.queue_free()
+		_mode = null
+	if not on:
+		return
+	k = max(0.3, rect_size.y / 720.0)
+	_mode = ColorRect.new()
+	_mode.color = Color(0.02, 0.01, 0.04, 0.9)
+	_mode.anchor_right = 1.0
+	_mode.anchor_bottom = 1.0
+	add_child(_mode)
+	var cc := CenterContainer.new()
+	cc.anchor_right = 1.0
+	cc.anchor_bottom = 1.0
+	_mode.add_child(cc)
+	var v := VBoxContainer.new()
+	v.add_constant_override("separation", int(10 * k))
+	cc.add_child(v)
+	var t := Label.new()
+	t.text = "SIAMESE DUNGEON"
+	t.align = Label.ALIGN_CENTER
+	t.add_font_override("font", _f(44, true))
+	t.add_color_override("font_color", Color("ffd23c"))
+	v.add_child(t)
+	var q := Label.new()
+	q.text = "how do you want to play?"
+	q.align = Label.ALIGN_CENTER
+	q.add_font_override("font", _f(18))
+	v.add_child(q)
+	for it in [["MULTIPLAYER", "_m_multi", "Everyone who is in here, together. No lobbies. Each world is at the same stage\nand wave for everybody, and you all fight the same enemies."],
+			["SOLO", "_m_solo", "Only you. Your own stage and wave in each world, kept on this device."]]:
+		var gap := Control.new()
+		gap.rect_min_size = Vector2(0, 8) * k
+		v.add_child(gap)
+		var b := _btn(it[0], it[1])
+		b.rect_min_size = Vector2(460, 60) * k
+		v.add_child(b)
+		var d := Label.new()
+		d.text = it[2]
+		d.align = Label.ALIGN_CENTER
+		d.add_font_override("font", _f(14))
+		d.modulate.a = 0.75
+		v.add_child(d)
+	var note := Label.new()
+	note.text = "Your Jarvis coins, guns, avatars and keis are the same in both. You can switch in the hall (pause)."
+	note.align = Label.ALIGN_CENTER
+	note.add_font_override("font", _f(13))
+	note.modulate.a = 0.5
+	v.add_child(note)
+
+func _m_multi():
+	game.pick_mode(true)
+
+func _m_solo():
+	game.pick_mode(false)
+
+func _p_mode():
+	game.set_paused(false)
+	game.pick_mode(not game.multi)
+	banner("MULTIPLAYER" if game.multi else "SOLO", "everyone's worlds" if game.multi else "your own worlds", 2.5)
 
 func _p_resume():
 	game.set_paused(false)
