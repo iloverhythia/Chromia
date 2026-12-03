@@ -17,10 +17,7 @@ const EYE := 1.62
 const PR := 0.42
 const SPEED := 7.2
 const JUMP := 9.0
-const MAG := 12
-const RELOAD := 1.0
-const SHOT_GAP := 0.19
-const BASE_DMG := 14.0
+const Gear = preload("res://scripts/siamese/SdGear.gd")
 
 var art
 var hud
@@ -54,8 +51,17 @@ var unhurt_t := 0.0 # seconds since the last hit (health comes back slowly after
 var slow_t := 0.0
 var bob := 0.0
 
-# the pistol
-var ammo := MAG
+# the gun in the hand (one of Siamese.GUNS: see set_gun)
+var gun := {}
+var ammo := 12
+var burst_left := 0
+var burst_t := 0.0
+var shop_on := false
+var net = null # (the other players: SdNet.gd)
+var fired := [] # where this step's shots ended (SdNet tells the others)
+var _rockets := [] # what the launchers throw: [node, where, speed, damage, how wide it bursts, how much it drops, seconds left]
+var _grng := RandomNumberGenerator.new()
+var _coin_snd := 0.0
 var reload_t := 0.0
 var cool := 0.0
 var recoil := 0.0
@@ -83,6 +89,8 @@ var _music_was_mute := false
 var _menu_scene: Node = null
 
 var _gun: Spatial
+var _gun_model: Spatial = null
+var _muzzle := Vector3(0, 0.026, -0.2)
 var _flash: MeshInstance
 var _flash_light: OmniLight
 var _tracers := []
@@ -149,6 +157,7 @@ func _ready():
 	cam.far = 420.0
 	cam.current = true
 	vp.add_child(cam)
+	_grng.seed = 20261203
 	_make_gun()
 	_make_fx()
 
@@ -174,6 +183,9 @@ func _ready():
 		_drone.stream = art.sound("drone")
 		_drone.play()
 		_take_over()
+		net = load(Siamese.DIR + "SdNet.gd").new()
+		net.game = self
+		add_child(net)
 	enter_hub(true)
 	if not from_nuke:
 		_fade = 1.0
@@ -207,7 +219,11 @@ func leave():
 	if _closing:
 		return
 	_closing = true
+	if scene != null and scene.has_method("keep"):
+		scene.keep()
 	save_now()
+	if net != null:
+		net.gone()
 	for c in _hidden:
 		if is_instance_valid(c):
 			c.visible = true
@@ -258,6 +274,32 @@ func _load():
 	data["done"] = bool(data.get("done", false))
 	data["kills"] = int(data.get("kills", 0))
 	data["deaths"] = int(data.get("deaths", 0))
+	# Jarvis coins, and what they bought
+	data["coins"] = int(max(0, int(data.get("coins", 0))))
+	data["earned"] = int(max(0, int(data.get("earned", 0))))
+	data["best"] = int(max(0, int(data.get("best", 0)))) # (endless mode: the furthest wave)
+	for pair in [["guns", Siamese.GUNS], ["avatars", Siamese.AVATARS]]:
+		var have := [pair[1][0].id]
+		var got = data.get(pair[0])
+		if got is Array:
+			for it in pair[1]:
+				if got.has(it.id) and not have.has(it.id):
+					have.append(it.id)
+		data[pair[0]] = have
+	if not data.guns.has(String(data.get("gun", ""))):
+		data["gun"] = Siamese.GUNS[0].id
+	if not data.avatars.has(String(data.get("avatar", ""))):
+		data["avatar"] = Siamese.AVATARS[0].id
+	# where each world was left: {stage, wave, nests, timer, boss}
+	var pg = data.get("prog")
+	if not (pg is Array) or pg.size() != 5:
+		pg = [null, null, null, null, null]
+	for i in 5:
+		if not (pg[i] is Dictionary) or int(pg[i].get("stage", -1)) != int(data.stage[i]):
+			pg[i] = null
+	data["prog"] = pg
+	gun = Siamese.gun(data.gun)
+	ammo = int(gun.mag)
 
 func save_now():
 	if headless:
@@ -266,6 +308,82 @@ func save_now():
 	if f.open(Siamese.SAVE, File.WRITE) == OK:
 		f.store_string(to_json(data))
 		f.close()
+
+# --- coins, and what they buy -----------------------------------------------------
+
+func add_coins(n: int):
+	if n <= 0:
+		return
+	data.coins += n
+	data.earned += n
+	if hud != null:
+		hud.coin_pop(n)
+	if _coin_snd <= 0.0:
+		_coin_snd = 0.12
+		sfx("pickup", -13.0, 1.9)
+
+func owns(what: String, id: String) -> bool:
+	return (data.guns if what == "gun" else data.avatars).has(id)
+
+# buys it (if it is not yours yet and you can pay) and takes it in hand / puts it on.
+# -> "" when done, or why not
+func take(what: String, id: String) -> String:
+	var it: Dictionary = Siamese.gun(id) if what == "gun" else Siamese.avatar(id)
+	if it.id != id:
+		return "There is no such thing."
+	if not owns(what, id):
+		if int(data.coins) < int(it.price):
+			return "You need %d more Jarvis coins." % (int(it.price) - int(data.coins))
+		data.coins -= int(it.price)
+		(data.guns if what == "gun" else data.avatars).append(id)
+		sfx("unlock", -3.0)
+	if what == "gun":
+		set_gun(id)
+	else:
+		data.avatar = id
+	save_now()
+	if net != null:
+		net.changed()
+	return ""
+
+func set_gun(id: String):
+	gun = Siamese.gun(id)
+	data.gun = gun.id
+	ammo = int(gun.mag)
+	reload_t = 0.0
+	burst_left = 0
+	cool = 0.25
+	if not headless and cam != null:
+		_make_gun()
+		sfx("reload", -8.0, 1.2)
+
+# the next (or the one before) of the guns you own
+func next_gun(dir: int = 1):
+	if data.guns.size() < 2 or not alive:
+		return
+	var order := []
+	for g in Siamese.GUNS:
+		if data.guns.has(g.id):
+			order.append(g.id)
+	var i := order.find(String(gun.id))
+	set_gun(order[(i + dir + order.size()) % order.size()])
+	if hud != null:
+		hud.banner("", String(gun.name), 1.0)
+	if net != null:
+		net.changed()
+
+func open_shop(on: bool = true):
+	if shop_on == on or _closing or headless:
+		return
+	shop_on = on
+	in_fire = false
+	in_move = Vector2()
+	in_jump = false
+	_keys.clear()
+	hud.show_shop(on)
+	_grab(not on)
+	if not on:
+		save_now()
 
 func keis_owned() -> int:
 	var n := 0
@@ -284,6 +402,7 @@ func enter_hub(first: bool = false):
 	if first and scene.has_method("arrive"):
 		scene.arrive()
 
+# i: 0..4 the five worlds, 5 the place of endless mode
 func enter_planet(i: int):
 	var s = load(Siamese.DIR + "SdPlanet.gd").new()
 	s.index = i
@@ -293,10 +412,17 @@ func enter_planet(i: int):
 	pitch = 0.0
 
 func _set_scene(s, kind: String, i: int):
+	for r in _rockets:
+		r[0].queue_free()
+	_rockets.clear()
+	if net != null:
+		net.scene_gone()
 	if scene != null:
 		scene.leaving()
 		vp.remove_child(scene)
 		scene.queue_free()
+	if shop_on:
+		open_shop(false)
 	scene = s
 	scene_kind = kind
 	planet_i = i
@@ -309,14 +435,17 @@ func _set_scene(s, kind: String, i: int):
 	max_hp = 100.0 + 10.0 * keis_owned()
 	hp = max_hp
 	alive = true
-	ammo = MAG
+	ammo = int(gun.mag)
 	reload_t = 0.0
+	burst_left = 0
 	rapid_t = 0.0
 	double_t = 0.0
 	shield_t = 0.0
 	slow_t = 0.0
 	if _drone != null and not headless:
-		_drone.pitch_scale = 1.0 if kind == "hub" else [1.19, 0.89, 1.0, 1.33, 0.75][i]
+		_drone.pitch_scale = 1.0 if kind == "hub" else [1.19, 0.89, 1.0, 1.33, 0.75, 0.6][i]
+	if net != null:
+		net.enter("hub" if kind == "hub" else "p%d" % i)
 
 # with the screen going black in between
 func go(kind: String, i: int = -1):
@@ -358,7 +487,8 @@ func _process(delta: float):
 		elif _fade <= 0.0 or _fade >= 1.0:
 			_fade_dir = 0.0
 	if not paused:
-		_read_keys()
+		if not shop_on:
+			_read_keys()
 		step(min(delta, 0.05))
 	_show(delta)
 	_save_t += delta
@@ -395,6 +525,9 @@ func step(dt: float):
 				scene.restart()
 	if scene != null:
 		scene.step(dt)
+	if not _rockets.empty():
+		_step_rockets(dt)
+	_coin_snd = max(0.0, _coin_snd - dt)
 
 func forward() -> Vector3:
 	return Vector3(-sin(yaw), 0, -cos(yaw))
@@ -435,15 +568,25 @@ func _move(dt: float):
 		bob += dt * pvel.length() * 1.5
 
 func damage() -> float:
-	return BASE_DMG * (1.0 + 0.15 * keis_owned()) * (2.0 if double_t > 0.0 else 1.0)
+	return float(gun.dmg) * (1.0 + 0.15 * keis_owned()) * (2.0 if double_t > 0.0 else 1.0)
 
 func _gun_step(dt: float):
 	cool = max(0.0, cool - dt)
 	if reload_t > 0.0:
 		reload_t -= dt
 		if reload_t <= 0.0:
-			ammo = MAG
-	if hud != null and hud.talking():
+			ammo = int(gun.mag)
+	if burst_left > 0:
+		# (the rest of a burst lets itself go)
+		burst_t -= dt
+		if burst_t <= 0.0:
+			burst_t = 0.07
+			burst_left -= 1
+			if ammo > 0 and reload_t <= 0.0:
+				_shoot_once()
+			else:
+				burst_left = 0
+	if (hud != null and hud.talking()) or shop_on:
 		return
 	if in_fire and cool <= 0.0 and reload_t <= 0.0:
 		if ammo <= 0:
@@ -452,33 +595,171 @@ func _gun_step(dt: float):
 			_fire()
 
 func reload():
-	if reload_t <= 0.0 and ammo < MAG:
-		reload_t = RELOAD
+	if reload_t <= 0.0 and ammo < int(gun.mag):
+		reload_t = float(gun.reload)
+		burst_left = 0
 		sfx("reload", -6.0)
 
 func _fire():
-	var o := eye()
-	var d := aim_dir()
-	# (in the hall a click on the locks or on the face is a click, not a shot)
-	if scene.use_at(o, d):
+	# (in the hall a click on the locks, the face or the shop is a click, not a shot)
+	if scene.use_at(eye(), aim_dir()):
 		cool = 0.3
 		return
+	cool = float(gun.gap) * (0.55 if rapid_t > 0.0 else 1.0)
+	burst_left = int(gun.get("burst", 1)) - 1
+	burst_t = 0.07
+	_shoot_once()
+
+# a little off the line, by up to `by` radians
+func _off_line(d: Vector3, by: float) -> Vector3:
+	var side := d.cross(Vector3.UP)
+	if side.length() < 0.01:
+		side = Vector3.RIGHT
+	side = side.normalized()
+	var up := side.cross(d).normalized()
+	var a := _grng.randf() * TAU
+	var k := sqrt(_grng.randf()) * by
+	return (d + (side * cos(a) + up * sin(a)) * k).normalized()
+
+# one shot along a line: through `pierce` things after the first. -> [did it hit, where it ended]
+func _line(o: Vector3, d: Vector3, reach: float, pierce: int, dmg: float) -> Array:
+	var skip := []
+	var hit := false
+	var end := o + d * reach
+	for n in pierce + 1:
+		var res: Dictionary = scene.raycast(o, d, reach, skip)
+		end = res.point
+		if res.target == null:
+			break
+		hit = true
+		res.target.shot(dmg, res.point)
+		skip.append(res.target)
+		if n < pierce:
+			end = o + d * reach
+	return [hit, end]
+
+func _shoot_once():
+	var o := eye()
+	var d := aim_dir()
 	ammo -= 1
-	cool = 0.1 if rapid_t > 0.0 else SHOT_GAP
 	shots_fired += 1
-	var res: Dictionary = scene.raycast(o, d, 220.0)
-	if res.target != null:
+	var spread: float = gun.get("spread", 0.0)
+	var hit := false
+	if gun.has("proj"):
+		_throw(o, d)
+	else:
+		var reach: float = gun.get("range", 220.0)
+		var dmg := damage()
+		var pellets := int(gun.get("pellets", 1))
+		for i in pellets:
+			var res := _line(o, d if spread <= 0.0 else _off_line(d, spread), reach, int(gun.get("pierce", 0)), dmg)
+			if res[0]:
+				hit = true
+			if not headless:
+				_shot_fx(res[1], i, res[0])
+	if hit:
 		shots_hit += 1
-		res.target.shot(damage(), res.point)
 		if hud != null:
 			hud.hitmark()
-	recoil = 1.0
+	recoil = clamp(recoil * 0.4 + float(gun.get("kick", 1.0)), 0.0, 3.0)
 	if not headless:
-		sfx("shot", -7.0, rand_range(0.94, 1.06))
-		_tracer(res.point)
-		puff(res.point, Color(1.0, 0.9, 0.5), 0.35, 0.15)
+		_flash.visible = not gun.get("bow", false)
+		_flash_light.light_energy = 2.2
+		if gun.get("flame", false):
+			if shots_fired % 3 == 0:
+				sfx("spit", -12.0, rand_range(0.5, 0.7))
+		elif gun.has("beam"):
+			sfx("zap", -11.0 if float(gun.gap) < 0.3 else -3.0, 2.0 if float(gun.gap) < 0.3 else 0.7)
+		else:
+			var heavy: float = clamp(float(gun.dmg) * float(gun.get("pellets", 1)) / 14.0, 0.5, 12.0)
+			sfx("shot", -7.0 - (4.0 if float(gun.gap) < 0.09 else 0.0), rand_range(0.94, 1.06) / pow(heavy, 0.22))
 	if ammo <= 0:
 		reload()
+
+# what one shot looks like: a line to where it ended, or a lick of flame
+func _shot_fx(end: Vector3, i: int, did_hit: bool):
+	if gun.get("flame", false):
+		var from := _muzzle_at()
+		for k in 3:
+			var f: float = (k + 1) / 3.0
+			puff(from.linear_interpolate(end, f) + Vector3(rand_range(-0.2, 0.2), rand_range(-0.1, 0.3), rand_range(-0.2, 0.2)) * f, Color(1.0, 0.75 - 0.4 * f, 0.15, 0.9), 0.5 + 1.2 * f, 0.22)
+		return
+	if i < 4:
+		var col := Color(1.0, 0.85, 0.45, 0.8)
+		var wide := 0.018
+		if gun.has("beam"):
+			col = gun.beam
+			col.a = 0.9
+			wide = 0.03 if float(gun.gap) < 0.3 else 0.09
+		elif gun.get("bow", false):
+			col = Color(0.9, 0.9, 1.0, 0.7)
+		_tracer(end, col, wide, 0.06 if float(gun.gap) < 0.3 else 0.22)
+		if fired.size() < 6:
+			fired.append(end)
+	if did_hit or i == 0:
+		puff(end, Color(1.0, 0.9, 0.5), 0.35, 0.15)
+
+# a launcher: something that flies and bursts where it lands
+func _throw(o: Vector3, d: Vector3):
+	var from := o + d * 0.6 - Vector3(0, 0.12, 0)
+	var n: Spatial
+	if gun.get("coin", false) and art.coin != null:
+		n = art.part("quad", art.sprite_mat(art.coin), from, Vector3.ONE * 0.7)
+	else:
+		n = art.part("sphere", art.mat(Color("2a2c33") if float(gun.get("grav", 0.0)) > 0.0 else Color("ff9a2a"), 0.0 if float(gun.get("grav", 0.0)) > 0.0 else 2.5), from, Vector3.ONE * 0.26)
+	if not headless:
+		n.add_child(art.part("quad", art.halo_mat(Color(1.0, 0.7, 0.3, 0.7)), Vector3(), Vector3.ONE * 3.0))
+	vp.add_child(n)
+	var grav: float = gun.get("grav", 0.0)
+	var v: Vector3 = d * float(gun.proj) + Vector3(0, 3.0 * grav, 0)
+	_rockets.append([n, from, v, damage(), float(gun.boom), grav, 5.0])
+	if not headless and fired.size() < 6:
+		fired.append(from + d * 12.0)
+
+func _step_rockets(dt: float):
+	var i := 0
+	while i < _rockets.size():
+		var r = _rockets[i]
+		r[2].y -= Siamese.G * 0.6 * r[5] * dt
+		r[6] -= dt
+		var v: Vector3 = r[2]
+		var l := v.length() * dt
+		var res: Dictionary = scene.raycast(r[1], v.normalized(), l + 0.3)
+		if res.dist < l + 0.29 or r[6] <= 0.0:
+			burst(res.point, r[3], r[4])
+			r[0].queue_free()
+			_rockets.remove(i)
+		else:
+			r[1] += v * dt
+			r[0].translation = r[1]
+			if not headless and r[5] <= 0.0 and int(r[6] * 30.0) % 2 == 0:
+				puff(r[1] - v.normalized() * 0.5, Color(1.0, 0.6, 0.2, 0.7), 0.5, 0.25)
+			i += 1
+
+# a burst of yours: everything within `radius` is hit (less at the edge)
+func burst(at: Vector3, dmg: float, radius: float):
+	var any := false
+	for tg in scene.targets.duplicate():
+		var c: Vector3 = tg.tpos
+		var tr: float = tg.trad
+		var balls = tg.get("tballs")
+		if balls != null and not balls.empty():
+			c = Vector3(tg.pos.x, clamp(at.y, tg.pos.y, tg.pos.y + balls[balls.size() - 1][0]), tg.pos.z)
+			tr = balls[0][1]
+		var dd: float = max(0.0, c.distance_to(at) - tr)
+		if dd < radius:
+			any = true
+			tg.shot(dmg * (1.0 - 0.5 * dd / radius), c)
+	if any:
+		shots_hit += 1
+		if hud != null:
+			hud.hitmark()
+	if not headless:
+		puff(at + Vector3(0, 0.3, 0), Color(1.0, 0.85, 0.5), radius * 1.3, 0.25)
+		puff(at + Vector3(0, 0.5, 0), Color(1.0, 0.5, 0.15), radius * 2.2, 0.5)
+		sfx("boom", -6.0, 1.5)
+		if fired.size() < 6:
+			fired.append(at)
 
 # why: what did it (kept in hurt_by, which the balance test reads)
 func hurt(dmg: float, from: Vector3 = Vector3(), knock: float = 0.0, why: String = ""):
@@ -523,32 +804,41 @@ func sfx(name: String, db: float = 0.0, pitch_: float = 1.0):
 	p.play()
 
 func _make_gun():
-	_gun = Spatial.new()
-	cam.add_child(_gun)
-	var dark = art.mat(Color("1d1f25"))
-	var steel = art.mat(Color("9aa0ad"))
-	var grip = art.mat(Color("3a2a1e"))
-	# the slide, the frame under it, the grip, the trigger guard, the sights
-	_gun.add_child(art.part("cube", steel, Vector3(0, 0.022, -0.05), Vector3(0.036, 0.042, 0.23)))
-	_gun.add_child(art.part("cube", dark, Vector3(0, -0.008, -0.04), Vector3(0.032, 0.026, 0.2)))
-	_gun.add_child(art.part("cube", dark, Vector3(0, 0.024, -0.17), Vector3(0.018, 0.018, 0.02)))
-	_gun.add_child(art.part("cube", grip, Vector3(0, -0.075, 0.045), Vector3(0.034, 0.12, 0.052), Vector3(0.3, 0, 0)))
-	_gun.add_child(art.part("cube", dark, Vector3(0, -0.04, -0.02), Vector3(0.012, 0.012, 0.07)))
-	_gun.add_child(art.part("cube", dark, Vector3(0, 0.048, 0.05), Vector3(0.03, 0.012, 0.012)))
-	_gun.add_child(art.part("cube", art.mat(Color("ffd23c"), 1.5), Vector3(0, 0.048, -0.155), Vector3(0.008, 0.012, 0.01)))
-	_flash = art.part("quad", art.halo_mat(Color(1.0, 0.8, 0.35, 1.0)), Vector3(0, 0.026, -0.2), Vector3(0.3, 0.3, 0.3))
-	_flash.add_child(art.part("quad", art.halo_mat(Color(1.0, 0.95, 0.8, 1.0)), Vector3(), Vector3.ONE * 0.45))
-	_flash.visible = false
-	_gun.add_child(_flash)
-	_flash_light = OmniLight.new()
-	_flash_light.light_color = Color(1.0, 0.8, 0.45)
-	_flash_light.omni_range = 9.0
-	_flash_light.light_energy = 0.0
-	_flash_light.translation = Vector3(0, 0.05, -0.5)
-	_gun.add_child(_flash_light)
+	if _gun == null:
+		_gun = Spatial.new()
+		cam.add_child(_gun)
+		_flash = art.part("quad", art.halo_mat(Color(1.0, 0.8, 0.35, 1.0)), Vector3(), Vector3(0.3, 0.3, 0.3))
+		_flash.add_child(art.part("quad", art.halo_mat(Color(1.0, 0.95, 0.8, 1.0)), Vector3(), Vector3.ONE * 0.45))
+		_flash.visible = false
+		_gun.add_child(_flash)
+		_flash_light = OmniLight.new()
+		_flash_light.light_color = Color(1.0, 0.8, 0.45)
+		_flash_light.omni_range = 9.0
+		_flash_light.light_energy = 0.0
+		_gun.add_child(_flash_light)
+	if _gun_model != null:
+		_gun_model.queue_free()
+	_gun_model = Gear.gun_model(art, gun)
+	_gun.add_child(_gun_model)
+	# (a long gun is held further out, so its stock is not in your face)
+	var out := Vector3(0, 0, -0.2) if bool(gun.look[4]) else Vector3()
+	_gun_model.translation = out
+	_gun_model.scale = Vector3.ONE * (0.82 if bool(gun.look[4]) else 1.0)
+	_muzzle = _gun_model.get_meta("muzzle") * _gun_model.scale.x + out
+	_flash.translation = _muzzle + Vector3(0, 0, -0.02)
+	var big: float = clamp(float(gun.dmg) * float(gun.get("pellets", 1)) / 40.0, 0.8, 2.2)
+	_flash.scale = Vector3.ONE * 0.3 * big
+	_flash_light.translation = _muzzle + Vector3(0, 0.03, -0.3)
+	if gun.has("beam"):
+		_flash_light.light_color = gun.beam
+	else:
+		_flash_light.light_color = Color(1.0, 0.8, 0.45)
+
+func _muzzle_at() -> Vector3:
+	return _gun.global_transform.xform(_muzzle)
 
 func _make_fx():
-	for i in 6:
+	for i in 14:
 		var m := SpatialMaterial.new()
 		m.flags_unshaded = true
 		m.flags_transparent = true
@@ -557,6 +847,7 @@ func _make_fx():
 		var t = art.part("cube", m)
 		t.visible = false
 		t.set_meta("t", 0.0)
+		t.set_meta("m", m)
 		vp.add_child(t)
 		_tracers.append(t)
 	for i in 28:
@@ -567,20 +858,24 @@ func _make_fx():
 		vp.add_child(s)
 		_puffs.append([s, 0.0, 1.0, 1.0, m2]) # node, age, life, size, material
 
-func _tracer(to: Vector3):
-	var t: MeshInstance = _tracers[_tracer_i]
-	_tracer_i = (_tracer_i + 1) % _tracers.size()
-	var from: Vector3 = _gun.global_transform.origin + aim_dir() * 0.22
+func _tracer(to: Vector3, col: Color = Color(1.0, 0.85, 0.45, 0.8), wide: float = 0.018, secs: float = 0.06):
+	line_fx(_muzzle_at(), to, col, wide, secs)
+
+# a line of light between two points, for a moment (a shot: yours, or another player's)
+func line_fx(from: Vector3, to: Vector3, col: Color, wide: float = 0.018, secs: float = 0.06):
+	if headless:
+		return
 	var d := to - from
 	var l := d.length()
 	if l < 0.5:
 		return
+	var t: MeshInstance = _tracers[_tracer_i]
+	_tracer_i = (_tracer_i + 1) % _tracers.size()
 	t.visible = true
-	t.set_meta("t", 0.06)
+	t.set_meta("t", secs)
+	t.get_meta("m").albedo_color = col
 	t.look_at_from_position(from + d * 0.5, to, Vector3.UP if abs(d.normalized().y) < 0.98 else Vector3.RIGHT)
-	t.scale = Vector3(0.018, 0.018, l)
-	_flash.visible = true
-	_flash_light.light_energy = 2.2
+	t.scale = Vector3(wide, wide, l)
 
 # a ball of light that swells and fades (a hit, a death, a blast)
 func puff(pos: Vector3, col: Color, size: float, life: float):
@@ -602,12 +897,18 @@ func _show(delta: float):
 		e.y = max(0.35, e.y - dead_t * 1.6)
 	e.y += sin(bob) * 0.035
 	cam.translation = e
-	cam.rotation = Vector3(pitch + recoil * 0.018, yaw, 0.2 * min(1.0, dead_t) if not alive else 0.0)
-	var dip: float = sin(clamp(reload_t / RELOAD, 0.0, 1.0) * PI)
-	_gun.translation = Vector3(0.15, -0.135 - dip * 0.2 + sin(bob) * 0.005, -0.36 + recoil * 0.05)
-	_gun.rotation = Vector3(recoil * 0.25 - dip * 0.9, 0.05, 0)
-	_gun.visible = alive
-	if _flash.visible and recoil < 0.72:
+	cam.rotation = Vector3(pitch + min(recoil, 1.5) * 0.018, yaw, 0.2 * min(1.0, dead_t) if not alive else 0.0)
+	var dip: float = sin(clamp(reload_t / float(gun.reload), 0.0, 1.0) * PI)
+	var rc: float = min(recoil, 1.6)
+	_gun.translation = Vector3(0.15, -0.135 - dip * 0.2 + sin(bob) * 0.005, -0.36 + rc * 0.05)
+	_gun.rotation = Vector3(rc * 0.25 - dip * 0.9, 0.05, 0)
+	if _gun_model != null and int(gun.look[3]) > 2:
+		_gun_model.rotation.z += delta * (24.0 if in_fire and reload_t <= 0.0 else 3.0) # (the barrels go round)
+	_gun.visible = alive and not shop_on
+	if shop_on and scene != null and scene.has_method("shop_view"):
+		# (the shop: looking at the stand where what you picked is shown)
+		cam.global_transform = scene.shop_view()
+	if _flash.visible and (recoil < 0.72 * float(gun.get("kick", 1.0)) or _flash_light.light_energy < 1.0):
 		_flash.visible = false
 	_flash_light.light_energy = max(0.0, _flash_light.light_energy - delta * 22.0)
 	for t in _tracers:
@@ -674,17 +975,22 @@ func _input(ev):
 		if not ev.pressed:
 			return
 		if sc == KEY_ESCAPE:
-			set_paused(not paused)
-		elif paused:
+			if shop_on:
+				open_shop(false)
+			else:
+				set_paused(not paused)
+		elif paused or shop_on:
 			return
 		elif sc == KEY_E or sc == KEY_ENTER or sc == KEY_KP_ENTER or sc == KEY_F:
 			use()
 		elif sc == KEY_R:
 			reload()
+		elif sc == KEY_Q:
+			next_gun(1)
 		elif sc == KEY_SPACE and hud.talking():
 			hud.next_line()
 		return
-	if paused:
+	if paused or shop_on:
 		return
 	if touch_mode:
 		_touch(ev)
@@ -692,6 +998,8 @@ func _input(ev):
 	if ev is InputEventMouseMotion:
 		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 			look += ev.relative * 0.0022 * data.sens
+	elif ev is InputEventMouseButton and ev.pressed and (ev.button_index == BUTTON_WHEEL_UP or ev.button_index == BUTTON_WHEEL_DOWN):
+		next_gun(-1 if ev.button_index == BUTTON_WHEEL_UP else 1)
 	elif ev is InputEventMouseButton and ev.button_index == BUTTON_LEFT:
 		if ev.pressed:
 			if Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED:
@@ -720,6 +1028,8 @@ func _touch(ev):
 				use()
 			elif role == "reload":
 				reload()
+			elif role == "gun":
+				next_gun(1)
 		elif _fingers.has(ev.index):
 			var f = _fingers[ev.index]
 			_fingers.erase(ev.index)

@@ -134,10 +134,13 @@ func ray_world(o: Vector3, d: Vector3, maxd: float) -> float:
 	return max(best, 0.0)
 
 # a shot: {dist, target (or null), point}
-func raycast(o: Vector3, d: Vector3, maxd: float) -> Dictionary:
+# skip: things the line goes through (a shot that pierces)
+func raycast(o: Vector3, d: Vector3, maxd: float, skip: Array = []) -> Dictionary:
 	var best := ray_world(o, d, maxd)
 	var hit = null
 	for tg in targets:
+		if not skip.empty() and skip.has(tg):
+			continue
 		var balls = tg.get("tballs")
 		if balls != null and not balls.empty():
 			# (something tall: balls up its middle, each [height, radius])

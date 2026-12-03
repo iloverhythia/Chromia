@@ -52,6 +52,7 @@ signal presence_support_changed(supported)
 signal watchers_changed(count, names)
 # map editor collab (scripts/editor/ssqe/SSQECollab.gd): every collab_* message from the server
 signal collab_event(msg)
+signal dungeon_event(msg) # (the secret's other players: scripts/siamese/SdNet.gd)
 # banned from chat (the server says so on connect and when it changes): chat boxes go grey (ChatBan.gd)
 signal chat_ban_changed(banned)
 var chat_banned := false
@@ -391,6 +392,17 @@ func collab_send(payload: Dictionary):
 		return
 	payload["client_id"] = Rhythia.cid
 	_ensure_connected_then_send(payload)
+
+# Siamese Dungeon's other players (SdNet.gd). first: the message that walks
+# you in, which may have to make the connection; the rest only go out on one.
+func dungeon_send(payload: Dictionary, first: bool = false):
+	if Rhythia.offline_mode:
+		return
+	if first:
+		payload["client_id"] = Rhythia.cid
+		_ensure_connected_then_send(payload)
+	elif _connected():
+		_send(payload)
 
 func send_global_chat_message(text: String):
 	text = text.strip_edges()
@@ -2279,6 +2291,9 @@ func _apply_discord_name(dn: String):
 func _handle_message(msg: Dictionary):
 	if Globals.s(msg.get("type", "")).begins_with("collab_"):
 		emit_signal("collab_event", msg) # (the map editor's collab handles these)
+		return
+	if Globals.s(msg.get("type", "")).begins_with("sd_"):
+		emit_signal("dungeon_event", msg)
 		return
 	match Globals.s(msg.get("type", "")):
 		"auth_ok", "display_name_changed":

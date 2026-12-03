@@ -8,9 +8,10 @@ extends "res://scripts/siamese/SdScene.gd"
 #   onslaught  they keep coming for a few minutes, then destroy what is left
 #   champion   two waves, then a small boss
 #
-# Each stage has more and tougher enemies than the one before and brings in
-# the world's next kind. Finishing a stage is remembered (leave and come back
-# to the same stage). Dying does not undo everything: the wave you were on
+# Each stage has more and tougher enemies than the one before, and its own
+# kinds of them (Siamese.STAGE_MIX). Where you are is remembered: leave and
+# come back to the same stage and the same wave of it (keep()). What you
+# destroy gives Jarvis coins (coins_for). Dying does not undo everything: the wave you were on
 # starts again, nests already destroyed stay destroyed, an onslaught gets 45
 # seconds longer, and a boss goes back to the start of the third of its
 # health it had reached. The boss drops the world's kei: pick it up and you
@@ -19,6 +20,10 @@ extends "res://scripts/siamese/SdScene.gd"
 # The place itself also does something: Mercury's sun flares (stand in a
 # rock's shadow), acid rains on Venus, dust storms blind on Mars, Uranus is
 # ice with gusts of wind, lightning strikes on Jupiter.
+#
+# The sixth place (index 5) is endless mode: waves without end, each with more
+# and tougher enemies than the last, a champion every fifth and one of the
+# five bosses every tenth. Dying ends the run; the furthest wave is kept.
 #
 # How long a world takes is set by HP_TUNE / COUNT_TUNE / BOSS_TUNE below: with
 # a pretend player that aims like a person (the bot test) each world comes to
@@ -56,8 +61,15 @@ class Nest:
 			planet.nest_died(self)
 
 var index := 0
+var endless := false
 var P := {}
-var stage := 0
+var stage := 0 # (in endless mode: the wave, from 0)
+var _mix := [] # (endless mode: this wave's kinds)
+var _big := "" # (endless mode: what comes after this wave's enemies: "", "champion", "boss")
+var _resume = null # where this world was left (game.data.prog), used by the first _begin()
+var _keep_t := 0.0
+var _boss_back := [] # (a boss that was left part way: how far down each was)
+var _coins := [] # coins flying to you: [node, where, speed, age]
 var phase := ""
 var phase_t := 0.0
 var kind := "sweep"
@@ -90,7 +102,8 @@ var _fog_far := 80.0
 var _shot_mats := {}
 
 func _ready():
-	P = Siamese.PLANETS[index]
+	endless = index >= Siamese.PLANETS.size()
+	P = Siamese.ENDLESS if endless else Siamese.PLANETS[index]
 	gravity = P.gravity
 	slip = P.slip
 	bound_r = R
@@ -138,7 +151,11 @@ func _ready():
 	_build_sky()
 	_rocks = Spatial.new()
 	add_child(_rocks)
-	stage = int(game.data.stage[index])
+	if endless:
+		stage = 0
+	else:
+		stage = int(game.data.stage[index])
+		_resume = game.data.prog[index]
 	_begin()
 
 # --- the place ---------------------------------------------------------------------
@@ -174,7 +191,7 @@ func _build_ground():
 
 func _build_sky():
 	match P.id:
-		"mercury":
+		"mercury", "endless":
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.mesh = art.mesh("cube")
@@ -282,31 +299,106 @@ func _build_rocks(count: int, ring_only: bool = false):
 # --- stages ------------------------------------------------------------------------
 
 func hp_scale() -> float:
+	if endless:
+		return (1.0 + 0.1 * stage) * HP_TUNE
 	return float(P.diff) * (1.0 + 0.03 * stage) * HP_TUNE
 
 func dmg_scale() -> float:
+	if endless:
+		return min(0.5 + 0.03 * stage, 1.9)
 	return (0.55 + 0.015 * stage) * (0.85 + 0.15 * float(P.diff))
 
-func _roster() -> Array:
-	var all: Array = P.roster
-	var n := int(min(all.size(), 2 + (stage + 1) / 2))
-	return all.slice(0, n - 1)
+# Jarvis coins for one of them: more on the harder worlds and deeper into endless mode
+func coins_for(k: String) -> int:
+	var mul := 1.0 + (0.05 * stage if endless else 0.25 * index)
+	return int(ceil(float(Siamese.COINS.get(k, 2)) * mul))
 
-# a wave: `count` enemies of the kinds this stage has (brutes only a few)
+# the kinds this stage has: its own mix, and (from the fourth stage) the world's own kind
+func _roster() -> Array:
+	if endless:
+		return _mix
+	var ro: Array = Siamese.STAGE_MIX[stage % Siamese.STAGE_MIX.size()].duplicate()
+	var native: String = Siamese.NATIVE[index]
+	if stage >= 3 and not ro.has(native):
+		ro.append(native)
+	return ro
+
+# "runners, spitters and bombers"
+func _roster_words() -> String:
+	var names := []
+	for k in _roster():
+		names.append(String(Siamese.KIND_NAMES.get(k, k)))
+	if names.size() < 2:
+		return PoolStringArray(names).join("")
+	var last: String = names.pop_back()
+	return PoolStringArray(names).join(", ") + " and " + last
+
+func _count_kind(k: String) -> int:
+	var n := 0
+	for e in enemies:
+		if e.kind == k:
+			n += 1
+	return n
+
+# one more of this stage's kinds for an onslaught or a nest (not too many of the big or the healing ones)
+func _pick_kind() -> String:
+	var ro := _roster()
+	var k: String = ro[rng.randi() % ro.size()]
+	if k == "brute" and (rng.randf() < 0.75 or _count_kind("brute") >= 2):
+		k = _plain(ro)
+	elif k == "healer" and _count_kind("healer") >= 2:
+		k = _plain(ro)
+	elif (k == "charger" or k == "blinker") and _count_kind(k) >= 4:
+		k = _plain(ro)
+	return k
+
+# the kind there can be any number of (the first of the stage's kinds that is not one of the few)
+func _plain(ro: Array) -> String:
+	for k in ro:
+		if not (k in ["brute", "healer", "charger", "blinker"]):
+			return k
+	return "grunt"
+
+# a wave: `count` enemies of the kinds this stage has (brutes and healers only a few)
 func _wave(count: int) -> Array:
 	var ro := _roster()
 	var out := []
-	var brutes := 0
-	var max_brutes := 0 if stage < 3 else 1 + stage / 5
+	var few := {"brute": 0 if (stage < 3 and not endless) else 1 + stage / 5, "healer": 2 + stage / 8,
+		"charger": 3 + stage / 4, "blinker": 3 + stage / 4}
+	var had := {}
 	for i in count:
 		var k: String = ro[rng.randi() % ro.size()]
-		if k == "brute":
-			if brutes >= max_brutes:
-				k = ro[0]
+		if few.has(k):
+			if int(had.get(k, 0)) >= int(few[k]):
+				k = _plain(ro)
 			else:
-				brutes += 1
+				had[k] = int(had.get(k, 0)) + 1
 		out.append(k)
 	return out
+
+# Where this world is now, kept for the next visit: the stage, the wave of it,
+# the nests still standing, the time left of an onslaught, how far down the
+# boss is. (Not in endless mode: leaving that ends the run.)
+func keep():
+	if endless:
+		return
+	if game.data.keis[index] or phase == "clear" or phase == "kei" or phase == "won" or phase == "gone" or stage != int(game.data.stage[index]):
+		game.data.prog[index] = null
+		return
+	if phase == "intro" or phase == "boss_intro":
+		return # (nothing new yet: what was kept stays)
+	var pg := {"stage": stage, "wave": wave}
+	match kind:
+		"nests":
+			pg["nests"] = nests.size()
+		"onslaught":
+			pg["timer"] = int(ceil(timer))
+		"boss":
+			var cs := []
+			for b in bosses:
+				cs.append(b.check)
+			pg["boss"] = cs
+	game.data.prog[index] = pg
 
 func _begin():
 	_clear_all()
@@ -315,13 +407,23 @@ func _begin():
 	warn = ""
 	hazard_on = 0.0
 	hazard_t = rng.randf_range(18.0, 28.0)
+	var back = _resume
+	_resume = null
+	if endless:
+		_begin_round()
+		return
+	if not (back is Dictionary) or int(back.get("stage", -1)) != stage:
+		back = null
 	if stage >= Siamese.STAGES:
-		_begin_boss()
+		_begin_boss(back)
 		return
 	kind = TYPES[stage % TYPES.size()]
 	var nest_count := 3 + stage / 4
+	var nests_now := nest_count
 	if kind == "nests":
-		for i in nest_count:
+		if back != null and back.has("nests"):
+			nests_now = int(clamp(int(back.nests), 0, nest_count))
+		for i in nests_now:
 			_add_nest(i, nest_count)
 	_build_rocks(20 + (stage * 3) % 7) # (after the nests: around them)
 	waves = []
@@ -330,31 +432,83 @@ func _begin():
 	cap = 7 + stage / 3
 	var n := int(round((13.0 + stage * 0.7) * COUNT_TUNE))
 	var sub := ""
+	var left := ""
 	match kind:
 		"sweep":
 			waves = [_wave(n), _wave(n + 2), _wave(n + 4)]
-			sub = "destroy every enemy: three waves"
+			sub = "three waves"
 		"nests":
 			waves = [_wave(int(n * 0.6))]
 			cap = 5 + stage / 4
 			sub = "destroy the %d nests" % nest_count
+			if nests_now < nest_count:
+				left = "%d nests left" % nests_now if nests_now > 0 else "the nests are gone: finish them off"
 		"onslaught":
 			timer = 170.0 + stage * 6.0
 			timer_full = timer
+			if back != null and back.has("timer"):
+				timer = clamp(float(back.timer), 5.0, timer_full)
+				left = "%d:%02d to go" % [int(timer) / 60, int(timer) % 60]
 			cap = 5 + stage / 4 # (fewer at once than in a wave: it does not let up)
-			sub = "they keep coming for %d:%02d" % [int(timer) / 60, int(timer) % 60]
+			sub = "they keep coming for %d:%02d" % [int(timer_full) / 60, int(timer_full) % 60]
 		"champion":
 			waves = [_wave(int(n * 0.8)), _wave(int(n * 0.9))]
 			sub = "two waves, then their champion"
+	if back != null and (kind == "sweep" or kind == "champion") and int(back.get("wave", 0)) > 1:
+		# (the waves before the one you were on are done)
+		wave = int(clamp(int(back.wave) - 1, 0, waves.size()))
+		left = "wave %d" % (wave + 1) if wave < waves.size() else "their champion"
 	phase = "intro"
 	phase_t = 3.0
-	game.hud.banner("STAGE %d" % (stage + 1), sub, 3.2)
+	if left != "":
+		game.hud.banner("STAGE %d" % (stage + 1), "where you left it: " + left, 3.2)
+	else:
+		game.hud.banner("STAGE %d" % (stage + 1), "%s: %s" % [_roster_words(), sub], 3.2)
 
-func _begin_boss():
+# endless mode: the next wave
+func _begin_round():
+	kind = "endless"
+	var n := stage + 1
+	if int(game.data.best) < n:
+		game.data.best = n
+	if stage % 5 == 0:
+		_build_rocks(18 + (stage / 5 * 3) % 7)
+	# its kinds: a few of all there are, more of them the further it goes
+	var all: Array = Siamese.COINS.keys()
+	all.erase("mite")
+	all.sort()
+	_mix = []
+	var want := int(clamp(2 + stage / 3, 2, 6))
+	while _mix.size() < want:
+		var k: String = all[rng.randi() % all.size()]
+		if not _mix.has(k) and not (k == "brute" and stage < 3) and not (k == "healer" and _mix.empty()):
+			_mix.append(k)
+	_big = ""
+	waves = []
+	wave = 0
+	queue = []
+	cap = int(min(7 + stage / 3, 16))
+	var sub := _roster_words()
+	if n % 10 == 0:
+		_big = "boss"
+		sub = "something big is coming"
+	else:
+		var count := int(min(8 + stage * 2, 46))
+		if n % 5 == 0:
+			_big = "champion"
+			count = int(count * 0.7)
+			sub += ", then a champion"
+		waves = [_wave(count)]
+	phase = "intro"
+	phase_t = 2.6
+	game.hud.banner("WAVE %d" % n, sub, 2.8)
+
+func _begin_boss(back = null):
 	kind = "boss"
 	_build_rocks(8, true)
 	phase = "boss_intro"
 	phase_t = 3.5
+	_boss_back = back.boss if back != null and back.get("boss") is Array else []
 	var B: Dictionary = P.boss
 	game.hud.banner(B.name, B.sub, 3.8)
 	game.sfx("roar", -4.0, 0.8)
@@ -388,6 +542,8 @@ func nest_died(n):
 	game.sfx("boom", -6.0, 1.3)
 	n.node.queue_free()
 	_drop(n.tpos, "hp")
+	_give(25 + 5 * index, n.tpos)
+	keep()
 	game.hud.banner("", "%d nests left" % nests.size() if nests.size() > 0 else "the nests are gone: finish them off", 2.0)
 
 func alive_count() -> int:
@@ -420,6 +576,7 @@ func enemy_died(e, by_player: bool):
 	targets.erase(e)
 	if by_player:
 		game.data.kills += 1
+		_give(coins_for(e.kind), e.pos + Vector3(0, e.h * 0.5, 0))
 	game.puff(e.pos + Vector3(0, e.h * 0.5, 0), P.enemy[1], e.r * 4.0, 0.35)
 	if e.ai == "bomb":
 		blast(e.pos, 3.9, e.dmg, true)
@@ -445,6 +602,12 @@ func boss_died(b):
 	game.sfx("boom", -2.0, 0.7)
 	b.cleanup()
 	var at: Vector3 = b.pos
+	if kind == "boss":
+		_give(600 + 200 * index, at + Vector3(0, 2.0, 0))
+	elif endless and not b.champion:
+		_give(300 + 20 * stage, at + Vector3(0, 2.0, 0))
+	else:
+		_give(150 + (10 * stage if endless else 40 * index), at + Vector3(0, 2.0, 0))
 	b.queue_free()
 	if kind == "boss":
 		if bosses.empty():
@@ -461,6 +624,36 @@ func boss_died(b):
 	else:
 		_drop(at, "hp")
 		_drop(at + Vector3(1.5, 0, 0), ["rapid", "double", "shield"][rng.randi() % 3])
+
+# Jarvis coins: counted at once, and a coin or two is seen flying to you
+func _give(n: int, at: Vector3):
+	game.add_coins(n)
+	if game.headless or art.coin == null:
+		return
+	for i in int(clamp(1 + n / 12, 1, 6)):
+		if _coins.size() >= 40:
+			break
+		var c = art.part("quad", art.sprite_mat(art.coin), at, Vector3.ONE * 0.42)
+		add_child(c)
+		_coins.append([c, at, Vector3(rng.randf_range(-3.0, 3.0), rng.randf_range(4.0, 7.5), rng.randf_range(-3.0, 3.0)), 0.0])
+
+func _step_coins(dt: float, pp: Vector3):
+	var i := 0
+	var chest := pp + Vector3(0, 1.0, 0)
+	while i < _coins.size():
+		var c = _coins[i]
+		c[3] += dt
+		if c[3] < 0.35:
+			c[2].y -= 18.0 * dt
+			c[1] += c[2] * dt
+		else:
+			c[1] = c[1].linear_interpolate(chest, min(1.0, dt * (6.0 + c[3] * 14.0)))
+		if c[3] > 1.3 or (c[3] > 0.35 and c[1].distance_to(chest) < 0.6):
+			c[0].queue_free()
+			_coins.remove(i)
+		else:
+			c[0].translation = c[1]
+			i += 1
 
 func _spawn_kei(at: Vector3):
 	_kei = Spatial.new()
@@ -497,6 +690,9 @@ func _clear_all():
 	for p in pickups:
 		p[0].queue_free()
 	pickups.clear()
+	for c in _coins:
+		c[0].queue_free()
+	_coins.clear()
 	if _kei != null:
 		_kei.queue_free()
 		_kei = null
@@ -507,6 +703,26 @@ func restart():
 	game.pvel = Vector3()
 	game.push = Vector3()
 	game.heal(9999.0)
+	if endless:
+		# (the run is over)
+		if phase == "over" or phase == "gone":
+			return
+		for e in enemies:
+			targets.erase(e)
+			e.queue_free()
+		enemies.clear()
+		for b in bosses:
+			targets.erase(b)
+			b.cleanup()
+			b.queue_free()
+		bosses.clear()
+		_clear_shots()
+		queue = []
+		phase = "over"
+		phase_t = 4.0
+		game.save_now()
+		game.hud.banner("THE RUN IS OVER", "you got to wave %d. Your best is wave %d." % [stage + 1, int(game.data.best)], 4.0)
+		return
 	if phase != "fight" and phase != "boss":
 		return
 	for e in enemies:
@@ -540,6 +756,8 @@ func restart():
 
 # what the screen says under YOU DIED
 func death_note() -> String:
+	if endless:
+		return "wave %d" % (stage + 1)
 	if not bosses.empty():
 		return "it gets some of its health back"
 	match kind:
@@ -550,6 +768,8 @@ func death_note() -> String:
 	return "the wave starts again"
 
 func leaving():
+	keep()
+	game.save_now()
 	game.env.fog_depth_end = 80.0
 	game.env.background_mode = Environment.BG_COLOR
 	game.env.background_sky = null
@@ -563,6 +783,7 @@ func _make_weather():
 		"mars": [110, Color(0.95, 0.72, 0.5, 0.55), false, Vector3(1, 0.04, 0.3), 0.0, 7.0, 3.0, 0.2, 3.5],
 		"uranus": [170, Color(1, 1, 1, 0.9), false, Vector3(0.5, -1, 0.2), 1.2, 3.2, 1.2, 0.13, 5.0],
 		"jupiter": [120, Color(0.8, 0.6, 1.0, 0.8), true, Vector3(1, -0.5, 0.2), 4.0, 12.0, 4.0, 0.12, 2.2],
+		"endless": [90, Color(0.7, 0.5, 1.0, 0.8), true, Vector3(0.1, 1, 0.1), 0.0, 0.8, 0.4, 0.14, 7.0],
 	}
 	var w: Array = W[P.id]
 	_weather = CPUParticles.new()
@@ -674,12 +895,18 @@ func step(dt: float):
 			if phase_t <= 0.0:
 				stage += 1
 				_begin()
+		"over":
+			if phase_t <= 0.0:
+				phase = "gone"
+				game.go("hub")
 		"boss_intro":
 			if phase_t <= 0.0:
 				phase = "boss"
 				var B: Dictionary = P.boss
 				var count := 2 if B.get("twin", false) else 1
 				total_boss_hp = 0.0
+				if not _boss_back.empty():
+					count = int(min(count, _boss_back.size())) # (a twin that was destroyed stays destroyed)
 				for i in count:
 					var b = Boss.new()
 					add_child(b)
@@ -690,6 +917,14 @@ func step(dt: float):
 					bosses.append(b)
 					targets.append(b)
 					total_boss_hp += b.max_hp
+					if i < _boss_back.size():
+						b.check = clamp(float(_boss_back[i]), 0.05, 1.0)
+						b.hp = b.max_hp * b.check
+						b.gave = b.check
+				if count == 1 and B.get("twin", false):
+					total_boss_hp *= 2.0
+					bosses[0].rage = 1.5
+				_boss_back = []
 		"boss":
 			pass
 		"kei":
@@ -723,6 +958,12 @@ func step(dt: float):
 	_step_shots(dt, pp)
 	_step_zones(dt, pp)
 	_step_pickups(dt, pp)
+	if not _coins.empty():
+		_step_coins(dt, pp)
+	_keep_t += dt
+	if _keep_t > 10.0:
+		_keep_t = 0.0
+		keep()
 	if _weather != null:
 		_weather.translation = pp + Vector3(0, 5.0, 0) + game.pvel * 0.6
 	if phase == "fight" or phase == "boss":
@@ -736,6 +977,7 @@ func _next_wave():
 			game.hud.banner("", "wave %d of %d" % [wave, waves.size()], 1.8)
 		if wave > 1:
 			game.heal(20.0) # (a breath between waves)
+	keep()
 
 func _fight(dt: float):
 	spawn_cd -= dt
@@ -743,11 +985,7 @@ func _fight(dt: float):
 		timer -= dt
 		if timer > 0.0 and spawn_cd <= 0.0 and enemies.size() < cap:
 			spawn_cd = 1.1
-			var ro := _roster()
-			var k: String = ro[rng.randi() % ro.size()]
-			if k == "brute" and rng.randf() < 0.75:
-				k = ro[0]
-			spawn_enemy(k, _spawn_point())
+			spawn_enemy(_pick_kind(), _spawn_point())
 		if timer <= 0.0 and enemies.empty():
 			_stage_clear()
 		return
@@ -761,10 +999,9 @@ func _fight(dt: float):
 			if n.t <= 0.0:
 				n.t = 8.0
 				if enemies.size() < cap:
-					var ro2 := _roster()
-					var k2: String = ro2[rng.randi() % ro2.size()]
+					var k2 := _pick_kind()
 					if k2 == "brute":
-						k2 = ro2[0]
+						k2 = _roster()[0]
 					var a := rng.randf() * TAU
 					spawn_enemy(k2, n.tpos + Vector3(cos(a), 0, sin(a)) * 2.6)
 		if nests.empty() and enemies.empty() and queue.empty():
@@ -773,27 +1010,76 @@ func _fight(dt: float):
 	if queue.empty() and enemies.empty() and bosses.empty():
 		if wave < waves.size():
 			_next_wave()
+		elif endless:
+			if _big == "champion":
+				_big = ""
+				_spawn_champion()
+			elif _big == "boss":
+				_big = ""
+				_spawn_endless_boss()
+			else:
+				_round_clear()
 		elif kind == "champion" and wave == waves.size():
 			wave += 1
-			var ch := {"name": "CHAMPION OF " + P.name, "sub": "", "hp": 1500.0 * (1.0 + stage * 0.05), "r": 1.5, "h": 3.6, "spd": 3.3, "fly": 0.0,
-				"col": P.enemy, "look": "champion", "summon": [_roster()[0]],
-				"phases": [{"to": 0.5, "gap": 1.6, "atk": ["ring", "charge", "aim", "summon"]}, {"to": 0.0, "gap": 1.2, "atk": ["ring2", "charge", "zones", "summon", "fan"]}]}
-			var b = Boss.new()
-			add_child(b)
-			b.setup(self, ch, _spawn_point(), (0.7 + 0.3 * float(P.diff)) * BOSS_TUNE, dmg_scale(), true)
-			bosses.append(b)
-			targets.append(b)
-			total_boss_hp = b.max_hp
-			game.hud.banner("", "their champion", 2.2)
-			game.sfx("roar", -7.0, 1.1)
+			_spawn_champion()
+			keep()
 		else:
 			_stage_clear()
+
+func _spawn_champion():
+	var ch := {"name": "CHAMPION OF " + P.name, "sub": "", "hp": 1500.0 * (1.0 + stage * 0.05), "r": 1.5, "h": 3.6, "spd": 3.3, "fly": 0.0,
+		"col": P.enemy, "look": "champion", "summon": [_roster()[0]],
+		"phases": [{"to": 0.5, "gap": 1.6, "atk": ["ring", "charge", "aim", "summon"]}, {"to": 0.0, "gap": 1.2, "atk": ["ring2", "charge", "zones", "summon", "fan"]}]}
+	var b = Boss.new()
+	add_child(b)
+	b.setup(self, ch, _spawn_point(), (0.7 + 0.3 * float(P.diff)) * BOSS_TUNE, dmg_scale(), true)
+	bosses.append(b)
+	targets.append(b)
+	total_boss_hp = b.max_hp
+	game.hud.banner("", "their champion", 2.2)
+	game.sfx("roar", -7.0, 1.1)
+
+# endless mode, every tenth wave: one of the five worlds' bosses (in turn, tougher each time round)
+func _spawn_endless_boss():
+	var n := (stage + 1) / 10
+	var src: Dictionary = Siamese.PLANETS[(n - 1) % Siamese.PLANETS.size()]
+	var B: Dictionary = src.boss.duplicate()
+	B["look"] = src.id
+	var count := 2 if B.get("twin", false) else 1
+	total_boss_hp = 0.0
+	for i in count:
+		var b = Boss.new()
+		add_child(b)
+		b.setup(self, B, Vector3((i * 2 - (count - 1)) * 7.0, 0, -18.0), 0.35 + 0.2 * (n - 1), 1.0 + 0.1 * (n - 1))
+		if i == 1:
+			b.gap = 4.0
+			b.atk_i = 2
+		bosses.append(b)
+		targets.append(b)
+		total_boss_hp += b.max_hp
+	game.hud.banner(B.name, "", 3.0)
+	game.sfx("roar", -4.0, 0.8)
+
+# endless mode: a wave is done
+func _round_clear():
+	times.append(stage_secs)
+	_clear_shots()
+	_give(20 + 10 * (stage + 1), game.ppos + game.forward() * 2.0 + Vector3(0, 1.0, 0))
+	game.heal(30.0)
+	if (stage + 1) % 3 == 0:
+		_drop(game.ppos + game.forward() * 3.0, "hp")
+	stage += 1
+	stage_secs = 0.0
+	game.save_now()
+	_begin_round()
 
 func _stage_clear():
 	times.append(stage_secs)
 	phase = "clear"
 	phase_t = 5.0
 	game.data.stage[index] = stage + 1
+	game.data.prog[index] = null
+	_give(60 + 15 * stage + 20 * index, game.ppos + game.forward() * 2.0 + Vector3(0, 1.0, 0))
 	game.save_now()
 	_clear_shots()
 	var f: Vector3 = game.ppos + game.forward() * 3.0
@@ -992,8 +1278,12 @@ func hud_info() -> Dictionary:
 	var boss = null
 	if kind == "boss":
 		title = "%s   THE BOSS" % P.name
+	if endless:
+		title = "ENDLESS   WAVE %d" % (stage + 1)
 	if phase == "fight":
 		match kind:
+			"endless":
+				line = "enemies left %d      your best: wave %d" % [enemies.size() + queue.size(), int(game.data.best)]
 			"onslaught":
 				line = "hold on  %d:%02d" % [int(max(timer, 0.0)) / 60, int(max(timer, 0.0)) % 60] if timer > 0.0 else "destroy the rest: %d" % enemies.size()
 			"nests":

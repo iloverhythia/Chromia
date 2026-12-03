@@ -5,6 +5,8 @@ extends Control
 # boss's health, the lines the face says (typed out, a click for the next),
 # the touch buttons on a phone, and the pause window.
 
+const Siamese = preload("res://scripts/siamese/Siamese.gd")
+
 var game
 var k := 1.0 # the screen's height / 720
 var fade := 0.0
@@ -22,6 +24,16 @@ var _flash := Color(1, 1, 1, 0)
 var _pause: Control = null
 var _sens: HSlider = null
 var _back_btn: Button = null
+var _coin_pop := [0, 0.0] # the coins just earned, and how long they are still shown
+var _shop: Control = null
+var _shop_tab := "gun"
+var _shop_sel := ""
+var _shop_rows := {}
+var _shop_box: VBoxContainer = null
+var _shop_info: Label = null
+var _shop_act: Button = null
+var _shop_coins: Label = null
+var _shop_tabs := {}
 
 func _ready():
 	anchor_right = 1.0
@@ -76,11 +88,15 @@ func hurt_from(from: Vector3):
 func flash(col: Color):
 	_flash = col
 
+func coin_pop(n: int):
+	_coin_pop = [n + (int(_coin_pop[0]) if _coin_pop[1] > 0.0 else 0), 1.6]
+
 func _process(delta: float):
 	k = max(0.3, rect_size.y / 720.0)
 	_hit_t = max(0.0, _hit_t - delta)
 	_banner[2] = max(0.0, _banner[2] - delta)
 	_flash.a = max(0.0, _flash.a - delta * 1.6)
+	_coin_pop[1] = max(0.0, _coin_pop[1] - delta)
 	for h in _hurts:
 		h[1] -= delta * 0.9
 	while not _hurts.empty() and _hurts[0][1] <= 0.0:
@@ -151,7 +167,7 @@ func _draw():
 
 	var info: Dictionary = g.scene.hud_info()
 	# the crosshair
-	if g.alive and not talking():
+	if g.alive and not talking() and not g.shop_on:
 		var col := Color(1, 1, 1, 0.9)
 		var gap: float = (6.0 + g.recoil * 7.0) * k
 		var l := 8.0 * k
@@ -179,15 +195,30 @@ func _draw():
 		bx = W * 0.5 + 220.0 * k
 	if g.reload_t > 0.0:
 		_text(f_small, Vector2(bx, hy - 12.0 * k), "RELOADING", Color("ffd23c"), 2)
-		_bar(Rect2(bx - 160.0 * k, hy, 160.0 * k, 16.0 * k), 1.0 - g.reload_t / g.RELOAD, Color("ffd23c"))
+		_bar(Rect2(bx - 160.0 * k, hy, 160.0 * k, 16.0 * k), 1.0 - g.reload_t / float(g.gun.reload), Color("ffd23c"))
 	else:
-		_text(f_num, Vector2(bx, hy + 16.0 * k), "%d / %d" % [g.ammo, g.MAG], Color(1, 1, 1), 2)
-		_text(f_small, Vector2(bx, hy - 14.0 * k), "PISTOL", Color(1, 1, 1, 0.6), 2)
+		_text(f_num, Vector2(bx, hy + 16.0 * k), "%d / %d" % [g.ammo, int(g.gun.mag)], Color(1, 1, 1), 2)
+		_text(f_small, Vector2(bx, hy - 14.0 * k), String(g.gun.name), Color(1, 1, 1, 0.6), 2)
 	var by := hy - 46.0 * k
 	for b in [["RAPID FIRE", g.rapid_t, Color("ffd23c")], ["DOUBLE DAMAGE", g.double_t, Color("ff5a4a")], ["SHIELD", g.shield_t, Color("5ad0ff")]]:
 		if b[1] > 0.0:
 			_text(f_small, Vector2(hx, by), "%s  %d" % [b[0], int(ceil(b[1]))], b[2])
 			by -= 20.0 * k
+
+	# Jarvis coins (and what was just earned), who else is here
+	var cx := (86.0 if g.touch_mode else 22.0) * k
+	var cs := 34.0 * k
+	if g.art.coin != null:
+		draw_texture_rect(g.art.coin, Rect2(cx, 12.0 * k, cs, cs), false)
+	var f_coin := _f(24, true)
+	var coins := _commas(int(g.data.coins))
+	_text(f_coin, Vector2(cx + cs + 8.0 * k, 38.0 * k), coins, Color("ffd23c"))
+	if _coin_pop[1] > 0.0:
+		_text(_f(18, true), Vector2(cx + cs + 18.0 * k + f_coin.get_string_size(coins).x, 36.0 * k - (1.6 - _coin_pop[1]) * 6.0 * k), "+%d" % int(_coin_pop[0]), Color(1.0, 0.95, 0.6, min(1.0, _coin_pop[1] * 2.0)))
+	if g.net != null:
+		var who: String = g.net.status()
+		if who != "":
+			_text(f_small, Vector2(cx, 66.0 * k), who, Color(1, 1, 1, 0.6))
 
 	# the keis
 	var ks := 46.0 * k
@@ -224,10 +255,10 @@ func _draw():
 
 	# a hint
 	var pr: String = g.scene.prompt()
-	if pr != "" and not talking() and g.alive:
+	if pr != "" and not talking() and g.alive and not g.shop_on:
 		_text(_f(18), Vector2(c.x, H - 120.0 * k), pr, Color(1, 1, 1, 0.9), 1)
 
-	if g.touch_mode and not g.paused:
+	if g.touch_mode and not g.paused and not g.shop_on:
 		_draw_touch(W, H)
 
 	# what the face says
@@ -263,6 +294,7 @@ func _buttons(W: float, H: float) -> Array:
 		["jump", Vector2(W - 262.0 * k, H - 88.0 * k), 44.0 * k, "JUMP"],
 		["use", Vector2(W - 250.0 * k, H - 212.0 * k), 38.0 * k, "USE"],
 		["reload", Vector2(W - 112.0 * k, H - 286.0 * k), 34.0 * k, "R"],
+		["gun", Vector2(W - 200.0 * k, H - 316.0 * k), 32.0 * k, "GUN"],
 		["pause", Vector2(44.0 * k, 44.0 * k), 28.0 * k, "II"]]
 
 func touch_role(pos: Vector2) -> String:
@@ -333,7 +365,7 @@ func show_pause(on: bool):
 	v.add_child(t)
 	var sub := Label.new()
 	var secs := int(game.data.played)
-	sub.text = "keis %d / 5      time in here %d:%02d:%02d      deaths %d" % [game.keis_owned(), secs / 3600, (secs / 60) % 60, secs % 60, game.data.deaths]
+	sub.text = "keis %d / 5      Jarvis coins %s      time in here %d:%02d:%02d      deaths %d" % [game.keis_owned(), _commas(int(game.data.coins)), secs / 3600, (secs / 60) % 60, secs % 60, game.data.deaths]
 	sub.align = Label.ALIGN_CENTER
 	sub.add_font_override("font", _f(15))
 	v.add_child(sub)
@@ -355,13 +387,13 @@ func show_pause(on: bool):
 	_sens.connect("value_changed", self, "_p_sens")
 	v.add_child(_sens)
 	var help := Label.new()
-	help.text = "drag on the left to walk, on the right to look" if game.touch_mode else "WASD walk    mouse look    click fire    space jump    R reload    E use    Esc pause"
+	help.text = "drag on the left to walk, on the right to look" if game.touch_mode else "WASD walk    mouse look    click fire    space jump    R reload    Q or wheel: next gun    E use    Esc pause"
 	help.align = Label.ALIGN_CENTER
 	help.add_font_override("font", _f(14))
 	help.modulate.a = 0.7
 	v.add_child(help)
 	var note := Label.new()
-	note.text = "Leaving a world keeps the stages you have finished."
+	note.text = "Leaving a world keeps the stage and the wave you are on." if game.planet_i != 5 else "Leaving endless mode ends the run."
 	note.align = Label.ALIGN_CENTER
 	note.add_font_override("font", _f(13))
 	note.modulate.a = 0.5
@@ -381,3 +413,213 @@ func _p_leave():
 
 func _p_sens(v: float):
 	game.data.sens = v
+
+# --- the shop -----------------------------------------------------------------------
+# A panel on the left; on the right the hall's stand shows what is picked
+# (SdHub.show_on_stand, and the camera looks at it: SdGame._show).
+
+static func _commas(n: int) -> String:
+	var t := str(n)
+	var out := ""
+	while t.length() > 3:
+		out = "," + t.substr(t.length() - 3) + out
+		t = t.substr(0, t.length() - 3)
+	return t + out
+
+func _flat(bg: Color, border: Color, width: int = 2) -> StyleBoxFlat:
+	var st := StyleBoxFlat.new()
+	st.bg_color = bg
+	st.border_color = border
+	st.set_border_width_all(width)
+	st.set_corner_radius_all(4)
+	st.content_margin_left = 12.0 * k
+	st.content_margin_right = 12.0 * k
+	st.content_margin_top = 5.0 * k
+	st.content_margin_bottom = 5.0 * k
+	return st
+
+func _small_btn(text: String, method: String, binds: Array = []) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = FOCUS_NONE
+	b.add_font_override("font", _f(17, true))
+	b.add_stylebox_override("normal", _flat(Color(0.1, 0.08, 0.14, 0.95), Color(1, 1, 1, 0.25)))
+	b.add_stylebox_override("hover", _flat(Color(0.3, 0.22, 0.08, 0.98), Color("ffd23c")))
+	b.add_stylebox_override("pressed", _flat(Color(0.3, 0.22, 0.08, 0.98), Color("ffd23c")))
+	b.add_stylebox_override("disabled", _flat(Color(0.08, 0.07, 0.1, 0.9), Color(1, 1, 1, 0.12)))
+	b.add_stylebox_override("focus", StyleBoxEmpty.new())
+	b.connect("pressed", self, method, binds)
+	return b
+
+func show_shop(on: bool):
+	if _shop != null:
+		_shop.queue_free()
+		_shop = null
+		_shop_rows = {}
+	if not on:
+		return
+	k = max(0.3, rect_size.y / 720.0)
+	_shop = Control.new()
+	_shop.anchor_right = 1.0
+	_shop.anchor_bottom = 1.0
+	_shop.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(_shop)
+	var panel := PanelContainer.new()
+	panel.anchor_left = 0.02
+	panel.anchor_right = 0.47
+	panel.anchor_top = 0.03
+	panel.anchor_bottom = 0.97
+	panel.add_stylebox_override("panel", _flat(Color(0.04, 0.03, 0.06, 0.93), Color("ffd23c")))
+	_shop.add_child(panel)
+	var v := VBoxContainer.new()
+	v.add_constant_override("separation", int(8 * k))
+	panel.add_child(v)
+	var top := HBoxContainer.new()
+	v.add_child(top)
+	var t := Label.new()
+	t.text = "JARVIS SHOP"
+	t.add_font_override("font", _f(30, true))
+	t.add_color_override("font_color", Color("ffd23c"))
+	t.size_flags_horizontal = SIZE_EXPAND_FILL
+	top.add_child(t)
+	var ci := TextureRect.new()
+	ci.texture = game.art.coin
+	ci.expand = true
+	ci.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ci.rect_min_size = Vector2(30, 30) * k
+	top.add_child(ci)
+	_shop_coins = Label.new()
+	_shop_coins.add_font_override("font", _f(24, true))
+	_shop_coins.add_color_override("font_color", Color("ffd23c"))
+	top.add_child(_shop_coins)
+	var tabs := HBoxContainer.new()
+	tabs.add_constant_override("separation", int(8 * k))
+	v.add_child(tabs)
+	_shop_tabs = {}
+	for pair in [["gun", "GUNS"], ["avatar", "AVATARS"]]:
+		var tb := _small_btn(pair[1], "_shop_tab_to", [pair[0]])
+		tb.size_flags_horizontal = SIZE_EXPAND_FILL
+		tabs.add_child(tb)
+		_shop_tabs[pair[0]] = tb
+	tabs.add_child(_small_btn("CLOSE", "_shop_close"))
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = SIZE_EXPAND_FILL
+	sc.scroll_horizontal_enabled = false
+	v.add_child(sc)
+	_shop_box = VBoxContainer.new()
+	_shop_box.size_flags_horizontal = SIZE_EXPAND_FILL
+	_shop_box.add_constant_override("separation", int(5 * k))
+	sc.add_child(_shop_box)
+	_shop_info = Label.new()
+	_shop_info.autowrap = true
+	_shop_info.rect_min_size = Vector2(0, 84) * k
+	_shop_info.add_font_override("font", _f(15))
+	v.add_child(_shop_info)
+	_shop_act = _small_btn("", "_shop_do")
+	_shop_act.rect_min_size = Vector2(0, 50) * k
+	_shop_act.add_font_override("font", _f(21, true))
+	v.add_child(_shop_act)
+	_shop_fill()
+
+func _shop_items() -> Array:
+	return Siamese.GUNS if _shop_tab == "gun" else Siamese.AVATARS
+
+func _shop_fill():
+	for c in _shop_box.get_children():
+		c.queue_free()
+	_shop_rows = {}
+	for it in _shop_items():
+		var b := Button.new()
+		b.focus_mode = FOCUS_NONE
+		b.mouse_filter = MOUSE_FILTER_PASS # (a drag over the rows scrolls them)
+		b.text = String(it.name)
+		b.align = Button.ALIGN_LEFT
+		b.rect_min_size = Vector2(0, 40) * k
+		b.add_font_override("font", _f(17, true))
+		b.add_stylebox_override("focus", StyleBoxEmpty.new())
+		b.connect("pressed", self, "_shop_pick", [String(it.id)])
+		var r := Label.new()
+		r.anchor_right = 1.0
+		r.anchor_bottom = 1.0
+		r.margin_right = -12.0 * k
+		r.align = Label.ALIGN_RIGHT
+		r.valign = Label.VALIGN_CENTER
+		r.mouse_filter = MOUSE_FILTER_IGNORE
+		r.add_font_override("font", _f(15, true))
+		b.add_child(r)
+		_shop_box.add_child(b)
+		_shop_rows[String(it.id)] = [b, r]
+	_shop_pick(String(game.gun.id) if _shop_tab == "gun" else String(game.data.avatar))
+
+func _shop_worn() -> String:
+	return String(game.gun.id) if _shop_tab == "gun" else String(game.data.avatar)
+
+func _shop_pick(id: String):
+	_shop_sel = id
+	var worn := _shop_worn()
+	_shop_coins.text = " " + _commas(int(game.data.coins))
+	for key in _shop_tabs:
+		_shop_tabs[key].add_color_override("font_color", Color("ffd23c") if key == _shop_tab else Color(1, 1, 1, 0.7))
+	var sel := {}
+	for it in _shop_items():
+		var row: Array = _shop_rows[String(it.id)]
+		var mine: bool = game.owns(_shop_tab, String(it.id))
+		var here: bool = String(it.id) == id
+		if here:
+			sel = it
+		var border := Color("ffd23c") if here else Color(1, 1, 1, 0.14)
+		var bg := Color(0.26, 0.19, 0.06, 0.95) if here else (Color(0.1, 0.12, 0.1, 0.9) if mine else Color(0.08, 0.07, 0.11, 0.9))
+		for nm in ["normal", "hover", "pressed"]:
+			row[0].add_stylebox_override(nm, _flat(bg.lightened(0.08) if nm == "hover" else bg, border))
+		row[0].add_color_override("font_color", Color(1, 1, 1) if mine else Color(1, 1, 1, 0.75))
+		if String(it.id) == worn:
+			row[1].text = "IN HAND" if _shop_tab == "gun" else "WEARING"
+			row[1].add_color_override("font_color", Color("4dff6a"))
+		elif mine:
+			row[1].text = "yours"
+			row[1].add_color_override("font_color", Color(1, 1, 1, 0.55))
+		else:
+			row[1].text = _commas(int(it.price))
+			row[1].add_color_override("font_color", Color("ffd23c") if int(game.data.coins) >= int(it.price) else Color("ff6a5a"))
+	if sel.empty():
+		return
+	var text := String(sel.get("desc", ""))
+	if _shop_tab == "gun":
+		var bits := ["damage %d%s" % [int(sel.dmg), " x%d" % int(sel.pellets) if sel.has("pellets") else ""],
+			"%.1f shots a second" % (float(sel.get("burst", 1)) / float(sel.gap)), "%d in the magazine" % int(sel.mag), "reload %.1f s" % float(sel.reload)]
+		if int(sel.get("pierce", 0)) > 0:
+			bits.append("goes through everything" if int(sel.pierce) > 20 else "goes through %d" % int(sel.pierce))
+		if sel.has("boom"):
+			bits.append("bursts %.1f m wide" % (float(sel.boom) * 2.0))
+		if sel.has("range"):
+			bits.append("reaches %d m" % int(sel.range))
+		text += "\n" + PoolStringArray(bits).join("   ")
+	_shop_info.text = text
+	_shop_act.disabled = false
+	if id == worn:
+		_shop_act.text = "IT IS IN YOUR HAND" if _shop_tab == "gun" else "YOU ARE WEARING IT"
+		_shop_act.disabled = true
+	elif game.owns(_shop_tab, id):
+		_shop_act.text = "TAKE IT" if _shop_tab == "gun" else "WEAR IT"
+	elif int(game.data.coins) >= int(sel.price):
+		_shop_act.text = "BUY FOR %s COINS" % _commas(int(sel.price))
+	else:
+		_shop_act.text = "%s MORE COINS NEEDED" % _commas(int(sel.price) - int(game.data.coins))
+		_shop_act.disabled = true
+	if game.scene != null and game.scene.has_method("show_on_stand"):
+		game.scene.show_on_stand(_shop_tab, id)
+
+func _shop_tab_to(tab: String):
+	if tab == _shop_tab:
+		return
+	_shop_tab = tab
+	_shop_fill()
+
+func _shop_do():
+	var why: String = game.take(_shop_tab, _shop_sel)
+	_shop_pick(_shop_sel)
+	if why != "":
+		_shop_info.text = why
+
+func _shop_close():
+	game.open_shop(false)

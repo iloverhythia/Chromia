@@ -7,6 +7,7 @@ extends "res://scripts/siamese/SdScene.gd"
 # apart, and behind it is nothing.
 
 const Siamese = preload("res://scripts/siamese/Siamese.gd")
+const Gear = preload("res://scripts/siamese/SdGear.gd")
 
 const HX := 15.0
 const HZ := 12.0
@@ -16,7 +17,10 @@ const PORTALS := [
 	[Vector3(-14.3, 0, 5.0), PI * 0.5],
 	[Vector3(0, 0, 11.3), PI],
 	[Vector3(14.3, 0, 5.0), -PI * 0.5],
-	[Vector3(14.3, 0, -3.5), -PI * 0.5]]
+	[Vector3(14.3, 0, -3.5), -PI * 0.5],
+	[Vector3(5.2, 0, 11.3), PI]] # (the sixth: endless mode)
+const SHOP := Vector3(-4.6, 0, 10.6) # the stall
+const STAND := Vector3(-11.4, 0, 8.6) # where what you wear and hold is shown
 
 class Clickable:
 	var tpos := Vector3()
@@ -43,6 +47,12 @@ var _t := 0.0
 var _aim = null
 var _near := -1
 var _ending := 0 # 0 not, 1 the gate is opening, 2 said
+var _shop := Clickable.new()
+var _keeper: Spatial
+var _stand: Spatial
+var _stand_av: Spatial = null
+var _stand_gun: Spatial = null
+var _stand_what := ["", ""]
 
 func _ready():
 	gravity = 1.0
@@ -205,12 +215,122 @@ func _ready():
 		root.add_child(st)
 		var stage := int(game.data.stage[i])
 		st.text = "CLEARED" if cleared else ("the boss is waiting" if stage >= Siamese.STAGES else "stage %d of %d" % [stage + 1, Siamese.STAGES])
+		var pg = game.data.prog[i]
+		if not cleared and stage < Siamese.STAGES and pg is Dictionary and int(pg.get("wave", 0)) > 1:
+			st.text += ", wave %d" % int(pg.wave)
 		_portal_labels.append(st)
+
+	# the sixth portal: endless mode
+	var E: Dictionary = Siamese.ENDLESS
+	var er := Spatial.new()
+	er.translation = PORTALS[5][0]
+	er.rotation.y = PORTALS[5][1]
+	add_child(er)
+	er.add_child(art.part("cube", iron, Vector3(-1.45, 2.2, 0), Vector3(0.5, 4.4, 0.6)))
+	er.add_child(art.part("cube", iron, Vector3(1.45, 2.2, 0), Vector3(0.5, 4.4, 0.6)))
+	er.add_child(art.part("cube", iron, Vector3(0, 4.6, 0), Vector3(3.6, 0.5, 0.7)))
+	er.add_child(art.part("cube", art.mat(E.kei, 1.2), Vector3(0, 4.6, 0.36), Vector3(3.2, 0.12, 0.04)))
+	er.add_child(art.part("quad", art.portal_mat(E.kei, Color("1a0a3a")), Vector3(0, 2.2, 0.1), Vector3(2.5, 4.2, 1.0)))
+	var epl := OmniLight.new()
+	epl.translation = Vector3(0, 2.2, 1.6)
+	epl.light_color = E.kei
+	epl.light_energy = 0.9
+	epl.omni_range = 6.0
+	er.add_child(epl)
+	var elb := _label("ENDLESS", 44, Color("d8c8ff"))
+	elb.translation = Vector3(0, 5.75, 0.3)
+	er.add_child(elb)
+	var est := _label("it never ends" if int(game.data.best) <= 0 else "your best: wave %d" % int(game.data.best), 22, Color(1, 1, 1, 0.85))
+	est.translation = Vector3(0, 5.3, 0.3)
+	er.add_child(est)
+
+	# the shop: a stall with Jarvis (the coin) behind it, and a stand beside it
+	var wood = art.mat(Color("5a3a22"))
+	var sr := Spatial.new()
+	sr.translation = SHOP
+	add_child(sr)
+	sr.add_child(art.part("cube", wood, Vector3(0, 0.55, 0), Vector3(3.2, 1.1, 0.8)))
+	sr.add_child(art.part("cube", gold, Vector3(0, 1.12, 0), Vector3(3.4, 0.08, 1.0)))
+	for sx in [-1.0, 1.0]:
+		sr.add_child(art.part("cube", wood, Vector3(sx * 1.55, 1.9, 0.3), Vector3(0.14, 3.8, 0.14)))
+	sr.add_child(art.part("cube", art.mat(Color("8a1c16")), Vector3(0, 3.75, 0.1), Vector3(3.6, 0.5, 1.3), Vector3(-0.2, 0, 0)))
+	sr.add_child(art.part("cube", gold, Vector3(0, 3.5, -0.52), Vector3(3.6, 0.08, 0.08)))
+	for i in 3:
+		sr.add_child(art.part("quad", art.pic_mat(art.coin), Vector3(-1.0 + i * 1.0, 1.42, -0.15), Vector3(0.44, 0.44, 0.44), Vector3(0, PI, 0)))
+	var board := _label("JARVIS SHOP", 40, Color("ffd23c"))
+	board.translation = Vector3(0, 4.45, 0)
+	sr.add_child(board)
+	var board2 := _label("guns and avatars", 20, Color(1, 1, 1, 0.8))
+	board2.translation = Vector3(0, 4.05, 0)
+	sr.add_child(board2)
+	_keeper = Spatial.new()
+	_keeper.translation = Vector3(0, 2.3, 0.5)
+	_keeper.add_child(art.part("quad", art.sprite_mat(art.coin), Vector3(), Vector3(1.5, 1.5, 1.5)))
+	sr.add_child(_keeper)
+	var sl := OmniLight.new()
+	sl.translation = Vector3(0, 2.6, -1.6)
+	sl.light_color = Color("ffd88a")
+	sl.light_energy = 1.2
+	sl.omni_range = 7.0
+	sr.add_child(sl)
+	solids.append([SHOP.x - 0.9, SHOP.z, 0.8, 1.2])
+	solids.append([SHOP.x + 0.9, SHOP.z, 0.8, 1.2])
+	_shop.what = "shop"
+	_shop.trad = 1.5
+	_shop.tpos = SHOP + Vector3(0, 1.7, 0.2)
+	targets.append(_shop)
+	_stand = Spatial.new()
+	_stand.translation = STAND
+	add_child(_stand)
+	_stand.add_child(art.part("cyl", iron, Vector3(0, 0.15, 0), Vector3(2.2, 0.3, 2.2)))
+	_stand.add_child(art.part("cyl", art.mat(Color("7a5a1c")), Vector3(0, 0.31, 0), Vector3(2.0, 0.04, 2.0)))
+	_stand.add_child(art.part("cyl", art.mat(Color("2b2a33")), Vector3(0, 0.32, 0), Vector3(1.8, 0.04, 1.8)))
+	var stl := OmniLight.new()
+	stl.translation = Vector3(1.2, 3.0, -2.2)
+	stl.light_color = Color("fff0d8")
+	stl.light_energy = 0.9
+	stl.omni_range = 8.0
+	_stand.add_child(stl)
+	solids.append([STAND.x, STAND.z, 1.1, 2.4])
+	show_on_stand("", "")
 
 	if _all_open():
 		_gate = 1.0
 		_ending = 2
 	_place_gate()
+
+# what stands on the stand: your avatar holding your gun, or what is picked in the shop
+func show_on_stand(what: String, id: String):
+	var av: String = id if what == "avatar" else String(game.data.avatar)
+	var gn: String = id if what == "gun" else String(game.gun.id)
+	if _stand_av == null or _stand_what[0] != av:
+		if _stand_av != null:
+			_stand_av.queue_free()
+		_stand_av = Gear.avatar_model(art, Siamese.avatar(av))
+		_stand_av.translation = Vector3(0, 0.33, 0)
+		_stand_av.rotation.y = 0.0
+		_stand.add_child(_stand_av)
+	if _stand_gun == null or _stand_what[1] != gn:
+		if _stand_gun != null:
+			_stand_gun.queue_free()
+		_stand_gun = Gear.gun_model(art, Siamese.gun(gn))
+		_stand.add_child(_stand_gun)
+	_stand_what = [av, gn]
+	# (a gun that is picked in the shop is held up in front, large; otherwise it turns beside the stand)
+	if what == "gun":
+		_stand_gun.translation = Vector3(0.75, 1.45, -1.5)
+		_stand_gun.scale = Vector3.ONE * 2.0
+	else:
+		_stand_gun.translation = Vector3(1.5, 1.5, 0.4)
+		_stand_gun.scale = Vector3.ONE * 3.0
+	_stand_gun.visible = what != "avatar"
+
+# where the eye is while the shop is open: in front of the stand, the stand to the right
+func shop_view() -> Transform:
+	var from := STAND + Vector3(1.45, 1.6, -3.3)
+	var t := Transform()
+	t.origin = from
+	return t.looking_at(STAND + Vector3(1.25, 1.3, 0), Vector3.UP)
 
 func _label(text: String, size: int, col: Color) -> Label3D:
 	var l := Label3D.new()
@@ -236,6 +356,7 @@ func arrive():
 			"This is SIAMESE DUNGEON. Behind me is a gate with five locks. Five locks want five keis. That is K, E, I, S. I did not choose the spelling.",
 			"You need to look all around the game for the 5 hidden keis. They are on Mercury, Venus, Mars, Uranus and Jupiter. The portals in this hall go there.",
 			"Each world is full of things that want you gone, and a boss that is holding the kei. You get a pistol. Destroy all the enemies, destroy the boss, take the kei.",
+			"What you destroy drops Jarvis coins. Jarvis has a stall at the back of this hall: better guns, and other things to look like. Other people wander in here too. Wave.",
 			"Bring all five back here and click the locks. Something is behind the gate. Probably.",
 			"It takes about five hours. Good luck."], [self, "_intro_done"])
 
@@ -288,6 +409,9 @@ func use_at(o: Vector3, d: Vector3) -> bool:
 		if _ending == 0:
 			_click_lock(tg.i)
 		return true
+	if tg.what == "shop":
+		game.open_shop(true)
+		return true
 	return false
 
 func prompt() -> String:
@@ -296,6 +420,10 @@ func prompt() -> String:
 			return "click: talk"
 		if _aim.what == "lock" and _ending == 0 and not game.data.open[_aim.i]:
 			return "click: open the lock" if game.keis_owned() >= 5 else "a lock (%d of 5 keis)" % game.keis_owned()
+		if _aim.what == "shop":
+			return "click: the shop (you have %d Jarvis coins)" % int(game.data.coins)
+	if _near == 5:
+		return "ENDLESS MODE. It never ends: how far do you get? Walk in."
 	if _near >= 0:
 		var P: Dictionary = Siamese.PLANETS[_near]
 		if game.data.keis[_near]:
@@ -330,6 +458,11 @@ func step(dt: float):
 	_npc.tpos = npc.translation
 	for i in _orbs.size():
 		_orbs[i].rotation.y = _t * 0.5 + i
+	_keeper.translation.y = 2.3 + sin(_t * 1.7) * 0.18
+	if _stand_av != null:
+		_stand_av.rotation.y = sin(_t * 0.6) * 0.5 if not game.shop_on else _t * 0.9
+	if _stand_gun != null:
+		_stand_gun.rotation.y = _t * 1.1
 	if _gate_going:
 		_gate = min(1.0, _gate + dt / 3.5)
 		_place_gate()
@@ -349,12 +482,12 @@ func step(dt: float):
 	var res := raycast(game.eye(), game.aim_dir(), 9.0)
 	_aim = res.target
 	_near = -1
-	for i in 5:
+	for i in 6:
 		var c: Vector3 = PORTALS[i][0]
 		var dx: float = p.x - c.x
 		var dz: float = p.z - c.z
 		var d2 := dx * dx + dz * dz
-		if d2 < 30.0:
+		if d2 < (30.0 if i < 5 else 16.0):
 			_near = i
-			if d2 < 2.4 and not game.data.keis[i] and not game.hud.talking():
+			if d2 < 2.4 and (i == 5 or not game.data.keis[i]) and not game.hud.talking():
 				game.go("planet", i)

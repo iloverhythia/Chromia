@@ -1,0 +1,244 @@
+extends Node
+
+# Siamese Dungeon: the other players. There are no lobbies: everybody who is
+# in the same place (the hall, one of the worlds, endless mode) sees everybody
+# else there, as their avatar with their name over it, walking about and
+# shooting. It goes over the game's own connection to the server (LobbyManager;
+# the server's side is savia_web's src/dungeon.js): where you are is sent ten
+# times a second while you move, and the others' places come back the same
+# way. Only people are shared: each game has its own enemies.
+#
+# Without the server (Offline Mode, an old server, no connection, the small
+# test project) none of this does anything and the dungeon is played alone.
+
+const Siamese = preload("res://scripts/siamese/Siamese.gd")
+const Gear = preload("res://scripts/siamese/SdGear.gd")
+
+var game
+var room := ""
+var joined := false
+var others := {} # id -> {node, model, name, av, gun, to, yaw, pitch, t, walk}
+var _lm: Node = null
+var _send_t := 0.0
+var _join_t := 0.0
+var _join_wait := 2.0
+var _last := []
+var _still_t := 0.0
+var _shot_snd := 0.0
+
+func _ready():
+	pause_mode = PAUSE_MODE_PROCESS
+	_lm = get_node_or_null("/root/LobbyManager")
+	if _lm != null and _lm.has_signal("dungeon_event"):
+		_lm.connect("dungeon_event", self, "_on_event")
+	else:
+		_lm = null
+
+func _usable() -> bool:
+	if _lm == null:
+		return false
+	var rh = get_node_or_null("/root/Rhythia")
+	return rh == null or not bool(rh.get("offline_mode"))
+
+# what the screen says about it ("" for nothing)
+func status() -> String:
+	if not joined:
+		return ""
+	if others.empty():
+		return "nobody else is here right now"
+	return "1 other player is here" if others.size() == 1 else "%d other players are here" % others.size()
+
+func _me() -> Array:
+	return [stepify(game.ppos.x, 0.01), stepify(game.ppos.y, 0.01), stepify(game.ppos.z, 0.01), stepify(game.yaw, 0.01), stepify(game.pitch, 0.01)]
+
+# into a place: "hub", "p0".."p4" (the worlds), "p5" (endless mode)
+func enter(room_: String):
+	room = room_
+	joined = false
+	_join_t = 0.0
+	_join_wait = 2.0
+	_forget()
+
+func _join():
+	if not _usable() or room == "":
+		return
+	_lm.dungeon_send({"type": "sd_join", "room": room, "av": String(game.data.avatar), "gun": String(game.gun.id), "p": _me()}, true)
+
+# the place is about to be taken down (its nodes go with it)
+func scene_gone():
+	others.clear()
+	joined = false
+
+func _forget():
+	for id in others:
+		var o = others[id]
+		if is_instance_valid(o.node):
+			o.node.queue_free()
+	others.clear()
+
+# your avatar or your gun changed
+func changed():
+	if joined and _usable():
+		_lm.dungeon_send({"type": "sd_look", "av": String(game.data.avatar), "gun": String(game.gun.id)})
+
+# leaving the dungeon
+func gone():
+	if _lm != null and room != "":
+		_lm.dungeon_send({"type": "sd_leave"})
+	room = ""
+	joined = false
+
+func _process(delta: float):
+	if game == null or game.scene == null:
+		return
+	_shot_snd = max(0.0, _shot_snd - delta)
+	# (the connection may have dropped and come back: ask again until the server answers)
+	if joined and _lm != null and not _lm._connected():
+		joined = false
+		_forget()
+	if not joined and room != "":
+		_join_t -= delta
+		if _join_t <= 0.0:
+			# (asked again, less and less often: a server that does not know the dungeon never answers)
+			_join_wait = min(_join_wait * 2.0, 60.0)
+			_join_t = _join_wait
+			_join()
+	_send_t -= delta
+	if _send_t <= 0.0:
+		_send_t = 0.1
+		var shots: Array = game.fired
+		game.fired = []
+		if joined:
+			var me := _me()
+			_still_t += 0.1
+			if me != _last or not shots.empty() or _still_t > 5.0:
+				_last = me
+				_still_t = 0.0
+				var msg := {"type": "sd_pos", "p": me}
+				if not shots.empty():
+					var s := []
+					for e in shots:
+						s.append([stepify(e.x, 0.01), stepify(e.y, 0.01), stepify(e.z, 0.01)])
+					msg["s"] = s
+				_lm.dungeon_send(msg)
+	for id in others:
+		var o = others[id]
+		if not is_instance_valid(o.node):
+			continue
+		var at: Vector3 = o.node.translation
+		var to: Vector3 = o.to
+		var step: Vector3 = (to - at) * min(1.0, delta * 10.0)
+		if at.distance_to(to) > 12.0:
+			step = to - at # (too far to have walked: it is just there)
+		o.node.translation = at + step
+		var speed: float = Vector2(step.x, step.z).length() / max(delta, 0.001)
+		o.walk = lerp(o.walk, clamp(speed / 4.0, 0.0, 1.0), min(1.0, delta * 8.0))
+		o.t += delta * (0.4 + o.walk)
+		o.node.rotation.y = lerp_angle(o.node.rotation.y, o.yaw, min(1.0, delta * 12.0))
+		Gear.pose(o.model, o.t, o.walk, o.pitch)
+
+func _add(p):
+	if not (p is Dictionary) or not p.has("id") or game.scene == null:
+		return
+	var id := int(p.id)
+	if others.has(id):
+		_drop(id)
+	if others.size() >= 40:
+		return # (a crowd: no more are drawn)
+	var art = game.art
+	var node := Spatial.new()
+	var av: String = String(p.get("av", "astronaut"))
+	var model: Spatial = Gear.avatar_model(art, Siamese.avatar(av))
+	node.add_child(model)
+	node.add_child(art.spot(Color(0, 0, 0, 0.5), 1.3))
+	var l := Label3D.new()
+	l.text = String(p.get("name", "")).substr(0, 32)
+	l.font = art.font(30, true)
+	l.pixel_size = 0.008
+	l.modulate = Color(1, 1, 1, 0.95)
+	l.outline_modulate = Color(0, 0, 0, 0.9)
+	l.billboard = SpatialMaterial.BILLBOARD_ENABLED
+	l.no_depth_test = false
+	l.translation = Vector3(0, float(model.get_meta("top")) + 0.3, 0)
+	node.add_child(l)
+	var pl = p.get("p", [])
+	var to := Vector3()
+	var yaw := 0.0
+	var pitch := 0.0
+	if pl is Array and pl.size() >= 5:
+		to = Vector3(float(pl[0]), float(pl[1]), float(pl[2]))
+		yaw = float(pl[3])
+		pitch = float(pl[4])
+	node.translation = to
+	node.rotation.y = yaw
+	game.scene.add_child(node)
+	others[id] = {"node": node, "model": model, "name": l.text, "av": av, "gun": String(p.get("gun", "pistol")), "to": to, "yaw": yaw, "pitch": pitch, "t": 0.0, "walk": 0.0}
+
+func _drop(id: int):
+	if others.has(id):
+		var o = others[id]
+		if is_instance_valid(o.node):
+			o.node.queue_free()
+		others.erase(id)
+
+func _on_event(msg: Dictionary):
+	if game == null or game._closing:
+		return
+	match String(msg.get("type", "")):
+		"sd_room":
+			if String(msg.get("room", "")) != room:
+				return
+			_forget()
+			joined = true
+			_last = []
+			var list = msg.get("players", [])
+			if list is Array:
+				for p in list:
+					_add(p)
+		"sd_in":
+			if joined:
+				_add(msg.get("p"))
+		"sd_out":
+			_drop(int(msg.get("id", -1)))
+		"sd_look":
+			var id := int(msg.get("id", -1))
+			if others.has(id):
+				var o = others[id]
+				var keep := {"id": id, "name": o.name, "av": String(msg.get("av", o.av)), "gun": String(msg.get("gun", o.gun)),
+					"p": [o.to.x, o.to.y, o.to.z, o.yaw, o.pitch]}
+				if keep.av != o.av:
+					_add(keep)
+				else:
+					o.gun = keep.gun
+		"sd_tick":
+			if not joined:
+				return
+			var m = msg.get("m", [])
+			if m is Array:
+				for e in m:
+					if e is Array and e.size() >= 6 and others.has(int(e[0])):
+						var o2 = others[int(e[0])]
+						o2.to = Vector3(float(e[1]), float(e[2]), float(e[3]))
+						o2.yaw = float(e[4])
+						o2.pitch = float(e[5])
+			var s = msg.get("s", [])
+			if s is Array:
+				for e2 in s:
+					if e2 is Array and e2.size() >= 4 and others.has(int(e2[0])):
+						_their_shot(others[int(e2[0])], Vector3(float(e2[1]), float(e2[2]), float(e2[3])))
+
+# a line from their hand to where their shot ended
+func _their_shot(o: Dictionary, end: Vector3):
+	if not is_instance_valid(o.node):
+		return
+	var from: Vector3 = o.node.translation + Vector3(0, 1.35, 0) + Vector3(-sin(o.yaw), 0, -cos(o.yaw)) * 0.7
+	var G: Dictionary = Siamese.gun(o.gun)
+	var col := Color(1.0, 0.85, 0.45, 0.8)
+	if G.has("beam"):
+		col = G.beam
+	game.line_fx(from, end, col, 0.03, 0.08)
+	game.puff(end, Color(1.0, 0.9, 0.5), 0.5 if not G.has("boom") else float(G.boom), 0.18 if not G.has("boom") else 0.4)
+	if _shot_snd <= 0.0:
+		_shot_snd = 0.09
+		var d: float = from.distance_to(game.ppos)
+		game.sfx("shot", -14.0 - min(d, 40.0) * 0.4, 1.1)
