@@ -52,6 +52,7 @@ signal presence_support_changed(supported)
 signal watchers_changed(count, names)
 # map editor collab (scripts/editor/ssqe/SSQECollab.gd): every collab_* message from the server
 signal collab_event(msg)
+signal vdeafen_event(msg) # auto deafen's answers (game/AutoDeafen.gd, the server's voicedeafen.js)
 signal dungeon_event(msg) # (the secret's other players: scripts/siamese/SdNet.gd)
 signal steal_event(msg) # (Steal a Map: scripts/stealmap/SmGame.gd)
 # banned from chat (the server says so on connect and when it changes): chat boxes go grey (ChatBan.gd)
@@ -393,6 +394,11 @@ func send_chat_message(text: String):
 func collab_send(payload: Dictionary):
 	if String(payload.get("type", "")) in ["collab_invite", "cmap_invite", "cmap_open", "cmap_new"] and _offline_says("Collab"):
 		return
+	payload["client_id"] = Rhythia.cid
+	_ensure_connected_then_send(payload)
+
+# auto deafen (game/AutoDeafen.gd): vdeafen_config / vdeafen_token / vdeafen_bot
+func vdeafen_send(payload: Dictionary):
 	payload["client_id"] = Rhythia.cid
 	_ensure_connected_then_send(payload)
 
@@ -2297,6 +2303,9 @@ func _handle_message(msg: Dictionary):
 		return
 	if Globals.s(msg.get("type", "")).begins_with("sd_"):
 		emit_signal("dungeon_event", msg)
+		return
+	if Globals.s(msg.get("type", "")).begins_with("vdeafen_"):
+		emit_signal("vdeafen_event", msg)
 		return
 	if Globals.s(msg.get("type", "")).begins_with("sm_"):
 		emit_signal("steal_event", msg)

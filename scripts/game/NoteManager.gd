@@ -1196,6 +1196,10 @@ func _ready():
 	var lyr = load("res://scripts/game/Lyrics.gd")
 	if lyr != null and lyr.can_instance():
 		lyr.attach(self)
+	# auto deafen in Discord while you play (AutoDeafen.gd: it checks your filters)
+	var adf = load("res://scripts/game/AutoDeafen.gd")
+	if adf != null and adf.can_instance():
+		adf.watch(self)
 	load("res://scripts/ui/TouchIndicator.gd").for_replay() # shows the recorded fingers (also on computers)
 	var lobby_manager = get_node_or_null("/root/LobbyManager")
 	if lobby_manager != null:
