@@ -390,7 +390,7 @@ func show_pause(on: bool, page: String = ""):
 	if game.cheats_ok():
 		v.add_child(_btn("CHEATS", "_p_cheats"))
 	var help := Label.new()
-	help.text = "drag on the left to walk, on the right to look" if game.touch_mode else "WASD walk    mouse look    click fire    space jump    R reload    Q or wheel: next gun    E use    Esc pause" + ("    T aimbot" if game.cheats_ok() else "")
+	help.text = "drag on the left to walk, on the right to look" if game.touch_mode else "WASD walk    mouse look    click fire    space jump    R reload    Q or wheel: next gun    E use    C camera    Esc pause" + ("    T aimbot" if game.cheats_ok() else "")
 	help.align = Label.ALIGN_CENTER
 	help.add_font_override("font", _f(14))
 	help.modulate.a = 0.7

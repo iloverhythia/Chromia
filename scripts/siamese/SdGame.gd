@@ -60,6 +60,13 @@ var shop_on := false
 var shop_kind := "shop" # which window is open: "shop" (guns, avatars), "ups" (Breckens Upgrades), "punch" (Jarv a Punch)
 var net = null # (the other players: SdNet.gd)
 var cloud = null # (the save on the server, for your account: SdCloud.gd)
+# third person (C): the camera over your shoulder, and you as the others see you
+var third := false
+var _self: Spatial = null # (your avatar, in third person)
+var _self_model: Spatial = null
+var _self_av := ""
+var _self_t := 0.0
+var _self_walk := 0.0
 # Solo or multiplayer: asked when the dungeon opens (hud.show_mode, pick_mode).
 # Solo: nobody else, your own stage and wave in each world, kept in your save.
 # Multiplayer: everybody in the same place, and each world is where the server
@@ -345,6 +352,7 @@ func _fix_data():
 			if lv > 0:
 				punch[id] = lv
 	data["punch"] = punch
+	third = bool(data.get("third", false))
 	gun = gun_now(data.gun)
 	if gun.get("admin", false) and not cheats_ok():
 		gun = gun_now(Siamese.GUNS[0].id)
@@ -1217,6 +1225,9 @@ func _make_gun():
 		_flash_light.light_color = Color(1.0, 0.8, 0.45)
 
 func _muzzle_at() -> Vector3:
+	if third:
+		# (third person: shots come from your avatar's hand, not from by the camera)
+		return ppos + Vector3(0, 1.35, 0) + aim_dir() * 0.7 + Vector3(cos(yaw), 0, -sin(yaw)) * 0.25
 	return _gun.global_transform.xform(_muzzle)
 
 func _make_fx():
@@ -1284,16 +1295,19 @@ func _show(delta: float):
 		# Not after setting the rotation: the engine would then keep that rotation and only take the place.)
 		var _was := cam.transform
 		cam.global_transform = scene.shop_view()
+	elif third:
+		_third_cam(e, delta)
 	else:
 		cam.translation = e
 		cam.rotation = Vector3(pitch + min(recoil, 1.5) * 0.018, yaw, 0.2 * min(1.0, dead_t) if not alive else 0.0)
+	_show_self(delta, third and not viewing)
 	var dip: float = sin(clamp(reload_t / float(gun.reload), 0.0, 1.0) * PI)
 	var rc: float = min(recoil, 1.6)
 	_gun.translation = Vector3(0.15, -0.135 - dip * 0.2 + sin(bob) * 0.005, -0.36 + rc * 0.05)
 	_gun.rotation = Vector3(rc * 0.25 - dip * 0.9, 0.05, 0)
 	if _gun_model != null and int(gun.look[3]) > 2:
 		_gun_model.rotation.z += delta * (24.0 if in_fire and reload_t <= 0.0 else 3.0) # (the barrels go round)
-	_gun.visible = alive and not shop_on
+	_gun.visible = alive and not shop_on and not third
 	if _flash.visible and (recoil < 0.72 * float(gun.get("kick", 1.0)) or _flash_light.light_energy < 1.0):
 		_flash.visible = false
 	_flash_light.light_energy = max(0.0, _flash_light.light_energy - delta * 22.0)
@@ -1316,6 +1330,59 @@ func _show(delta: float):
 				p[4].albedo_color = c
 	hud.fade = _fade
 	hud.update()
+
+# --- third person (C) -------------------------------------------------------------
+
+func toggle_third():
+	third = not third
+	data["third"] = third
+	if hud != null:
+		hud.banner("", "third person" if third else "first person", 0.9)
+
+# behind and over your right shoulder, looking at what your aim is on (so
+# shots still go to the middle of the screen); nearer when a rock is in the way
+func _third_cam(e: Vector3, _delta: float):
+	var d := aim_dir()
+	var right := Vector3(cos(yaw), 0, -sin(yaw))
+	var aim_at: Vector3 = e + d * 60.0
+	if scene != null:
+		var res: Dictionary = scene.raycast(e, d, 60.0)
+		aim_at = res.point
+	var pos := e
+	for back in [3.4, 2.4, 1.5, 0.8]:
+		var p: Vector3 = e - d * float(back) + right * 0.55 + Vector3(0, 0.35, 0)
+		p.y = max(p.y, 0.4)
+		if scene == null or not scene.blocked(e, p):
+			pos = p
+			break
+	if aim_at.distance_to(pos) < 0.5:
+		aim_at = pos + d
+	cam.look_at_from_position(pos, aim_at, Vector3.UP)
+	if not alive:
+		cam.rotation.z = 0.2 * min(1.0, dead_t)
+
+func _show_self(delta: float, on: bool):
+	if not on or headless or scene == null:
+		if _self != null and is_instance_valid(_self):
+			_self.visible = false
+		return
+	var av := String(data.get("avatar", "astronaut"))
+	if _self == null or not is_instance_valid(_self) or av != _self_av:
+		if _self != null and is_instance_valid(_self):
+			_self.queue_free()
+		_self = Spatial.new()
+		_self_model = Gear.avatar_model(art, Siamese.avatar(av))
+		_self.add_child(_self_model)
+		_self.add_child(art.spot(Color(0, 0, 0, 0.5), 1.3))
+		vp.add_child(_self)
+		_self_av = av
+	_self.visible = true
+	_self.translation = ppos
+	_self.rotation = Vector3(0, yaw, 0.0 if alive else -1.4)
+	var speed: float = Vector2(pvel.x, pvel.z).length() if grounded else 0.0
+	_self_walk = lerp(_self_walk, clamp(speed / 4.0, 0.0, 1.0), min(1.0, delta * 8.0))
+	_self_t += delta * (0.4 + _self_walk)
+	Gear.pose(_self_model, _self_t, _self_walk, pitch)
 
 # --- keys, mouse, touch -----------------------------------------------------------
 
@@ -1395,6 +1462,8 @@ func _input(ev):
 			next_gun(1)
 		elif sc == KEY_T:
 			toggle_aimbot()
+		elif sc == KEY_C:
+			toggle_third()
 		elif sc == KEY_SPACE and hud.talking():
 			hud.next_line()
 		return
