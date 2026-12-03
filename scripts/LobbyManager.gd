@@ -53,6 +53,7 @@ signal watchers_changed(count, names)
 # map editor collab (scripts/editor/ssqe/SSQECollab.gd): every collab_* message from the server
 signal collab_event(msg)
 signal dungeon_event(msg) # (the secret's other players: scripts/siamese/SdNet.gd)
+signal steal_event(msg) # (Steal a Map: scripts/stealmap/SmGame.gd)
 # banned from chat (the server says so on connect and when it changes): chat boxes go grey (ChatBan.gd)
 signal chat_ban_changed(banned)
 var chat_banned := false
@@ -2295,6 +2296,9 @@ func _handle_message(msg: Dictionary):
 		return
 	if Globals.s(msg.get("type", "")).begins_with("sd_"):
 		emit_signal("dungeon_event", msg)
+		return
+	if Globals.s(msg.get("type", "")).begins_with("sm_"):
+		emit_signal("steal_event", msg)
 		return
 	match Globals.s(msg.get("type", "")):
 		"auth_ok", "display_name_changed":

@@ -197,6 +197,11 @@ func _build_lobby_ui():
 	host_hbox.add_child(lobby_join_button)
 	lobby_setup_box.add_child(host_hbox)
 
+	# Steal a Map (scripts/stealmap/SmGame.gd): everybody online, one place
+	var steal_button = _make_button("Steal a Map", ui_theme)
+	steal_button.hint_tooltip = "A 3D game with everybody online: buy ranked maps off the conveyor (the more SP, the more they make), steal other players' maps from their bases, carry them home."
+	steal_button.connect("pressed", self, "_on_steal_a_map")
+	lobby_setup_box.add_child(steal_button)
 	lobby_browse_button = _make_button("Browse Public Lobbies", ui_theme)
 	lobby_browse_button.connect("pressed", self, "_on_browse_public_pressed")
 	lobby_setup_box.add_child(lobby_browse_button)
@@ -2582,6 +2587,18 @@ func _on_host_lobby_pressed():
 		lobby_status_label.text = "Connecting..."
 		lobby_panel.visible = true
 		lobby_toggle_button.text = "Hide Online"
+
+func _on_steal_a_map():
+	if Rhythia.vr:
+		Globals.notify(Globals.NOTIFY_WARN, "Steal a Map isn't in VR yet.", "Steal a Map")
+		return
+	if Rhythia.offline_mode:
+		Globals.notify(Globals.NOTIFY_WARN, "Steal a Map needs the server: Offline Mode is on.", "Steal a Map")
+		return
+	var layer := CanvasLayer.new()
+	layer.layer = 60
+	get_tree().root.add_child(layer)
+	layer.add_child(load("res://scripts/stealmap/SmGame.gd").new())
 
 func _on_lobby_coop_toggled(on: bool):
 	if lobby_coop_mode != null:
