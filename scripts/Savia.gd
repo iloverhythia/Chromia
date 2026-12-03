@@ -7638,7 +7638,7 @@ func populate_map_registry_deferred(args: Array):
 		var list = txt.split("\n", false)
 		map_search_folders.append_array(list)
 
-	var smaps: Array = Globals.get_files_recursive(map_search_folders, MAP_SEARCH_DEPTH, "sspm", "", -1).files
+	var smaps: Array = Globals.get_files_recursive(map_search_folders, MAP_SEARCH_DEPTH, "sspm,chrm", "", -1).files
 	smaps.sort()
 
 	var load_start = OS.get_ticks_usec()
@@ -8074,7 +8074,7 @@ func do_init(_ud = null):
 			map_search_folders.append_array(list)
 
 		var scan_start = OS.get_ticks_usec()
-		Globals.get_files_recursive(map_search_folders, MAP_SEARCH_DEPTH, "sspm", "", 90)
+		Globals.get_files_recursive(map_search_folders, MAP_SEARCH_DEPTH, "sspm,chrm", "", 90)
 		smaps = yield(Globals, "recurse_result").files
 		smaps.sort() # (the same order every launch: a map with a taken id always gets the same new one)
 		print("Locating files took %s usec (%s files)" % [Globals.comma_sep(OS.get_ticks_usec() - scan_start), smaps.size()])

@@ -56,7 +56,7 @@ func _map_file() -> String:
 	if _song == null:
 		return ""
 	var p := String(_song.get("initFile")) if _song.get("initFile") != null else ""
-	if p == "" or not p.to_lower().ends_with(".sspm") or not File.new().file_exists(p):
+	if p == "" or not (p.to_lower().ends_with(".sspm") or p.to_lower().ends_with(".chrm")) or not File.new().file_exists(p):
 		return ""
 	return p
 

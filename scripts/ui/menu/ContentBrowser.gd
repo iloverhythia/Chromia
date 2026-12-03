@@ -843,7 +843,7 @@ static func prepare_share(k: String) -> Dictionary:
 			if song == null:
 				return {"error": "Pick a map first."}
 			var mp := String(song.get("filePath")) if song.get("filePath") != null else ""
-			if not mp.to_lower().ends_with(".sspm") or not File.new().file_exists(mp):
+			if not (mp.to_lower().ends_with(".sspm") or mp.to_lower().ends_with(".chrm")) or not File.new().file_exists(mp):
 				var conv: String = Globals.p("user://maps/%s.sspm" % String(song.id))
 				mp = conv if File.new().file_exists(conv) else ""
 			if mp == "":

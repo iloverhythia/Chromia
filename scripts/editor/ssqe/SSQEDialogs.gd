@@ -1104,7 +1104,14 @@ func export_sspm(format := "sspm"):
 	var p: Dictionary = map.props
 	var X := 12.0
 	var Y := 12.0
-	var info := floating("export_" + format, "Export " + format.to_upper(), 344, 358)
+	# A Chromia map (made as one, opened from a .chrm, or with lyrics) is saved
+	# as a .chrm whichever way the export was opened (the Export SSPM button and
+	# key, or the Export setting left on Nightly): the Chromia map box says
+	# which, and can be changed here.
+	var can_chrm: bool = format == "sspm" or format == "chrm"
+	if format == "sspm" and _is_chromia_map():
+		format = "chrm"
+	var info := floating("export_sspm" if can_chrm else "export_" + format, "Export MAP" if can_chrm else "Export " + format.to_upper(), 344, 383 if can_chrm else 358)
 	_x = {"info": info, "format": format, "cover_path": ""}
 	a_label(info, "Map ID", X, Y, 84, 20)
 	_x.id = a_box(info, X + 84, Y, 236, 20, map.sound_id)
@@ -1126,7 +1133,18 @@ func export_sspm(format := "sspm"):
 	_x.cover.editable = false
 	a_button(info, "Select", X + 265, Y + 236.5, 55, 25, "_x_select_cover")
 	_x.use_cover = a_check(info, "Use Cover", bool(p.useCover), X + 84, Y + 274, 236, 20)
-	a_button(info, "Finish", X, Y + 298, 320, 36, "_x_finish")
+	if can_chrm:
+		_x.chrm = a_check(info, "Chromia map (.chrm, keeps lyrics)", format == "chrm", X + 84, Y + 299, 236, 20)
+		a_button(info, "Finish", X, Y + 323, 320, 36, "_x_finish")
+	else:
+		a_button(info, "Finish", X, Y + 298, 320, 36, "_x_finish")
+
+# the open map is a Chromia map: made as one, opened from a .chrm, or has lyrics
+func _is_chromia_map() -> bool:
+	if ed.page != null and ed.page.get("project") != null and bool(ed.page.project.get("chromia")):
+		return true
+	var CM = load("res://scripts/content/ChromiaMap.gd")
+	return not CM.extras_from_map(ed.map).empty()
 
 func _x_select_cover():
 	Globals.file_sel.raise()
@@ -1174,6 +1192,8 @@ func _x_finish():
 	}
 	var bytes: PoolByteArray
 	var format: String = _x.format
+	if _x.has("chrm"):
+		format = "chrm" if _x.chrm.pressed else "sspm"
 	if format == "rhm":
 		meta.duration = ed.song_length * 1000.0
 		if SSQEMap.ss(meta.mapName) == "":
@@ -1189,7 +1209,7 @@ func _x_finish():
 	else:
 		bytes = F.write_sspm(map, meta, audio, cover)
 	_save_bytes(bytes, "%s.%s" % [id, format], "*.chrm ; Chromia map" if format == "chrm" else "*.%s ; %s map" % [format, format.to_upper()])
-	close("export_" + format)
+	close("export_sspm" if _x.has("chrm") else "export_" + format)
 
 # ================================================================== Export PHXM (Rewrite)
 
