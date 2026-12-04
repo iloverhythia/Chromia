@@ -765,28 +765,32 @@ var _gh_first := 0 # (the first one not gone yet)
 var _gh_mmi: MultiMeshInstance = null
 var _gh_asq: MultiMeshInstance = null
 
-func _setup_ghosts(note_array: Array, colors: Array, basis: Basis, hr: bool, hr_spread: float, mirror_x: bool, mirror_y: bool):
-	_ghosts = []
-	_gh_first = 0
+# the map's ghost notes, [[ms, x, y], ...] in time order ([] for none)
+func _ghost_list() -> Array:
 	var CM = load("res://scripts/content/ChromiaMap.gd")
 	if CM == null or Rhythia.selected_song == null:
-		return
-	var list: Array = CM.ghosts_of(CM.read_song(Rhythia.selected_song))
+		return []
+	return CM.ghosts_of(CM.read_song(Rhythia.selected_song))
+
+func _setup_ghosts(list: Array, note_array: Array, colors: Array, basis: Basis, hr: bool, hr_spread: float, mirror_x: bool, mirror_y: bool):
+	_ghosts = []
+	_gh_first = 0
 	if list.empty():
 		return
 	var ncolors: int = max(1, colors.size())
-	var k := 0 # (real notes before the ghost: it takes the next one's color)
-	for g in list:
+	var k := 0 # (real notes up to the ghost's time: it's note k + j in the colors' order)
+	for j in range(list.size()):
+		var g: Array = list[j]
 		var at: float = float(g[0])
-		if at < Rhythia.start_offset:
-			continue
 		while k < note_array.size() and float(note_array[k][2]) <= at:
 			k += 1
+		if at < Rhythia.start_offset:
+			continue
 		var pos := Vector2(float(g[1]), -float(g[2]))
 		if hr: pos = ((pos - Vector2(1, -1)) * hr_spread) + Vector2(1, -1)
 		if mirror_x: pos.x = 2 - pos.x
 		if mirror_y: pos.y = (-pos.y) - 2
-		var c: Color = colors[k % ncolors] if not colors.empty() else Color(1, 1, 1)
+		var c: Color = colors[(k + j) % ncolors] if not colors.empty() else Color(1, 1, 1)
 		_ghosts.append([pos, at, c, Transform(basis, Vector3(pos.x, pos.y, 4)), 0.0])
 	print("[ghost] %d ghost notes" % _ghosts.size())
 
@@ -934,14 +938,22 @@ func spawn_notes(note_array: Array, in_order: bool = false):
 	var no_chaos := Vector2.ZERO
 	var basis: Basis = Transform().scaled(note_transform_scale).basis
 	var plain: bool = not hr and not mirror_x and not mirror_y and not chaos
+	# (a Chromia map's ghost notes take their turn in the colorset like any
+	# note: the colors go round the real and ghost notes together, in time
+	# order (a real note first at the same time), so nothing gives them away)
+	var gl: Array = _ghost_list()
+	var gi := 0
+	var ngh: int = gl.size()
 	for i in range(note_array.size()):
 		var data: Array = note_array[i]
+		while gi < ngh and float(gl[gi][0]) < float(data[2]):
+			gi += 1
 		if data[2] < start_offset:
 			continue
 		var x: float = data[0]
 		var y: float = -data[1]
 		if plain:
-			notes.append([Vector2(x, y), data[2], Globals.NSTATE_ACTIVE, colors[i % ncolors], no_chaos, Transform(basis, Vector3(x, y, 4))])
+			notes.append([Vector2(x, y), data[2], Globals.NSTATE_ACTIVE, colors[(i + gi) % ncolors], no_chaos, Transform(basis, Vector3(x, y, 4))])
 			continue
 		var pos := Vector2(x, y)
 		var chaos_offset := no_chaos
@@ -953,9 +965,9 @@ func spawn_notes(note_array: Array, in_order: bool = false):
 		if hr: pos = ((pos - Vector2(1, -1)) * hr_spread) + Vector2(1, -1) # (Harder Rock: wider)
 		if mirror_x: pos.x = 2 - pos.x
 		if mirror_y: pos.y = (-pos.y) - 2
-		notes.append([pos, data[2], Globals.NSTATE_ACTIVE, colors[i % ncolors], chaos_offset, Transform(basis, Vector3(pos.x, pos.y, 4))])
+		notes.append([pos, data[2], Globals.NSTATE_ACTIVE, colors[(i + gi) % ncolors], chaos_offset, Transform(basis, Vector3(pos.x, pos.y, 4))])
 
-	_setup_ghosts(note_array, colors, basis, hr, hr_spread, mirror_x, mirror_y)
+	_setup_ghosts(gl, note_array, colors, basis, hr, hr_spread, mirror_x, mirror_y)
 	_setup_sv()
 	var last_ms = note_array[-1][2]
 	var inst_count = max(35, ceil(10000 * (float(notes.size()) / float(last_ms))))
