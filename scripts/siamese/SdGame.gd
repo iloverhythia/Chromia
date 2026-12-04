@@ -867,7 +867,7 @@ func _process(delta: float):
 			_fade_dir = 0.0
 	if vr != null:
 		vr.read(delta)
-	if not paused:
+	if not paused or menu_walk():
 		if not shop_on and (vr == null or vr.fake):
 			_read_keys()
 		step(min(delta, 0.05))
@@ -1482,7 +1482,7 @@ func _kei_noise(delta: float):
 		near.sort()
 	for i in _voices.size():
 		var p: AudioStreamPlayer = _voices[i]
-		p.stream_paused = paused
+		p.stream_paused = paused and not menu_walk()
 		if i < want and i < near.size():
 			if not p.playing:
 				p.volume_db = -45.0
@@ -1743,6 +1743,12 @@ func pick_mode(m: bool):
 	if scene != null and scene.has_method("net_role"):
 		scene.net_role()
 
+# multiplayer: the others don't stop, so neither does the world behind the
+# pause menu, and the movement keys keep working there (the mouse is the menu's:
+# no looking or firing). Solo: everything stops.
+func menu_walk() -> bool:
+	return paused and multi and not picking and not _closing
+
 func set_paused(on: bool):
 	if paused == on or _closing or picking:
 		return
@@ -1750,7 +1756,13 @@ func set_paused(on: bool):
 	if not on:
 		save_now() # (the Settings page may have been changed)
 	in_fire = false
-	_keys.clear()
+	# (keys are still seen while paused, so held ones carry on after it; the
+	# window losing focus forgets them: their letting go isn't seen)
+	if on and not (multi and OS.is_window_focused()):
+		_keys.clear()
+	if on and not multi:
+		in_move = Vector2()
+		in_jump = false
 	hud.show_pause(on)
 	_grab(not on)
 
