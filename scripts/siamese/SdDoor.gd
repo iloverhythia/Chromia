@@ -1,7 +1,7 @@
 extends Control
 
 # Siamese Dungeon: the way in. A face a few pixels across in the bottom right
-# corner of one Settings page, so faint that it is only seen by someone who
+# corner of one Settings page (the bottom middle on a phone), so faint that it is only seen by someone who
 # looks for it (it shows a little more with the mouse on it). A click drops
 # the bomb (Siamese.open).
 
@@ -26,6 +26,16 @@ func _ready():
 	margin_top = -SIZE - 5.0 - _pad
 	margin_right = -5.0
 	margin_bottom = -5.0
+	if r != null and String(r.get("dev")) == "mobile" and not bool(r.get("vr")):
+		# (a phone: the bottom right corner is under the screen's rounded
+		# corner and can't be touched, so it sits at the bottom middle there,
+		# with room for a finger all round)
+		anchor_left = 0.5
+		anchor_right = 0.5
+		margin_left = -SIZE * 0.5 - _pad
+		margin_right = SIZE * 0.5 + _pad
+		margin_top = -SIZE - _pad * 2.0 - 6.0
+		margin_bottom = -6.0
 	mouse_filter = MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = CURSOR_ARROW # (no hand: nothing gives it away)
 	if ResourceLoader.exists("res://assets/images/siamese/face.png"):

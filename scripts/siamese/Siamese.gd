@@ -792,12 +792,17 @@ static func wave_shards(i: int, stage: int) -> int:
 
 # The door: called by the Settings window when it is built.
 static func add_door(ui: Control, tc: TabContainer):
-	if ui == null or tc == null or ui.has_node("SdDoor"):
+	if ui == null or tc == null:
+		return
+	# (over the whole Settings page, after its scrolling list: put in the new
+	# look's own node, the list was over it and took the touches meant for it)
+	var host: Node = ui.get_parent() if ui.get_parent() is Control else ui
+	if host.has_node("SdDoor"):
 		return
 	var d = load(DIR + "SdDoor.gd").new()
 	d.name = "SdDoor"
 	d.tc = tc
-	ui.add_child(d)
+	host.call_deferred("add_child", d)
 
 static func is_open(tree: SceneTree) -> bool:
 	return tree != null and not tree.get_nodes_in_group("siamese").empty()
