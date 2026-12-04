@@ -132,6 +132,8 @@ func close(id: String):
 		_ls = {}
 	elif id == "sv_editor":
 		_sv = {}
+	elif id == "space_notes":
+		_sp = {}
 	var info: Dictionary = windows[id]
 	windows.erase(id)
 	if is_instance_valid(info.win):
@@ -434,6 +436,8 @@ func _process(_d):
 		_t_reset_list()
 	if windows.has("bookmarks") and not _b.empty() and _b.version != ed.map.version:
 		_b_reset_list()
+	if windows.has("space_notes") and not _sp.empty() and _sp_sig(_sp_notes()) != _sp.sig:
+		_sp_take_selection() # (other notes selected: they're the ones spaced)
 	if windows.has("sv_editor") and not _sv.empty():
 		if _sv.version != ed.map.version:
 			_sv_fill_tree()
@@ -2865,3 +2869,227 @@ func _sv_playtest():
 		ed.page.playtest(false)
 	else:
 		toast("PLAYTEST FROM THE PLAYTEST PAGE", "warn")
+
+# ================================================================== Space Notes
+# PATTERNS > SPACE NOTES: the selected notes spread out between two times
+# (from the first selected note to the last, or times you type): evenly,
+# exponentially (the gaps growing or shrinking, as strongly as you like), or
+# along any easing curve. Notes at the same time (a chord, a stack) can stay
+# together; the new times can snap to the beat divisor. The window shows
+# where each note goes (and where it was) before APPLY; one undo takes it back.
+
+var _sp := {}
+const SP_KINDS := ["Linear (even gaps)", "Exponential", "Easing curve"]
+
+class SpacePreview extends Control:
+	var dialogs
+	func _draw():
+		var w: float = rect_size.x
+		var h: float = rect_size.y
+		draw_rect(Rect2(Vector2.ZERO, rect_size), Color(0.04, 0.035, 0.07, 1.0))
+		if dialogs == null or dialogs._sp.empty():
+			return
+		var plan: Dictionary = dialogs._sp_plan()
+		var a: float = plan.get("from", 0.0)
+		var b: float = plan.get("to", 1.0)
+		var span: float = max(1.0, b - a)
+		var top := h * 0.5
+		# the curve: how far along (up) each note is, from first (left) to last (right)
+		var n: int = plan.get("groups", []).size()
+		var pts := PoolVector2Array()
+		for i in range(41):
+			var t := float(i) / 40.0
+			pts.append(Vector2(8 + t * (w - 16), top - 6 - dialogs._sp_curve(t) * (top - 14)))
+		draw_polyline(pts, Color(0.55, 0.75, 1.0, 0.6), 1.5, true)
+		# where they were (dim, under) and where they go (bright, over the line)
+		var y_line := h * 0.78
+		draw_line(Vector2(8, y_line), Vector2(w - 8, y_line), Color(1, 1, 1, 0.25), 1.0)
+		for g in plan.get("groups", []):
+			var x_old: float = 8 + clamp((float(g.old) - a) / span, -0.05, 1.05) * (w - 16)
+			draw_line(Vector2(x_old, y_line + 4), Vector2(x_old, y_line + 14), Color(1, 1, 1, 0.3), 2.0)
+		for i in range(n):
+			var g2: Dictionary = plan.groups[i]
+			var x_new: float = 8 + clamp((float(g2.new) - a) / span, 0.0, 1.0) * (w - 16)
+			draw_line(Vector2(x_new, y_line - 12), Vector2(x_new, y_line + 2), Color(1.0, 0.6, 0.95, 1.0), 2.0)
+			var cy: float = top - 6 - dialogs._sp_curve(float(i) / max(1, n - 1)) * (top - 14)
+			draw_circle(Vector2(8 + float(i) / max(1, n - 1) * (w - 16), cy), 3.0, Color(1.0, 0.6, 0.95, 1.0))
+
+func space_notes():
+	var sel: Array = ed.map.notes.selected
+	if sel.size() < 2:
+		toast("SELECT 2 OR MORE NOTES TO SPACE OUT", "warn")
+		return
+	var info := floating("space_notes", "Space Notes", 520, 438)
+	_sp = {"info": info, "sig": ""}
+	_sp.count = a_label(info, "", 8, 0, 504, 22)
+	a_label(info, "From (ms)", 8, 28, 80, 24)
+	_sp.from = a_box(info, 90, 28, 90, 24, "")
+	a_button(info, "first note", 186, 28, 80, 24, "_sp_set", ["from", "first"])
+	a_button(info, "here", 270, 28, 50, 24, "_sp_set", ["from", "here"])
+	a_label(info, "To (ms)", 8, 58, 80, 24)
+	_sp.to = a_box(info, 90, 58, 90, 24, "")
+	a_button(info, "last note", 186, 58, 80, 24, "_sp_set", ["to", "last"])
+	a_button(info, "here", 270, 58, 50, 24, "_sp_set", ["to", "here"])
+	_sp.length = a_label(info, "", 330, 28, 182, 54)
+	_sp.length.autowrap = true
+	_sp.kind = a_combo(info, SP_KINDS, SP_KINDS[0], 8, 90, 200, 24)
+	_sp.strength_label = a_label(info, "Strength", 216, 90, 70, 24)
+	_sp.strength = HSlider.new()
+	_sp.strength.min_value = -8.0
+	_sp.strength.max_value = 8.0
+	_sp.strength.step = 0.1
+	_sp.strength.value = 3.0
+	_sp.strength.focus_mode = FOCUS_NONE
+	_place(info, _sp.strength, 288, 92, 160, 20, 0)
+	_sp.strength_box = a_box(info, 454, 90, 58, 24, "3")
+	_sp.style = a_combo(info, SSQEMap.EASING_STYLES, "Sine", 216, 90, 180, 24)
+	_sp.dir = a_combo(info, SSQEMap.EASING_DIRECTIONS, "InOut", 402, 90, 110, 24)
+	_sp.help = a_label(info, "", 8, 118, 504, 36)
+	_sp.help.autowrap = true
+	_sp.together = a_check(info, "Keep notes at the same time together (chords, stacks)", true, 8, 156, 504, 22)
+	_sp.snap = a_check(info, "Snap the new times to the beat divisor", false, 8, 180, 504, 22)
+	var pv := SpacePreview.new()
+	pv.dialogs = self
+	pv.mouse_filter = MOUSE_FILTER_IGNORE
+	_place(info, pv, 8, 208, 504, 180, 0)
+	_sp.preview = pv
+	a_button(info, "APPLY", 8, 396, 250, 34, "_sp_apply")
+	a_button(info, "CLOSE", 262, 396, 250, 34, "close", ["space_notes"])
+	for c in [_sp.from, _sp.to, _sp.strength_box]:
+		c.connect("text_changed", self, "_sp_changed")
+	_sp.strength.connect("value_changed", self, "_sp_strength")
+	for c in [_sp.kind, _sp.style, _sp.dir]:
+		c.connect("item_selected", self, "_sp_changed")
+	for c in [_sp.together, _sp.snap]:
+		c.connect("toggled", self, "_sp_changed")
+	_sp_take_selection()
+
+func _sp_notes() -> Array:
+	var sel: Array = ed.map.notes.selected.duplicate()
+	SSQEMap.ObjList._stable_sort(sel)
+	return sel
+
+# the selection now: its first and last note as From and To
+func _sp_take_selection():
+	var sel := _sp_notes()
+	_sp.sig = _sp_sig(sel)
+	if sel.size() >= 2:
+		_sp.from.text = str(sel[0].ms)
+		_sp.to.text = str(sel[sel.size() - 1].ms)
+	_sp_changed()
+
+func _sp_sig(sel: Array) -> String:
+	if sel.empty():
+		return "0"
+	return "%d|%d|%d" % [sel.size(), sel[0].ms, sel[sel.size() - 1].ms]
+
+func _sp_set(which: String, what: String):
+	var sel := _sp_notes()
+	var v := int(ed.current_time())
+	if what == "first" and not sel.empty():
+		v = sel[0].ms
+	elif what == "last" and not sel.empty():
+		v = sel[sel.size() - 1].ms
+	_sp[which].text = str(v)
+	_sp_changed()
+
+func _sp_strength(v: float):
+	if _sp.empty():
+		return
+	_sp.strength_box.text = str(stepify(v, 0.1))
+	_sp_changed()
+
+func _sp_changed(_x = null):
+	if _sp.empty():
+		return
+	var kind: int = _sp.kind.selected
+	_sp.strength_label.visible = kind == 1
+	_sp.strength.visible = kind == 1
+	_sp.strength_box.visible = kind == 1
+	_sp.style.visible = kind == 2
+	_sp.dir.visible = kind == 2
+	if kind == 1 and _sp.strength_box.text.strip_edges().is_valid_float():
+		var sv: float = clamp(float(_sp.strength_box.text), -50.0, 50.0)
+		if abs(sv - _sp.strength.value) > 0.05 and sv >= _sp.strength.min_value and sv <= _sp.strength.max_value:
+			_sp.strength.set_block_signals(true)
+			_sp.strength.value = sv
+			_sp.strength.set_block_signals(false)
+	_sp.help.text = ["Every gap the same.",
+		"Above 0: the gaps grow (the notes slow down). Below 0: the gaps shrink (they speed up). 0 is even; further from 0 is stronger.",
+		"The notes follow the easing: In starts close together, Out ends close together, InOut both."][kind]
+	var plan := _sp_plan()
+	var sel := _sp_notes()
+	_sp.count.text = "%d notes selected, %d time%s to place" % [sel.size(), plan.groups.size(), "" if plan.groups.size() == 1 else "s"]
+	var span: float = plan.to - plan.from
+	_sp.length.text = ("Length %s ms" % str(int(span))) + (("\naverage gap %s ms" % str(int(span / max(1, plan.groups.size() - 1)))) if plan.groups.size() > 1 else "")
+	_sp.preview.update()
+
+# where along (0..1) the i-th of the times goes, t = i / (count - 1)
+func _sp_curve(t: float) -> float:
+	if _sp.empty():
+		return t
+	match int(_sp.kind.selected):
+		1:
+			var k: float = clamp(float(_sp.strength_box.text) if _sp.strength_box.text.strip_edges().is_valid_float() else 0.0, -50.0, 50.0)
+			if abs(k) < 0.0001:
+				return t
+			return (exp(k * t) - 1.0) / (exp(k) - 1.0)
+		2:
+			return SSQEMap.ease_value(0.0, 1.0, t, _sp.style.selected, _sp.dir.selected)
+	return t
+
+# {from, to, groups: [{notes, old, new}]}
+func _sp_plan() -> Dictionary:
+	var sel := _sp_notes()
+	var a: float = float(_sp.from.text) if _sp.from.text.strip_edges().is_valid_float() else (float(sel[0].ms) if not sel.empty() else 0.0)
+	var b: float = float(_sp.to.text) if _sp.to.text.strip_edges().is_valid_float() else (float(sel[sel.size() - 1].ms) if not sel.empty() else 0.0)
+	var groups := []
+	for n in sel:
+		if _sp.together.pressed and not groups.empty() and int(groups[groups.size() - 1].old) == n.ms:
+			groups[groups.size() - 1].notes.append(n)
+		else:
+			groups.append({"notes": [n], "old": n.ms, "new": n.ms})
+	var count := groups.size()
+	for i in range(count):
+		var t: float = float(i) / max(1, count - 1)
+		var ms: float = a + (b - a) * _sp_curve(t)
+		if _sp.snap.pressed:
+			var snapped: float = ed.closest_beat(ms)
+			if snapped >= 0:
+				ms = snapped
+		groups[i].new = int(round(clamp(ms, 0.0, ed.total_time())))
+	return {"from": a, "to": b, "groups": groups}
+
+func _sp_apply():
+	if _sp.empty():
+		return
+	var plan := _sp_plan()
+	if plan.groups.size() < 2:
+		toast("SELECT 2 OR MORE NOTES AT DIFFERENT TIMES", "warn")
+		return
+	if plan.to <= plan.from:
+		toast("TO HAS TO BE AFTER FROM", "warn")
+		return
+	var old := []
+	var made := []
+	for g in plan.groups:
+		for n in g.notes:
+			if n.ms == int(g.new):
+				continue
+			var c = n.clone()
+			c.ms = int(g.new)
+			old.append(n)
+			made.append(c)
+	if old.empty():
+		toast("THE NOTES ARE ALREADY THERE")
+		return
+	ed.map.notes.replace("SPACE NOTE[S]", old, made)
+	# (the whole set stays selected, moved or not, for another go)
+	var keep := []
+	for g in plan.groups:
+		for n in g.notes:
+			keep.append(made[old.find(n)] if old.has(n) else n)
+	ed.map.notes.set_selected(keep)
+	_sp.sig = _sp_sig(_sp_notes())
+	_sp_changed()
+	toast("SPACED %d NOTE%s (CTRL+Z UNDOES IT)" % [made.size(), "" if made.size() == 1 else "S"])

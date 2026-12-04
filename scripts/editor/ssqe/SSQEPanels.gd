@@ -512,6 +512,8 @@ func build():
 	_number_box(X + 0, Y + 190, 100, 40, 31, "s:scaleBy", 5, g)
 	_btn(X + 110, Y + 190, 100, 40, "SCALE", 27, "_scale", [], g)
 	_btn(X + 220, Y + 190, 140, 40, "SCALE TIME", 27, "_scale_time", [], g)
+	# the selected notes spread out between two times: even, exponential or eased (SSQEDialogs.space_notes)
+	_btn(X + 220, Y + 110, 140, 40, "SPACE NOTES", 27, "_space_notes", [], g)
 	_check(X + 0, Y + 250, "Apply Rotate/Scale on Paste", 27, "s:applyOnPaste", g, 370)
 	_check(X + 0, Y + 290, "Clamp Rotate/Scale in Bounds", 27, "s:clampSR", g, 370)
 	_check(X + 0, Y + 330, "Paste Reversed", 27, "s:pasteReversed", g, 370)
@@ -1648,6 +1650,10 @@ func _rotate():
 
 func _scale():
 	ed.scale_notes(float(ed.s.scaleBy))
+
+func _space_notes():
+	if ed.dialogs:
+		ed.dialogs.space_notes()
 
 func _scale_time():
 	ed.scale_notes_time(float(ed.s.scaleBy))
