@@ -1095,7 +1095,8 @@ func _position_ranker_panel():
 		if l != null: l.rect_min_size.x = 280
 	ranker_panel.rect_min_size = Vector2(320, 0)
 	ranker_panel.rect_size = Vector2(320, 0)
-	var r: Rect2 = ranker_toggle_button.get_global_rect()
+	var under: Control = rst_button if rst_button != null and ranker_toggle_button.get_parent() == rst_box else ranker_toggle_button
+	var r: Rect2 = under.get_global_rect()
 	var vs: Vector2 = get_viewport().get_visible_rect().size
 	move_child(ranker_panel, get_child_count() - 1)
 	var size: Vector2 = ranker_panel.rect_size
@@ -1697,22 +1698,11 @@ func _place_rank_button():
 	if ranker_panel != null and ranker_panel.get_parent() != self:
 		ranker_panel.get_parent().remove_child(ranker_panel)
 		add_child(ranker_panel)
-	var row = get_node_or_null("Main/Maps/MapRegistry/T")
-	if row != null and ranker_toggle_button.get_parent() != row:
-		ranker_toggle_button.get_parent().remove_child(ranker_toggle_button)
-		row.add_child(ranker_toggle_button)
-		var search = row.get_node_or_null("Search")
-		row.move_child(ranker_toggle_button, search.get_index() if search != null else 0)
-		var like = row.get_node_or_null("Random")
-		if like != null:
-			ranker_toggle_button.theme = like.theme
+	if not _ensure_rst():
+		return
 	ranker_toggle_button.text = "Rank Map"
 	ranker_toggle_button.hint_tooltip = "Rank this map (set its XP)"
-	ranker_toggle_button.rect_min_size = Vector2(0, 28)
-	ranker_toggle_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	ranker_toggle_button.size_flags_horizontal = 0
-	if row != null and ranker_toggle_button.get_parent() == row:
-		row.call_deferred("queue_sort")
+	_put_in_rst(ranker_toggle_button)
 	_update_rank_button()
 
 # ---- MOTD: today's Map of the Day (admins: the game has the admin key).
@@ -1723,29 +1713,19 @@ var motd_list_button: Button = null # (the list of the ones to come: MotdList.gd
 func _update_motd_list_button(lm):
 	var show: bool = lm != null and lm.has_perm("ranking")
 	if motd_list_button == null:
-		var row = get_node_or_null("Main/Maps/MapRegistry/T") if show else null
-		if row == null:
+		if not show or not _ensure_rst():
 			return
 		motd_list_button = Button.new()
 		motd_list_button.name = "MotdListButton"
 		motd_list_button.text = "MOTD list"
 		motd_list_button.hint_tooltip = "The Maps of the Day to come: add this map, put them in order, remove one"
 		motd_list_button.rect_min_size = Vector2(0, 28)
-		motd_list_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		motd_list_button.size_flags_horizontal = 0
 		motd_list_button.focus_mode = Control.FOCUS_NONE
-		var like = row.get_node_or_null("Random")
-		if like != null:
-			motd_list_button.theme = like.theme
 		motd_list_button.add_color_override("font_color", Color(1, 0.9, 0.05))
 		motd_list_button.add_color_override("font_color_hover", Color(1, 0.95, 0.4))
 		motd_list_button.connect("pressed", self, "_on_motd_list_pressed")
-		row.add_child(motd_list_button)
-		var search = row.get_node_or_null("Search")
-		if search != null:
-			row.move_child(motd_list_button, search.get_index())
+		_put_in_rst(motd_list_button)
 		lm.connect("motd_list_received", self, "_on_motd_list")
-		row.call_deferred("queue_sort")
 	if motd_list_button.visible != show:
 		motd_list_button.visible = show
 
@@ -1804,6 +1784,21 @@ func _update_advent_button(lm):
 		var search = row.get_node_or_null("Search")
 		if search != null:
 			row.move_child(advent_button, search.get_index())
+	# (the pickers set the maps in it: it is in their RST menu)
+	var picker: bool = lm != null and bool(lm.advent.get("can_pick", false))
+	if picker and _ensure_rst():
+		if advent_button.get_parent() != rst_box:
+			_put_in_rst(advent_button)
+	elif advent_button.get_parent() != null and advent_button.get_parent() == rst_box:
+		var row0 = get_node_or_null("Main/Maps/MapRegistry/T")
+		if row0 != null:
+			rst_box.remove_child(advent_button)
+			advent_button.size_flags_horizontal = 0
+			advent_button.rect_min_size = Vector2(0, 28)
+			row0.add_child(advent_button)
+			var s0 = row0.get_node_or_null("Search")
+			if s0 != null:
+				row0.move_child(advent_button, s0.get_index())
 	if advent_button.visible != show:
 		advent_button.visible = show
 	if show:
@@ -1822,40 +1817,163 @@ func _update_motd_button():
 	_update_advent_button(lm)
 	_update_motd_list_button(lm)
 	var show: bool = lm != null and lm.has_admin_key() and _map_screen_open()
+	var admin: bool = lm != null and lm.has_admin_key()
 	if motd_button == null:
-		if not show:
-			return
-		var row = get_node_or_null("Main/Maps/MapRegistry/T")
-		if row == null:
+		if not admin or not _ensure_rst():
+			_update_rst()
 			return
 		motd_button = Button.new()
 		motd_button.name = "MotdButton"
 		motd_button.text = "MOTD"
 		motd_button.hint_tooltip = "Make this map today's Map of the Day (ranked, at the top of everyone's maps)"
-		motd_button.rect_min_size = Vector2(0, 28)
-		motd_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		motd_button.size_flags_horizontal = 0
 		motd_button.focus_mode = Control.FOCUS_NONE
-		var like = row.get_node_or_null("Random")
-		if like != null:
-			motd_button.theme = like.theme
 		motd_button.add_color_override("font_color", Color(1, 0.9, 0.05))
 		motd_button.add_color_override("font_color_hover", Color(1, 0.95, 0.4))
 		motd_button.connect("pressed", self, "_on_motd_pressed")
-		row.add_child(motd_button)
+		_put_in_rst(motd_button)
 		if not lm.is_connected("admin_motd_result", self, "_on_motd_result"):
 			lm.connect("admin_motd_result", self, "_on_motd_result")
-	# just left of Rank Map (or of the Search box)
-	var row2 = motd_button.get_parent()
-	var anchor = ranker_toggle_button if ranker_toggle_button != null and ranker_toggle_button.get_parent() == row2 else row2.get_node_or_null("Search")
-	if anchor != null and motd_button.get_index() != anchor.get_index() - 1:
-		row2.move_child(motd_button, max(0, anchor.get_index() - (1 if motd_button.get_index() < anchor.get_index() else 0)))
-	if motd_button.visible != show:
-		motd_button.visible = show
-	if show:
-		var is_it: bool = lm.is_motd(String(Rhythia.selected_song.id))
-		motd_button.disabled = is_it
-		motd_button.hint_tooltip = "This is today's Map of the Day" if is_it else "Make this map today's Map of the Day (ranked, at the top of everyone's maps)"
+	# (in the RST menu while you have the admin key; it works on the open map)
+	if motd_button.visible != admin:
+		motd_button.visible = admin
+	var is_it: bool = show and lm.is_motd(String(Rhythia.selected_song.id))
+	var off: bool = not show or is_it
+	if motd_button.disabled != off:
+		motd_button.disabled = off
+		motd_button.hint_tooltip = "This is today's Map of the Day" if is_it else ("Make this map today's Map of the Day (ranked, at the top of everyone's maps)" if show else "Open a map's screen to make it the Map of the Day")
+	_update_rst()
+
+# ---- RST (staff): one button left of the Search box that opens a small menu
+# with the staff buttons that each used to sit in the bar: MOTD, MOTD list,
+# Rank Map and, for the Christmas map pickers, the Christmas calendar (where
+# they set the maps). It only shows for staff. MOTD and Rank Map work on the
+# map whose screen is open (greyed out without one).
+const RST_ORDER := ["MotdButton", "MotdListButton", "RankMap", "AdventButton"]
+var rst_button: Button = null
+var rst_layer: Control = null
+var rst_menu: PanelContainer = null
+var rst_box: VBoxContainer = null
+
+func _ensure_rst() -> bool:
+	if rst_button != null and is_instance_valid(rst_button):
+		return true
+	var row = get_node_or_null("Main/Maps/MapRegistry/T")
+	if row == null:
+		return false
+	var like = row.get_node_or_null("Random")
+	rst_button = Button.new()
+	rst_button.name = "RstButton"
+	rst_button.text = "RST"
+	rst_button.hint_tooltip = "Staff tools: MOTD, MOTD list, Rank Map, Christmas maps"
+	rst_button.rect_min_size = Vector2(46, 28) # (the bar squeezes its buttons: "RST" was cut to "RS")
+	rst_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rst_button.size_flags_horizontal = 0
+	rst_button.focus_mode = Control.FOCUS_NONE
+	rst_button.visible = false
+	if like != null:
+		rst_button.theme = like.theme
+	rst_button.add_color_override("font_color", Color(1, 0.9, 0.05))
+	rst_button.add_color_override("font_color_hover", Color(1, 0.95, 0.4))
+	rst_button.connect("pressed", self, "_on_rst_pressed")
+	row.add_child(rst_button)
+	var search = row.get_node_or_null("Search")
+	if search != null:
+		row.move_child(rst_button, search.get_index())
+	row.call_deferred("queue_sort")
+	# the menu: over everything, closed by a click anywhere else
+	rst_layer = Control.new()
+	rst_layer.name = "RstLayer"
+	rst_layer.anchor_right = 1
+	rst_layer.anchor_bottom = 1
+	rst_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rst_layer.visible = false
+	var catcher := Control.new()
+	catcher.anchor_right = 1
+	catcher.anchor_bottom = 1
+	catcher.mouse_filter = Control.MOUSE_FILTER_STOP
+	catcher.add_to_group("wheel_blocker")
+	catcher.connect("gui_input", self, "_on_rst_outside")
+	rst_layer.add_child(catcher)
+	rst_menu = PanelContainer.new()
+	rst_menu.name = "RstMenu"
+	if like != null:
+		rst_menu.theme = like.theme
+	rst_menu.add_stylebox_override("panel", preload("res://scripts/ui/menu/OnlineStyle.gd").flat(Color(0.05, 0.05, 0.07, 0.97), 6, Color(1, 0.9, 0.05, 0.5), 1, 8, 8))
+	rst_layer.add_child(rst_menu)
+	rst_box = VBoxContainer.new()
+	rst_box.add_constant_override("separation", 6)
+	rst_menu.add_child(rst_box)
+	add_child(rst_layer)
+	return true
+
+# a staff button goes into the RST menu, full width; using it closes the menu
+func _put_in_rst(b: Button):
+	if b == null or rst_box == null:
+		return
+	if b.get_parent() != rst_box:
+		if b.get_parent() != null:
+			b.get_parent().remove_child(b)
+		rst_box.add_child(b)
+	if b == ranker_toggle_button:
+		b.name = "RankMap"
+	if rst_button != null and rst_button.theme != null:
+		b.theme = rst_button.theme
+	b.rect_min_size = Vector2(180, 32)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.size_flags_vertical = Control.SIZE_FILL
+	if not b.is_connected("pressed", self, "_close_rst"):
+		b.connect("pressed", self, "_close_rst", [], CONNECT_DEFERRED)
+	var i := 0
+	for n in RST_ORDER:
+		var c = rst_box.get_node_or_null(n)
+		if c != null:
+			rst_box.move_child(c, i)
+			i += 1
+
+# the RST button shows while anything is in its menu
+func _update_rst():
+	if rst_button == null or not is_instance_valid(rst_button):
+		return
+	var any := false
+	for c in rst_box.get_children():
+		if c is Control and c.visible:
+			any = true
+			break
+	if rst_button.visible != any:
+		rst_button.visible = any
+		var row = rst_button.get_parent()
+		if row is Container:
+			row.queue_sort()
+	if not any and rst_layer.visible:
+		rst_layer.visible = false
+
+func _on_rst_pressed():
+	if rst_layer.visible:
+		_close_rst()
+		return
+	move_child(rst_layer, get_child_count() - 1)
+	rst_layer.visible = true
+	rst_menu.rect_size = Vector2()
+	call_deferred("_place_rst_menu")
+
+func _place_rst_menu():
+	if rst_menu == null or rst_button == null:
+		return
+	var r: Rect2 = rst_button.get_global_rect()
+	var vs: Vector2 = get_viewport().get_visible_rect().size
+	var size: Vector2 = rst_menu.get_combined_minimum_size()
+	rst_menu.rect_size = size
+	rst_menu.rect_global_position = Vector2(
+		clamp(r.position.x, 8, vs.x - size.x - 8),
+		clamp(r.position.y + r.size.y + 6, 8, vs.y - size.y - 8))
+
+func _close_rst():
+	if rst_layer != null:
+		rst_layer.visible = false
+
+func _on_rst_outside(ev: InputEvent):
+	if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
+		_close_rst()
 
 func _on_motd_pressed():
 	var lm = _get_lobby_manager()
@@ -1899,21 +2017,20 @@ func _map_screen_open() -> bool:
 func _update_rank_button():
 	if ranker_toggle_button == null or not _panels_embedded:
 		return
-	var show: bool = _map_screen_open()
-	var row = get_node_or_null("Main/Maps/MapRegistry/T")
-	if show and row != null and ranker_toggle_button.get_parent() != row:
-		# (not in the top bar yet: the server said you're a ranker before the
+	if rst_box == null or ranker_toggle_button.get_parent() != rst_box:
+		# (not in the RST menu yet: the server said you're a ranker before the
 		# map list was there, so it stayed where it was made, out of sight)
 		_place_rank_button()
 		return
-	if ranker_toggle_button.visible != show:
-		ranker_toggle_button.visible = show
-		# (the bar lays it out again: it could stay "shown" with no room in the
-		# bar, out of sight until Settings and back hid and showed it again)
-		if show and row != null:
-			row.call_deferred("queue_sort")
-	if not show and ranker_panel != null:
+	var open: bool = _map_screen_open()
+	if not ranker_toggle_button.visible:
+		ranker_toggle_button.visible = true
+	if ranker_toggle_button.disabled == open:
+		ranker_toggle_button.disabled = not open
+		ranker_toggle_button.hint_tooltip = "Rank this map (set its XP)" if open else "Open a map's screen to rank it"
+	if not open and ranker_panel != null:
 		ranker_panel.visible = false
+	_update_rst()
 
 func _column_panel(parent: Control, ratio: float) -> VBoxContainer:
 	var panel := PanelContainer.new()
