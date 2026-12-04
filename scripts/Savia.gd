@@ -529,6 +529,8 @@ func xp_mod_bonuses() -> Array:
 		b.append(["Earthquake", 0.06])
 	if mod_360:
 		b.append(["360", 0.06])
+	if mod_rotate_right or mod_rotate_left:
+		b.append(["Rotate", 0.06])
 	return b
 
 func xp_mod_multiplier() -> float:
@@ -574,6 +576,8 @@ func _get_active_mods_dict() -> Dictionary:
 		"reverse": mod_reverse,
 		"blox_saber": mod_blox_saber, # (never sent as a pass: report_map_completion; the server refuses it too)
 		"drunk": mod_drunk, # (never sent as a pass either)
+		"rotate_right": mod_rotate_right,
+		"rotate_left": mod_rotate_left,
 		"coop": coop_now, # (a co-op lobby's play: never sent as a pass either)
 		"spin": cam_unlock,
 		# (Spin with the grid following the cursor: the Spin-lock camera preset,
@@ -3800,6 +3804,8 @@ func update_rpc_song():
 	if mod_hardrock: mods.append("Hard Rock")
 	if mod_blox_saber: mods.append("Blox Saber")
 	if mod_drunk: mods.append("Drunk")
+	if mod_rotate_right: mods.append("Rotate Right")
+	if mod_rotate_left: mods.append("Rotate Left")
 	if mod_harderrock: mods.append("Harder Rock")
 	if mod_hard_mode: mods.append("Hard Mode")
 	if mod_flashlight: mods.append("Flashlight")
@@ -3896,6 +3902,10 @@ var mod_blox_saber: bool = false setget set_mod_blox_saber
 # loosely, late and wandering (scripts/game/Drunk.gd, Cursor.gd). Scores
 # aren't sent (the cursor isn't where you aim), like Blox Saber.
 var mod_drunk: bool = false setget set_mod_drunk
+# Rotate Right / Rotate Left (Rotate.gd): the playfield turns slowly, one way
+# or the other (only one of the two is on at a time)
+var mod_rotate_right: bool = false setget set_mod_rotate_right
+var mod_rotate_left: bool = false setget set_mod_rotate_left
 # a co-op lobby's round is being played (LobbyManager game_started; not a
 # setting: off again in any song outside a lobby, songload.gd)
 var coop_now: bool = false
@@ -4009,6 +4019,14 @@ func set_mod_blox_saber(v: bool):
 	mod_blox_saber = v; emit_signal("mods_changed")
 func set_mod_drunk(v: bool):
 	mod_drunk = v; emit_signal("mods_changed")
+func set_mod_rotate_right(v: bool):
+	mod_rotate_right = v
+	if v: mod_rotate_left = false
+	emit_signal("mods_changed")
+func set_mod_rotate_left(v: bool):
+	mod_rotate_left = v
+	if v: mod_rotate_right = false
+	emit_signal("mods_changed")
 func set_mod_reverse(v: bool):
 	mod_reverse = v; emit_signal("mods_changed")
 
@@ -5053,6 +5071,8 @@ func generate_pb_str(for_pb: bool = false):
 	if mod_reverse: pts.append("m_reverse")
 	if mod_blox_saber: pts.append("m_blox")
 	if mod_drunk: pts.append("m_drunk")
+	if mod_rotate_right: pts.append("m_rotr")
+	if mod_rotate_left: pts.append("m_rotl")
 	if mod_nofail: pts.append("m_nofail")
 
 	pts.sort()
@@ -5089,6 +5109,8 @@ func parse_pb_str(txt: String):
 	data.mod_reverse = false
 	data.mod_blox_saber = false
 	data.mod_drunk = false
+	data.mod_rotate_right = false
+	data.mod_rotate_left = false
 	data.mod_nofail = false
 	data.mod_strobe = false
 	data.mod_360 = false
@@ -5137,6 +5159,8 @@ func parse_pb_str(txt: String):
 				"m_reverse": data.mod_reverse = true
 				"m_blox": data.mod_blox_saber = true
 				"m_drunk": data.mod_drunk = true
+				"m_rotr": data.mod_rotate_right = true
+				"m_rotl": data.mod_rotate_left = true
 				"m_nofail": data.mod_nofail = true
 	return data
 var prev_state: Dictionary = {}

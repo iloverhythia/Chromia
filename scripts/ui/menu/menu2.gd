@@ -1423,6 +1423,8 @@ func _format_mods(mods: Dictionary) -> String:
 	if mods.get("strobe", false): parts.append("Strobe!!!")
 	if mods.get("blox_saber", false): parts.append("Blox Saber")
 	if mods.get("drunk", false): parts.append("Drunk")
+	if mods.get("rotate_right", false): parts.append("Rotate Right")
+	if mods.get("rotate_left", false): parts.append("Rotate Left")
 	var start_offset = float(mods.get("start_offset", 0.0))
 	if start_offset != 0.0: parts.append("Start %+dms" % int(start_offset))
 
@@ -3304,6 +3306,10 @@ func _add_new_mod_checkboxes():
 		"Pause as often as you like: no wait after unpausing before you can pause again. Scores aren't submitted (no XP, SP, RP or leaderboard)")
 	_mod_checkbox(mods, left, "DrunkMod", "Drunk", "mod_drunk", y + row_h * 3,
 		"Everything sways, waves and doubles, and your cursor follows your aim late and loosely, wandering a little. Scores aren't submitted (no XP, SP, RP or leaderboard)")
+	_mod_checkbox(mods, left, "RotateRightMod", "Rotate Right", "mod_rotate_right", y + row_h * 4,
+		"The whole playfield slowly turns clockwise while you play; your cursor still moves the way your hand does")
+	_mod_checkbox(mods, right, "RotateLeftMod", "Rotate Left", "mod_rotate_left", y + row_h * 4,
+		"The whole playfield slowly turns anticlockwise while you play; your cursor still moves the way your hand does")
 	_mod_checkbox(mods, left, "Shuffle360", "360 Shuffle", "mod_360_shuffle", y + row_h * 2,
 		"360, but the spin keeps changing speed and direction: the same way every time for a map (360 speed sets how fast)")
 	# (more mods than fit: they're on pages now, ModPages.gd)

@@ -953,6 +953,15 @@ func _ready():
 		dk.name = "Drunk"
 		dk.spawn = $Spawn
 		add_child(dk)
+
+	if Rhythia.mod_rotate_right or Rhythia.mod_rotate_left:
+		var rt = preload("res://scripts/game/Rotate.gd").new()
+		rt.name = "Rotate"
+		rt.game = self
+		rt.spawn = $Spawn
+		rt.cursor = $Spawn/Cursor
+		rt.dir = -1.0 if Rhythia.mod_rotate_right else 1.0
+		add_child(rt)
 	if Rhythia.flashlight_on():
 		var fl = preload("res://scripts/game/Flashlight.gd").new()
 		fl.name = "Flashlight"

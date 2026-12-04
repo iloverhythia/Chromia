@@ -47,6 +47,8 @@ const TILES := [
 	["360 Shuffle", "Shuffle360", "spin", Color(0.95, 0.55, 0.85)],
 	["Blox Saber", "BloxSaberMod", "bolt", Color(0.35, 0.7, 1.0)],
 	["Drunk", "DrunkMod", "spin", Color(0.95, 0.7, 0.25)],
+	["Rotate Right", "RotateRightMod", "spin", Color(0.45, 0.8, 1.0)],
+	["Rotate Left", "RotateLeftMod", "spin", Color(0.75, 0.55, 1.0)],
 	["Flashlight", "FlashlightMod", "light", Color(0.95, 0.9, 0.45)],
 	["True Flashlight", "TrueFlashlightMod", "light", Color(1.0, 0.6, 0.35)],
 ]

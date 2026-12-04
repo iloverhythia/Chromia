@@ -904,6 +904,8 @@ func _collect_current_mods() -> Dictionary:
 		"reverse": Rhythia.mod_reverse,
 		"blox_saber": Rhythia.mod_blox_saber,
 		"drunk": Rhythia.mod_drunk,
+		"rotate_right": Rhythia.mod_rotate_right,
+		"rotate_left": Rhythia.mod_rotate_left,
 		"mod_360": Rhythia.mod_360,
 		"mod_360_speed": Rhythia.mod_360_speed,
 		"mod_360_shuffle": Rhythia.mod_360 and Rhythia.mod_360_shuffle,
@@ -963,6 +965,8 @@ func _apply_mods_locally(mods: Dictionary, force: bool = false):
 	Rhythia.mod_reverse = mods.get("reverse", Rhythia.mod_reverse)
 	Rhythia.mod_blox_saber = mods.get("blox_saber", false)
 	Rhythia.mod_drunk = mods.get("drunk", false)
+	Rhythia.mod_rotate_right = mods.get("rotate_right", false)
+	Rhythia.mod_rotate_left = mods.get("rotate_left", false)
 	Rhythia.mod_360 = mods.get("mod_360", Rhythia.mod_360)
 	Rhythia.mod_360_speed = mods.get("mod_360_speed", Rhythia.mod_360_speed)
 	Rhythia.mod_360_shuffle = mods.get("mod_360_shuffle", false) and Rhythia.mod_360 # (after mod_360)

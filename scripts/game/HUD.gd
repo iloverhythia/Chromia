@@ -2587,6 +2587,8 @@ func _ready():
 	if Rhythia.mod_reverse: _mod_icon("reverse")
 	if Rhythia.mod_blox_saber: mods.append("Blox Saber")
 	if Rhythia.mod_drunk: mods.append("Drunk")
+	if Rhythia.mod_rotate_right: mods.append("Rotate Right")
+	if Rhythia.mod_rotate_left: mods.append("Rotate Left")
 	if Rhythia.invert_mouse: mods.append(tr("Mouse Inverted"))
 	if Rhythia.hitwindow_ms == 58 and Rhythia.note_hitbox_size == 1.14:
 		ms += tr(" Vulnus Judgement ")
