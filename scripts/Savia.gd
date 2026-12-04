@@ -4542,6 +4542,7 @@ var hide_spectators_list: bool = false # (Settings > UI: no Spectators list in t
 var settings_preview: bool = true # (Settings > UI: the "Watching Auto play" preview window on the Settings page)
 var settings_preview_rect: Array = [] # (its place and size: [x, y, w, h]; empty: the default)
 var show_sp_hud: bool = false # (Settings > UI: the SP a pass would give right now, top of the right panel)
+var show_lb_rank: bool = false # (Settings > UI: where a pass now would rank on the map's leaderboard, under the score)
 var faraway_hud: bool = true
 var rainbow_grid: bool = false
 var rainbow_hud: bool = false
@@ -5625,6 +5626,8 @@ func load_saved_settings(saveFile: String = Globals.p("user://settings.json")):
 			settings_preview_rect = data.settings_preview_rect
 		if data.has("show_sp_hud"):
 			show_sp_hud = bool(data.show_sp_hud)
+		if data.has("show_lb_rank"):
+			show_lb_rank = bool(data.show_lb_rank)
 		if data.has("faraway_hud"):
 			faraway_hud = data.faraway_hud
 		if data.has("music_offset"):
@@ -6580,6 +6583,7 @@ func _write_settings_file(saveFile: String):
 			settings_preview = settings_preview,
 			settings_preview_rect = settings_preview_rect,
 			show_sp_hud = show_sp_hud,
+			show_lb_rank = show_lb_rank,
 			faraway_hud = faraway_hud,
 			music_offset = music_offset,
 			auto_maximize = auto_maximize,

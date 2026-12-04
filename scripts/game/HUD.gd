@@ -268,15 +268,113 @@ func _on_sp_rank_info(_id, _ranked, _xp, _hash):
 	call_deferred("_update_sp", _sp_hits, _sp_total) # (after Savia keeps the value)
 
 func _update_sp(hits, total):
-	if _sp_label == null:
-		return
 	_sp_hits = hits
 	_sp_total = total
+	if _rank_label != null:
+		_update_rank()
+	if _sp_label == null:
+		return
 	# (watching someone: their settings aren't known here)
 	_sp_label.visible = not spectating
 	var acc: float = 1.0 if total <= 0 else float(hits) / float(total)
 	var sp: int = Rhythia.sp_for_accuracy(acc)
 	_sp_label.text = "- SP" if sp < 0 else "%s SP" % Globals.comma_sep(sp)
+
+# ── Map rank (Settings > UI > Show Map Rank) ──
+# Where a pass now would be on the map's leaderboard: the SP it would give
+# (as the SP readout) against each other player's best on the board (the
+# server's top 100, on the device picked for leaderboards), and who is next
+# above. Under the score.
+const RANK_SITE = "https://chromia.lol"
+var _rank_label: Label = null
+var _rank_rows := [] # the board without you: [[sp, accuracy, name], ...], best first
+var _rank_state := "" # "" loading, "ok", "none" (not ranked / no board), "err"
+var _rank_me := -1
+var _rank_req: HTTPRequest = null
+
+func _make_rank_label():
+	if not Rhythia.show_lb_rank or Rhythia.selected_song == null or Rhythia.replaying:
+		return
+	_rank_label = noteslabel.duplicate()
+	_rank_label.name = "MapRank"
+	var f = noteslabel.get_font("font")
+	if f is DynamicFont:
+		var small: DynamicFont = f.duplicate()
+		small.size = int(max(12, round(f.size * 0.42)))
+		_rank_label.add_font_override("font", small)
+	_rank_label.visible = true
+	_rank_label.margin_top = -736.0
+	_rank_label.margin_bottom = -678.0
+	_rank_label.clip_text = true
+	get_node("RightVP/Control").add_child(_rank_label)
+	var lm = _get_lobby_manager()
+	if lm != null:
+		_rank_me = int(lm.my_player_number)
+		if not lm.is_connected("map_rank_info_received", self, "_on_sp_rank_info"):
+			lm.connect("map_rank_info_received", self, "_on_sp_rank_info")
+	_rank_req = HTTPRequest.new()
+	_rank_req.timeout = 15
+	add_child(_rank_req)
+	_rank_req.connect("request_completed", self, "_on_rank_board")
+	var id := String(Rhythia.selected_song.id)
+	if id == "" or _rank_req.request(RANK_SITE + "/savia-public/api/map/" + id.http_escape() + load("res://scripts/ui/LbModes.gd").query(true)) != OK:
+		_rank_state = "err"
+	_update_rank()
+
+func _on_rank_board(result: int, code: int, _headers, body: PoolByteArray):
+	if _rank_req != null:
+		_rank_req.queue_free()
+		_rank_req = null
+	_rank_rows = []
+	if result != HTTPRequest.RESULT_SUCCESS or (code != 200 and code != 404):
+		_rank_state = "err"
+	elif code == 404:
+		_rank_state = "none"
+	else:
+		var j = parse_json(body.get_string_from_utf8())
+		var lb = j.get("leaderboard", []) if j is Dictionary else []
+		_rank_state = "ok" if j is Dictionary else "err"
+		if lb is Array:
+			for e in lb:
+				if not (e is Dictionary) or (_rank_me > 0 and int(e.get("number", -1)) == _rank_me):
+					continue
+				var nm: String = Globals.s(e.get("name", ""))
+				if nm == "":
+					nm = "Player #%d" % int(e.get("number", -1))
+				_rank_rows.append([float(e.get("sp", 0)), float(e.get("accuracy", 0.0)), nm])
+	_update_rank()
+
+func _update_rank():
+	if _rank_label == null:
+		return
+	_rank_label.visible = not spectating
+	if _rank_state == "":
+		_rank_label.text = "Map rank\n..."
+		return
+	if _rank_state == "err":
+		_rank_label.text = "Map rank\nnot loaded"
+		return
+	var acc: float = 1.0 if _sp_total <= 0 else float(_sp_hits) / float(_sp_total)
+	var sp: int = Rhythia.sp_for_accuracy(acc)
+	if _rank_state == "none" or sp < 0:
+		_rank_label.text = "Map rank\n-"
+		return
+	# (ahead of everyone with less SP, or the same SP and a lower accuracy)
+	var above := 0
+	for r in _rank_rows:
+		if float(r[0]) > sp or (float(r[0]) == sp and float(r[1]) > acc):
+			above += 1
+		else:
+			break
+	var full: bool = _rank_rows.size() >= 99 and above >= _rank_rows.size()
+	var line1: String = ("#%d+" % (_rank_rows.size() + 1)) if full else ("#%d" % (above + 1))
+	var line2 := ""
+	if above == 0:
+		line2 = "first place" if _rank_rows.empty() else "ahead of %s by %s SP" % [String(_rank_rows[0][2]), Globals.comma_sep(int(sp - float(_rank_rows[0][0])))]
+	else:
+		var nx: Array = _rank_rows[above - 1]
+		line2 = "next: %s, %s SP" % [String(nx[2]), Globals.comma_sep(int(nx[0]))]
+	_rank_label.text = "%s on this map\n%s" % [line1, line2]
 
 var miss_flash: float = 0
 
@@ -2295,6 +2393,7 @@ func _ready():
 
 	$Stats/Label.visible = Rhythia.show_stats
 	_make_sp_label()
+	_make_rank_label()
 
 	$GiveUpVP/Control.fill_color = giveup_fill_color
 
