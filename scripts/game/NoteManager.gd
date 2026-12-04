@@ -2089,7 +2089,8 @@ func _process(delta: float):
 			if rn_res or rec_t >= ri:
 				rec_t = 0
 				should_write_pos = true
-				Rhythia.replay.store_cursor_pos(rms, _n_cursor.rpos.x, _n_cursor.rpos.y)
+				var _rp: Vector2 = _n_cursor.replay_pos()
+				Rhythia.replay.store_cursor_pos(rms, _rp.x, _rp.y)
 			# VR: head and hands too (about 33 a second): watched on a computer or
 			# the website, the replay shows the hands, the beam and what the
 			# headset saw. Always, connected or not. (It used to wait for the

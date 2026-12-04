@@ -34,7 +34,7 @@ const ORDER := [
 	# page 2
 	"Chaos", "Strobe",
 	"360", "FlashlightMod",
-	"TrueFlashlightMod", "Shuffle360", "BloxSaberMod",
+	"TrueFlashlightMod", "Shuffle360", "BloxSaberMod", "DrunkMod",
 ]
 
 var mods: Control

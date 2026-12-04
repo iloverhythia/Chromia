@@ -78,8 +78,7 @@ func move_cursor(mdel: Vector2):
 		cy = clamp(cy, (0 + sh.y + edgec), (3 + sh.y - edgec))
 
 	cx = _coop_wall(cx)
-	transform.origin.x = cx
-	transform.origin.y = -cy
+	_place(cx, cy)
 
 	drift_cursor(rx, ry, cx, cy)
 
@@ -116,13 +115,67 @@ func move_cursor_abs(mdel: Vector2):
 		cy = clamp(cy, (0 + sh.y + edgec), (3 + sh.y - edgec))
 
 	cx = _coop_wall(cx)
-	transform.origin.x = cx
-	transform.origin.y = -cy
+	_place(cx, cy)
 
 	drift_cursor(rx, ry, cx, cy)
 
 
 onready var absCamera = get_node("../../../AbsCamera")
+
+# Drunk mod (Rhythia.mod_drunk; the picture's half is Drunk.gd): the cursor
+# isn't put where you aim, it follows that spot on a loose spring (late, and
+# running past it before it settles) and wanders around it slowly. It is what
+# hits, as it is what you see. Not in replays: they keep where it really was.
+const DK_SPRING := 130.0 # (how hard it is pulled to where you aim)
+const DK_DAMP := 8.0 # (how quickly its swinging dies down: low = more overshoot)
+const DK_WANDER := 0.16 # grid units (the grid is 3 wide)
+const DK_BUILD_S := 6.0
+var _drunk: bool = bool(Rhythia.get("mod_drunk")) and not Rhythia.replaying
+var _dk_target := Vector2.ZERO
+var _dk_pos := Vector2.ZERO
+var _dk_vel := Vector2.ZERO
+var _dk_has := false
+var _dk_t := 0.0
+
+func _place(cx: float, cy: float):
+	if _drunk:
+		_dk_target = Vector2(cx, cy)
+		if not _dk_has:
+			_dk_has = true
+			_dk_pos = _dk_target
+			transform.origin.x = cx
+			transform.origin.y = -cy
+		return # (Cursor._process moves it: _drunk_step)
+	transform.origin.x = cx
+	transform.origin.y = -cy
+
+# where a replay keeps the cursor: with Drunk, where it really was (it hits there)
+func replay_pos() -> Vector2:
+	return Vector2(transform.origin.x, -transform.origin.y) if _drunk else rpos
+
+func _drunk_step(delta: float):
+	if not _dk_has or delta <= 0.0:
+		return
+	_dk_t += delta
+	var k: float = clamp(_dk_t / DK_BUILD_S, 0.0, 1.0) # (builds up over the first seconds)
+	# (in small steps, so a long frame doesn't fling it)
+	var left: float = min(delta, 0.1)
+	while left > 0.0:
+		var dt: float = min(left, 1.0 / 240.0)
+		left -= dt
+		var spring: float = lerp(400.0, DK_SPRING, k)
+		var damp: float = lerp(40.0, DK_DAMP, k)
+		_dk_vel += ((_dk_target - _dk_pos) * spring - _dk_vel * damp) * dt
+		_dk_pos += _dk_vel * dt
+	var t := _dk_t
+	var wander := Vector2(sin(t * 0.71) * 0.6 + sin(t * 1.93 + 1.3) * 0.4, cos(t * 0.57) * 0.6 + sin(t * 1.61 + 0.4) * 0.4) * DK_WANDER * k
+	var p: Vector2 = _dk_pos + wander
+	var lo: float = 0.0 + sh.x + edgec
+	var hi: float = 3.0 + sh.x - edgec
+	p.x = _coop_wall(clamp(p.x, lo, hi))
+	p.y = clamp(p.y, 0.0 + sh.y + edgec, 3.0 + sh.y - edgec)
+	transform.origin.x = p.x
+	transform.origin.y = -p.y
 
 # Touch prediction (phones, Settings > No Touch Delay; TouchPredictor.gd):
 # what's on screen is behind your finger, and touch samples don't line up with
@@ -298,6 +351,8 @@ func _process(delta):
 			move_cursor_abs(_rel_true + off)
 			_rel_shown = rpos
 		_pred_frame = false
+	if _drunk:
+		_drunk_step(delta)
 	check_debug_mouse_toggle()
 	frame = Engine.get_frames_drawn()
 	if Rhythia.cursor_spin != 0 and not Rhythia.cursor_face_velocity:
@@ -484,6 +539,11 @@ func trail_point(late: float) -> Vector3:
 	return now_p.linear_interpolate(prev_p, clamp(late / max(_tr_dt, 0.0005), 0.0, 1.0))
 
 func _ready():
+	if _drunk:
+		# (from the song's start, not from the first move)
+		_dk_has = true
+		_dk_target = Vector2(transform.origin.x, -transform.origin.y)
+		_dk_pos = _dk_target
 	_tr_now = global_transform.origin
 	_tr_prev = _tr_now
 	if not Rhythia.show_cursor: visible = false

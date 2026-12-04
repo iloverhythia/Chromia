@@ -573,6 +573,7 @@ func _get_active_mods_dict() -> Dictionary:
 		"true_flashlight": mod_true_flashlight,
 		"reverse": mod_reverse,
 		"blox_saber": mod_blox_saber, # (never sent as a pass: report_map_completion; the server refuses it too)
+		"drunk": mod_drunk, # (never sent as a pass either)
 		"coop": coop_now, # (a co-op lobby's play: never sent as a pass either)
 		"spin": cam_unlock,
 		# (Spin with the grid following the cursor: the Spin-lock camera preset,
@@ -728,7 +729,7 @@ func sp_for_accuracy(accuracy: float) -> int:
 	return int(round(int(info.xp) * speed * speed * accuracy * accuracy))
 
 func offline_rp_rules_ok(ignore_pauses: bool = false) -> bool:
-	if mod_nofail or visual_mode or mod_extra_energy or mod_reverse or mod_blox_saber or coop_now or start_offset != 0 or (song_end_pause_count > 0 and not ignore_pauses):
+	if mod_nofail or visual_mode or mod_extra_energy or mod_reverse or mod_blox_saber or mod_drunk or coop_now or start_offset != 0 or (song_end_pause_count > 0 and not ignore_pauses):
 		return false
 	if replay != null and replay.autoplayer:
 		return false
@@ -749,7 +750,7 @@ func pass_url(url: String) -> String:
 # The server decides whether it's posted (the map has to be in the defeats
 # feed, and it has to be your new best at or above the map's list %).
 func report_progress(song_id: String, fraction: float):
-	if cid == "" or song_id == "" or offline_mode or mod_blox_saber or coop_now:
+	if cid == "" or song_id == "" or offline_mode or mod_blox_saber or mod_drunk or coop_now:
 		return
 	var percent := int(floor(clamp(fraction, 0.0, 1.0) * 100.0))
 	if percent < 1 or percent > 99:
@@ -784,6 +785,9 @@ func report_map_completion(song_id: String):
 		return
 	if mod_blox_saber: # (Blox Saber: pausing without the wait, so never sent)
 		Globals.notify(Globals.NOTIFY_INFO, "Blox Saber is on, so this score isn't sent (no XP, SP or leaderboard).", "Score not submitted", 6)
+		return
+	if mod_drunk: # (Drunk: the cursor isn't where you aim, so never sent)
+		Globals.notify(Globals.NOTIFY_INFO, "Drunk is on, so this score isn't sent (no XP, SP or leaderboard).", "Score not submitted", 6)
 		return
 	if offline_mode: # (Offline Mode: scores stay on your computer)
 		if not _offline_pass_told:
@@ -3795,6 +3799,7 @@ func update_rpc_song():
 	if mod_nearsighted: mods.append("Nearsight")
 	if mod_hardrock: mods.append("Hard Rock")
 	if mod_blox_saber: mods.append("Blox Saber")
+	if mod_drunk: mods.append("Drunk")
 	if mod_harderrock: mods.append("Harder Rock")
 	if mod_hard_mode: mods.append("Hard Mode")
 	if mod_flashlight: mods.append("Flashlight")
@@ -3887,6 +3892,10 @@ var mod_reverse: bool = false setget set_mod_reverse
 # NoteManager pause_cooldown). Scores aren't sent (report_map_completion) and
 # give no RP (offline_rp_rules_ok); local bests are kept apart ("m_blox").
 var mod_blox_saber: bool = false setget set_mod_blox_saber
+# Drunk: the picture sways, waves and doubles, and the cursor follows your aim
+# loosely, late and wandering (scripts/game/Drunk.gd, Cursor.gd). Scores
+# aren't sent (the cursor isn't where you aim), like Blox Saber.
+var mod_drunk: bool = false setget set_mod_drunk
 # a co-op lobby's round is being played (LobbyManager game_started; not a
 # setting: off again in any song outside a lobby, songload.gd)
 var coop_now: bool = false
@@ -3998,6 +4007,8 @@ func set_mod_true_flashlight(v: bool):
 	emit_signal("mods_changed")
 func set_mod_blox_saber(v: bool):
 	mod_blox_saber = v; emit_signal("mods_changed")
+func set_mod_drunk(v: bool):
+	mod_drunk = v; emit_signal("mods_changed")
 func set_mod_reverse(v: bool):
 	mod_reverse = v; emit_signal("mods_changed")
 
@@ -5041,6 +5052,7 @@ func generate_pb_str(for_pb: bool = false):
 	if mod_true_flashlight: pts.append("m_trueflashlight")
 	if mod_reverse: pts.append("m_reverse")
 	if mod_blox_saber: pts.append("m_blox")
+	if mod_drunk: pts.append("m_drunk")
 	if mod_nofail: pts.append("m_nofail")
 
 	pts.sort()
@@ -5076,6 +5088,7 @@ func parse_pb_str(txt: String):
 	data.mod_true_flashlight = false
 	data.mod_reverse = false
 	data.mod_blox_saber = false
+	data.mod_drunk = false
 	data.mod_nofail = false
 	data.mod_strobe = false
 	data.mod_360 = false
@@ -5123,6 +5136,7 @@ func parse_pb_str(txt: String):
 				"m_trueflashlight": data.mod_true_flashlight = true
 				"m_reverse": data.mod_reverse = true
 				"m_blox": data.mod_blox_saber = true
+				"m_drunk": data.mod_drunk = true
 				"m_nofail": data.mod_nofail = true
 	return data
 var prev_state: Dictionary = {}

@@ -948,6 +948,11 @@ func _ready():
 
 	energy = max_energy
 
+	if Rhythia.mod_drunk:
+		var dk = preload("res://scripts/game/Drunk.gd").new()
+		dk.name = "Drunk"
+		dk.spawn = $Spawn
+		add_child(dk)
 	if Rhythia.flashlight_on():
 		var fl = preload("res://scripts/game/Flashlight.gd").new()
 		fl.name = "Flashlight"
