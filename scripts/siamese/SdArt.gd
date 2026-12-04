@@ -25,6 +25,9 @@ var dj: Texture # DJ's face (the staff's gun: Siamese.ADMIN_GUNS)
 var brecken: Texture # the keeper of Breckens Upgrades (the hall's second stall)
 var brecken_flat: Texture # (the same picture for the windows: one that is used in the world comes out dark on the flat screen)
 var bosses := [] # the pictures of the first four worlds' bosses (the fifth is the face)
+var bosses2 := [] # the second base's five bosses (boss5..9: Saturn, Neptune, Pluto, Ceres, Orcus)
+var face_evil: ImageTexture # Siamese in the second base: red, and mad
+var wing_evil: ImageTexture
 var soft: ImageTexture # a round soft spot: shadows under things, glows around them
 var _mats := {}
 var _meshes := {}
@@ -49,8 +52,10 @@ func _init():
 		brecken_flat = brecken
 	for i in 4:
 		bosses.append(_load_tex(BOSS % (i + 1), Color("c9a089")))
+	for i in 5:
+		bosses2.append(_load_tex(BOSS % (i + 5), Color("c9a089")))
 	soft = _make_soft()
-	_todo = ["kei0", "kei1", "kei2", "kei3", "kei4", "wing"]
+	_todo = ["kei0", "kei1", "kei2", "kei3", "kei4", "wing", "kei6", "kei7", "kei8", "kei9", "kei10", "evil"]
 	for s in ["shot", "hit", "kill", "hurt", "pickup", "boom", "whistle", "portal", "zap", "reload", "unlock", "roar", "blip", "spit", "drone", "siren", "step", "warn"]:
 		_todo.append("snd:" + s)
 
@@ -80,12 +85,15 @@ func make_some() -> bool:
 	var what: String = _todo.pop_front()
 	if what.begins_with("kei"):
 		var i := int(what.substr(3))
-		var P = load("res://scripts/siamese/Siamese.gd").PLANETS
+		var W: Dictionary = load("res://scripts/siamese/Siamese.gd").world(i)
 		while keis.size() <= i:
 			keis.append(null)
-		keis[i] = _tint_kei(P[i].kei, P[i].kei_sat)
+		keis[i] = _tint_kei(W.kei, W.kei_sat)
 	elif what == "wing":
 		wing = _make_wing()
+	elif what == "evil":
+		face_evil = _times(face, Color(1.0, 0.42, 0.36))
+		wing_evil = _times(wing, Color(0.28, 0.05, 0.06))
 	elif what.begins_with("snd:"):
 		sound(what.substr(4))
 	return not _todo.empty()
@@ -116,6 +124,25 @@ func _tint_kei(col: Color, sat: float) -> ImageTexture:
 	out.generate_mipmaps()
 	var t := ImageTexture.new()
 	t.create_from_image(out, Texture.FLAG_FILTER | Texture.FLAG_MIPMAPS)
+	return t
+
+# a picture with every pixel times a colour
+func _times(tex: Texture, col: Color) -> ImageTexture:
+	var src: Image = tex.get_data()
+	if src == null:
+		return null
+	if src.is_compressed():
+		src.decompress()
+	src.convert(Image.FORMAT_RGBA8)
+	src.lock()
+	for y in src.get_height():
+		for x in src.get_width():
+			var c: Color = src.get_pixel(x, y)
+			src.set_pixel(x, y, Color(c.r * col.r, c.g * col.g, c.b * col.b, c.a))
+	src.unlock()
+	src.generate_mipmaps()
+	var t := ImageTexture.new()
+	t.create_from_image(src, Texture.FLAG_FILTER | Texture.FLAG_MIPMAPS)
 	return t
 
 # a wing: feathers fanned out from the lower left corner

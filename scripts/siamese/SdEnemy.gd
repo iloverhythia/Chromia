@@ -73,7 +73,7 @@ func setup(planet_, kind_: String, at: Vector3, hp_scale: float, dmg_scale: floa
 	game = planet.game
 	art = planet.art
 	kind = kind_
-	K = Siamese.KINDS[kind]
+	K = Siamese.kind(kind)
 	ai = K.ai
 	r = K.r
 	h = K.h
@@ -115,7 +115,20 @@ const LOOKS := {
 	"mortar": [Color(0.62, 0.72, 0.62), 1.25, 1],
 	"blinker": [Color(0.78, 0.55, 1.0), 1.3, 1],
 	"healer": [Color(0.55, 1.0, 0.62), 1.25, 1],
+	# (the second base's: darker, and a crown of lit spikes)
+	"stalker": [Color(1.0, 0.5, 0.3), 1.3, 1],
+	"gunner": [Color(0.45, 0.85, 0.4), 1.3, 1],
+	"drone": [Color(0.45, 0.7, 1.0), 1.4, 1],
+	"titan": [Color(0.55, 0.35, 0.8), 1.25, 1],
+	"hive": [Color(0.35, 0.85, 0.7), 1.2, 3],
+	"lancer": [Color(0.9, 0.4, 0.9), 1.3, 1],
+	"crusher": [Color(1.0, 0.7, 0.2), 1.2, 1],
+	"howitzer": [Color(0.45, 0.6, 0.45), 1.25, 1],
+	"wraith": [Color(0.6, 0.4, 1.0), 1.3, 1],
 }
+# (which of the first kinds a second base's kind is dressed like)
+const LOOK_AS := {"stalker": "runner", "gunner": "spitter", "drone": "floater", "titan": "brute", "hive": "splitter",
+	"lancer": "sniper", "crusher": "charger", "howitzer": "mortar", "wraith": "blinker"}
 
 # Every enemy is the enemy's picture, always facing you; the kinds differ in
 # size and colour and in what they carry (wings, a glowing mouth, a fuse...).
@@ -124,12 +137,13 @@ func _build():
 	var tex: Texture = art.enemy
 	var asp: float = float(tex.get_width()) / float(tex.get_height())
 	var sh: float = h * float(L[1])
-	var sw: float = sh * asp * (0.8 if kind == "sniper" else 1.0)
+	var dress: String = LOOK_AS.get(kind, kind)
+	var sw: float = sh * asp * (0.8 if dress == "sniper" else 1.0)
 	var m = art.sprite_mat(tex, L[0])
 	_white = art.sprite_mat(tex, Color(1, 1, 1), true)
 	var glow = art.mat(_c1, 2.6)
 	for n in int(L[2]):
-		var off := 0.0 if int(L[2]) == 1 else (n * 2 - 1) * sw * 0.42
+		var off := 0.0 if int(L[2]) == 1 else (n - (int(L[2]) - 1) * 0.5) * sw * 0.84 / max(1.0, int(L[2]) - 1.0)
 		var mi: MeshInstance = art.part("quad", m, Vector3(off, sh * (0.5 if n == 0 else 0.44), 0.02 * n), Vector3(sw, sh * (1.0 if n == 0 else 0.88), 1.0))
 		add_child(mi)
 		_parts.append([mi, m])
@@ -137,7 +151,11 @@ func _build():
 	_shadow = art.spot(Color(0, 0, 0, 0.5), max(r * 2.6, sw * 1.5))
 	add_child(_shadow)
 	add_child(art.spot(Color(_c1.r, _c1.g, _c1.b, 0.3), max(r * 4.2, sw * 2.4), true, 0.05))
-	match kind:
+	if LOOK_AS.has(kind):
+		for a in 5:
+			var an0: float = a * TAU / 5.0
+			add_child(art.part("cone", glow, Vector3(cos(an0) * sw * 0.22, sh * 1.03, sin(an0) * 0.1), Vector3(0.1, 0.34, 0.1), Vector3(sin(an0) * 0.3, 0, -cos(an0) * 0.3)))
+	match dress:
 		"spitter": # (what it spits glows in front of it)
 			_eye = art.part("sphere", glow, Vector3(0, sh * 0.62, r * 0.55), Vector3.ONE * r * 0.5)
 			add_child(_eye)

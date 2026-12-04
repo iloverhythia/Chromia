@@ -134,6 +134,9 @@ func _build():
 		"jupiter":
 			tex = art.face
 			tall = h * 0.95
+		"saturn", "neptune", "pluto", "ceres", "orcus":
+			tex = art.bosses2[["saturn", "neptune", "pluto", "ceres", "orcus"].find(id)]
+			tall = h * 1.15
 	var asp: float = float(tex.get_width()) / float(tex.get_height())
 	var wide := tall * asp
 	var m = art.sprite_mat(tex)

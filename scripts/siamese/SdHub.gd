@@ -4,7 +4,12 @@ extends "res://scripts/siamese/SdScene.gd"
 # locks and, floating in front of it on two wings, the face. Along the other
 # walls five portals, one to each world. The face explains the place the first
 # time; with all five keis the locks open with a click each, the gate slides
-# apart, and behind it is nothing.
+# apart, and behind it is a rocket: it leaves the Milky Way for the second base.
+#
+# The second base (base 2) is the same hall gone red: Siamese is there, evil
+# and mad, its portals go to Saturn, Neptune, Pluto, Ceres and Orcus, the
+# rocket stands where the gate was (it goes back), and a fourth stall is open:
+# the Shard Shop (Savvys Shards: shard guns, abilities, avatars, GODJARVIS).
 
 const Siamese = preload("res://scripts/siamese/Siamese.gd")
 const Gear = preload("res://scripts/siamese/SdGear.gd")
@@ -23,6 +28,8 @@ const SHOP := Vector3(-4.6, 0, 10.6) # the stall
 const STAND := Vector3(-11.4, 0, 8.6) # where what you wear and hold is shown
 const UPS := Vector3(10.6, 0, 10.6) # Breckens Upgrades: the stall with the cat
 const PUNCH := Vector3(10.6, 0, -10.7) # the Jarv a Punch machine
+const SHARDS := Vector3(-10.6, 0, -10.7) # the Shard Shop (the second base)
+const ROCKET := Vector3(0, 0, -HZ - 3.3) # behind the gate
 
 class Clickable:
 	var tpos := Vector3()
@@ -64,26 +71,35 @@ var _stand: Spatial
 var _stand_av: Spatial = null
 var _stand_gun: Spatial = null
 var _stand_what := ["", ""]
+var base := 1 # 1 the first hall, 2 the second base's
+var _rocket: Spatial
+var _flame: MeshInstance
+var _rocket_c := Clickable.new()
+var _shardshop := Clickable.new()
+var _crystal: Spatial = null
+var _god: Spatial = null
+var _launching := 0.0
 
 func _ready():
 	gravity = 1.0
 	bound_box = Rect2(-HX, -HZ, HX * 2.0, HZ * 2.0)
+	var two := base == 2
 	var e: Environment = game.env
-	e.background_color = Color("050408")
-	e.ambient_light_color = Color("6a5f80")
+	e.background_color = Color("050408") if not two else Color("0a0204")
+	e.ambient_light_color = Color("6a5f80") if not two else Color("8a4a5a")
 	e.ambient_light_energy = 0.85
-	e.fog_color = Color("0a0810")
+	e.fog_color = Color("0a0810") if not two else Color("1a0408")
 	e.fog_depth_begin = 12.0
 	e.fog_depth_end = 70.0
 
-	var g: Array = art.ground("hub", [Color("3a3644"), Color("5a5566"), Color("26232e")], Color(0, 0, 0, 0), 11)
+	var g: Array = art.ground("hub", [Color("3a3644"), Color("5a5566"), Color("26232e")], Color(0, 0, 0, 0), 11) if not two else art.ground("hub2", [Color("3a1a22"), Color("5a2a36"), Color("22080e")], Color("ff2a3a"), 12)
 	var stone := SpatialMaterial.new()
 	stone.albedo_texture = g[0]
 	stone.uv1_scale = Vector3(6, 5, 1)
 	stone.roughness = 0.95
 	var wall := SpatialMaterial.new()
 	wall.albedo_texture = g[0]
-	wall.albedo_color = Color(0.72, 0.68, 0.8)
+	wall.albedo_color = Color(0.72, 0.68, 0.8) if not two else Color(0.75, 0.42, 0.45)
 	wall.uv1_scale = Vector3(5, 2, 1)
 	wall.roughness = 1.0
 	var dark = art.mat(Color("17141d"))
@@ -105,11 +121,7 @@ func _ready():
 	add_child(art.part("cube", black, Vector3(4.2, 3.0, -HZ - 3.2), Vector3(0.4, 6.4, 6.4)))
 	add_child(art.part("cube", black, Vector3(0, 6.2, -HZ - 3.2), Vector3(8.4, 0.4, 6.4)))
 	add_child(art.part("cube", art.mat(Color("1b1922")), Vector3(0, -0.2, -HZ - 3.2), Vector3(8.4, 0.4, 6.4)))
-	add_child(art.part("cube", art.mat(Color("2a2732")), Vector3(0, 0.5, -HZ - 3.4), Vector3(1.2, 1.0, 1.2)))
-	var nothing := _label("NOTHING", 30, Color(1, 1, 1, 0.8))
-	nothing.translation = Vector3(0, 1.75, -HZ - 3.4)
-	nothing.pixel_size = 0.012
-	add_child(nothing)
+	_build_rocket()
 
 	# pillars, and torches on four of them
 	for x in [-7.0, 7.0]:
@@ -120,10 +132,10 @@ func _ready():
 			if z != 0.5:
 				var tx: float = x - sign(x) * 0.85
 				add_child(art.part("cube", iron, Vector3(tx, 3.0, z), Vector3(0.12, 0.5, 0.12)))
-				add_child(art.part("sphere", art.mat(Color("ff9a2a"), 3.0), Vector3(tx, 3.4, z), Vector3(0.34, 0.46, 0.34)))
+				add_child(art.part("sphere", art.mat(Color("ff9a2a") if not two else Color("ff2a3a"), 3.0), Vector3(tx, 3.4, z), Vector3(0.34, 0.46, 0.34)))
 				var l := OmniLight.new()
 				l.translation = Vector3(tx - sign(x) * 0.4, 3.6, z)
-				l.light_color = Color("ffa040")
+				l.light_color = Color("ffa040") if not two else Color("ff4a4a")
 				l.light_energy = 1.5
 				l.omni_range = 13.0
 				l.set_meta("torch", true)
@@ -135,7 +147,8 @@ func _ready():
 	glow.omni_range = 12.0
 	add_child(glow)
 
-	# the gate: two slabs, a bar across them with the five locks
+	# the gate: two slabs, a bar across them with the five locks (the second
+	# base has none: its rocket stands in the open)
 	for sx in [-1.0, 1.0]:
 		var door := Spatial.new()
 		door.translation = Vector3(sx * 2.0, 3.0, -HZ + 0.05)
@@ -145,6 +158,7 @@ func _ready():
 		door.add_child(art.part("cube", gold, Vector3(-sx * 1.9, 0, 0.19), Vector3(0.1, 5.8, 0.04)))
 		add_child(door)
 		_doors.append(door)
+		door.visible = not two
 	add_child(art.part("cube", gold, Vector3(-4.15, 3.0, -HZ + 0.1), Vector3(0.3, 6.3, 0.5)))
 	add_child(art.part("cube", gold, Vector3(4.15, 3.0, -HZ + 0.1), Vector3(0.3, 6.3, 0.5)))
 	add_child(art.part("cube", gold, Vector3(0, 6.15, -HZ + 0.1), Vector3(8.6, 0.3, 0.5)))
@@ -152,7 +166,8 @@ func _ready():
 	_bar.translation = Vector3(0, 1.7, -HZ + 0.4)
 	_bar.add_child(art.part("cube", art.mat(Color("3a3844")), Vector3(), Vector3(7.6, 1.0, 0.3)))
 	add_child(_bar)
-	for i in 5:
+	_bar.visible = not two
+	for i in (0 if two else 5):
 		var x: float = (i - 2) * 1.45
 		var col: Color = Siamese.PLANETS[i].kei
 		var lock := Spatial.new()
@@ -179,8 +194,8 @@ func _ready():
 	npc = Spatial.new()
 	npc.translation = Vector3(0, 2.4, -7.6)
 	add_child(npc)
-	npc.add_child(art.part("quad", art.pic_mat(art.face), Vector3(), Vector3(1.7, 1.7, 1.7)))
-	var wm = art.pic_mat(art.wing)
+	npc.add_child(art.part("quad", art.pic_mat(art.face if not two or art.face_evil == null else art.face_evil), Vector3(), Vector3(1.7, 1.7, 1.7)))
+	var wm = art.pic_mat(art.wing if not two or art.wing_evil == null else art.wing_evil)
 	for sx in [-1.0, 1.0]:
 		var hinge := Spatial.new()
 		hinge.translation = Vector3(sx * 0.62, 0.1, -0.06)
@@ -188,15 +203,27 @@ func _ready():
 		hinge.add_child(w)
 		npc.add_child(hinge)
 		_wings.append(hinge)
-	var halo = art.part("cyl", art.mat(Color("ffe27a"), 2.5), Vector3(0, 1.15, 0), Vector3(1.0, 0.03, 1.0))
-	npc.add_child(halo)
+	if not two:
+		var halo = art.part("cyl", art.mat(Color("ffe27a"), 2.5), Vector3(0, 1.15, 0), Vector3(1.0, 0.03, 1.0))
+		npc.add_child(halo)
+	else:
+		# (no halo now: horns, angry brows, and a red glow)
+		for sx in [-1.0, 1.0]:
+			npc.add_child(art.part("cone", art.mat(Color("2a0606")), Vector3(sx * 0.5, 0.95, 0.02), Vector3(0.22, 0.6, 0.22), Vector3(0, 0, -sx * 0.35)))
+			npc.add_child(art.part("cube", art.mat(Color("140202")), Vector3(sx * 0.3, 0.28, 0.06), Vector3(0.5, 0.08, 0.02), Vector3(0, 0, sx * 0.45)))
+		var rl := OmniLight.new()
+		rl.light_color = Color("ff2a1a")
+		rl.light_energy = 1.4
+		rl.omni_range = 6.0
+		rl.translation = Vector3(0, 0, 1.0)
+		npc.add_child(rl)
 	_npc.what = "npc"
 	_npc.trad = 1.1
 	targets.append(_npc)
 
 	# the portals
 	for i in 5:
-		var P: Dictionary = Siamese.PLANETS[i]
+		var P: Dictionary = Siamese.world(_w(i))
 		var root := Spatial.new()
 		root.translation = PORTALS[i][0]
 		root.rotation.y = PORTALS[i][1]
@@ -227,9 +254,10 @@ func _ready():
 		st.text = _portal_text(i)
 		_portal_labels.append(st)
 
-	# the sixth portal: endless mode
+	# the sixth portal: endless mode (the first hall's)
 	var E: Dictionary = Siamese.ENDLESS
 	var er := Spatial.new()
+	er.visible = not two
 	er.translation = PORTALS[5][0]
 	er.rotation.y = PORTALS[5][1]
 	add_child(er)
@@ -303,11 +331,102 @@ func _ready():
 	show_on_stand("", "")
 	_build_ups(wood, gold)
 	_build_punch(iron, gold)
+	if two:
+		_build_shards(iron, gold)
 
-	if _all_open():
+	if two or _all_open():
 		_gate = 1.0
 		_ending = 2
 	_place_gate()
+
+# the world a portal of this hall goes to (portal 5: endless mode)
+func _w(i: int) -> int:
+	return i + Siamese.BASE2 if base == 2 and i < 5 else i
+
+# the rocket, behind the gate: white, red fins, a round window, on a pad
+func _build_rocket():
+	_rocket = Spatial.new()
+	_rocket.translation = ROCKET
+	add_child(_rocket)
+	var white = art.mat(Color("eeeae4"))
+	var red = art.mat(Color("c82a1e"))
+	var dark = art.mat(Color("2b2a33"))
+	_rocket.add_child(art.part("cyl", dark, Vector3(0, 0.1, 0), Vector3(3.4, 0.2, 3.4)))
+	_rocket.add_child(art.part("cyl", art.mat(Color("ffd23c"), 0.6), Vector3(0, 0.21, 0), Vector3(3.0, 0.03, 3.0)))
+	_rocket.add_child(art.part("cyl", white, Vector3(0, 2.4, 0), Vector3(1.3, 3.2, 1.3)))
+	_rocket.add_child(art.part("cone", red, Vector3(0, 4.6, 0), Vector3(1.3, 1.3, 1.3)))
+	_rocket.add_child(art.part("cyl", dark, Vector3(0, 0.62, 0), Vector3(0.9, 0.5, 0.9)))
+	for k in 3:
+		var a: float = k * TAU / 3.0 + PI * 0.5
+		_rocket.add_child(art.part("prism", red, Vector3(cos(a) * 0.75, 1.25, sin(a) * 0.75), Vector3(0.1, 1.3, 0.8), Vector3(0, -a + PI * 0.5, 0)))
+	_rocket.add_child(art.part("cyl", art.mat(Color("6ad0ff"), 1.4), Vector3(0, 3.1, 0.62), Vector3(0.55, 0.06, 0.55), Vector3(PI * 0.5, 0, 0)))
+	_rocket.add_child(art.part("cyl", red, Vector3(0, 1.75, 0), Vector3(1.34, 0.12, 1.34)))
+	_flame = art.part("cone", art.mat(Color(1.0, 0.6, 0.2, 0.8), 3.0, true), Vector3(0, 0.15, 0), Vector3(0.7, 0.9, 0.7), Vector3(PI, 0, 0))
+	_flame.visible = false
+	_rocket.add_child(_flame)
+	var rl := OmniLight.new()
+	rl.translation = Vector3(0, 3.0, 2.2)
+	rl.light_color = Color("cfe8ff")
+	rl.light_energy = 1.2
+	rl.omni_range = 7.0
+	_rocket.add_child(rl)
+	var lb := _label("ROCKET", 34, Color("ffffff"))
+	lb.translation = Vector3(0, 5.6, 0.4)
+	_rocket.add_child(lb)
+	_rocket_c.what = "rocket"
+	_rocket_c.trad = 2.2 # (the whole opening of the gate: the hall's wall line is in front of the rocket itself)
+	_rocket_c.tpos = Vector3(0, 2.6, -HZ + 0.4)
+	targets.append(_rocket_c)
+
+# The Shard Shop (the second base): a stall of dark glass, a big shard turning
+# over it, and GODJARVIS (a golden coin with a crown) high above, out of reach.
+func _build_shards(iron, gold):
+	var sr := Spatial.new()
+	sr.translation = SHARDS
+	add_child(sr)
+	var glass = art.mat(Color("1a1040"))
+	var cyan = art.mat(Color("7af0ff"), 1.8)
+	sr.add_child(art.part("cube", glass, Vector3(0, 0.55, 0), Vector3(3.2, 1.1, 0.8)))
+	sr.add_child(art.part("cube", cyan, Vector3(0, 1.12, 0), Vector3(3.4, 0.06, 1.0)))
+	for sx in [-1.0, 1.0]:
+		sr.add_child(art.part("cube", iron, Vector3(sx * 1.55, 1.9, 0.3), Vector3(0.14, 3.8, 0.14)))
+	sr.add_child(art.part("cube", art.mat(Color("4a1aa8")), Vector3(0, 3.75, 0.1), Vector3(3.6, 0.5, 1.3), Vector3(-0.2, 0, 0)))
+	for i in 5:
+		var bx: float = -1.2 + i * 0.6
+		sr.add_child(art.part("cone", cyan, Vector3(bx, 1.36, -0.12), Vector3(0.18, 0.42, 0.18), Vector3(0, i, 0.15 * (i - 2))))
+	_crystal = Spatial.new()
+	_crystal.translation = Vector3(0, 2.4, 0.5)
+	_crystal.add_child(art.part("cone", art.mat(Color("7af0ff"), 2.2), Vector3(0, 0.45, 0), Vector3(0.9, 0.9, 0.9)))
+	_crystal.add_child(art.part("cone", art.mat(Color("6a2aff"), 2.2), Vector3(0, -0.45, 0), Vector3(0.9, 0.9, 0.9), Vector3(PI, 0, 0)))
+	sr.add_child(_crystal)
+	var board := _label("SAVVYS SHARDS", 40, Color("7af0ff"))
+	board.translation = Vector3(0, 4.45, 0)
+	sr.add_child(board)
+	var board2 := _label("shard guns, abilities, avatars", 20, Color(1, 1, 1, 0.8))
+	board2.translation = Vector3(0, 4.05, 0)
+	sr.add_child(board2)
+	var sl := OmniLight.new()
+	sl.translation = Vector3(0, 2.6, 1.6)
+	sl.light_color = Color("7af0ff")
+	sl.light_energy = 1.3
+	sl.omni_range = 7.0
+	sr.add_child(sl)
+	_god = Spatial.new()
+	_god.translation = Vector3(0, 6.3, -0.4)
+	_god.add_child(art.part("quad", art.sprite_mat(art.coin), Vector3(), Vector3(1.4, 1.4, 1.4)))
+	for a in 5:
+		var an: float = a * TAU / 5.0
+		_god.add_child(art.part("cone", art.mat(Color("ffd23c"), 1.5), Vector3(cos(an) * 0.35, 0.85, sin(an) * 0.12), Vector3(0.14, 0.34, 0.14)))
+	var gl := _label("GODJARVIS", 26, Color("ffd23c"))
+	gl.translation = Vector3(0, -1.0, 0)
+	_god.add_child(gl)
+	sr.add_child(_god)
+	solids.append([SHARDS.x - 0.9, SHARDS.z, 0.8, 1.2])
+	solids.append([SHARDS.x + 0.9, SHARDS.z, 0.8, 1.2])
+	_shardshop.what = "shards"
+	_shardshop.trad = 1.6
+	_shardshop.tpos = SHARDS + Vector3(0, 1.8, 0.2)
+	targets.append(_shardshop)
 
 # Breckens Upgrades: a second stall, purple, and behind its counter the cat
 func _build_ups(wood, gold):
@@ -457,6 +576,9 @@ func shop_view() -> Transform:
 		# (the cat behind his counter)
 		t.origin = UPS + Vector3(1.7, 2.0, -4.2)
 		return t.looking_at(UPS + Vector3(1.5, 2.1, 0.5), Vector3.UP)
+	if game.shop_kind == "shards" and not game.hud.shop_shows_gear():
+		t.origin = SHARDS + Vector3(-1.9, 2.5, 4.8)
+		return t.looking_at(SHARDS + Vector3(-1.7, 2.5, 0), Vector3.UP)
 	if game.shop_kind == "punch":
 		t.origin = PUNCH + Vector3(-1.75, 1.9, 4.6)
 		return t.looking_at(PUNCH + Vector3(-1.55, 2.0, 0), Vector3.UP)
@@ -474,13 +596,27 @@ func _label(text: String, size: int, col: Color) -> Label3D:
 	return l
 
 func _all_open() -> bool:
+	if base == 2:
+		return true
 	for o in game.data.open:
 		if not o:
 			return false
 	return true
 
-# the first time in: the face explains
-func arrive():
+# in: the first time ever, the face explains (and the first time at the second base, he is not happy)
+func arrive(first: bool = false):
+	if base == 2:
+		if not bool(game.data.get("intro2", false)):
+			game.hud.say([
+				"YOU.",
+				"You opened my gate. You took my rocket. You left the Milky Way. I am not nice anymore.",
+				"This is the second base. Five more worlds: Saturn, Neptune, Pluto, Ceres and Orcus. Twenty stages each, and they get worse every stage.",
+				"Every wave you clear out there pays Savvys Shards. The Shard Shop is in the corner: shard guns, abilities, avatars.",
+				"Jarvis and Brecken followed you here. So did the Punch machine. I did not invite them either.",
+				"Bosses. Five of them. Each holding a kei. Go on then."], [self, "_intro2_done"])
+		return
+	if not first:
+		return
 	if not game.data.intro:
 		game.hud.say([
 			"Oh. Somebody found the button.",
@@ -491,14 +627,29 @@ func arrive():
 			"Bring all five back here and click the locks. Something is behind the gate. Probably.",
 			"It takes about five hours. Good luck."], [self, "_intro_done"])
 
+func _intro2_done():
+	game.data["intro2"] = true
+	game.save_now()
+
 func _intro_done():
 	game.data.intro = true
 	game.save_now()
 
 func _talk():
-	var n: int = game.keis_owned()
+	if base == 2:
+		var n2: int = game.keis_owned(2)
+		if n2 >= 5:
+			game.hud.say(["All five. Again.", "I hate this. I hate you. Go and buy GODJARVIS. You can't."])
+		else:
+			var left2 := []
+			for i in 5:
+				if not game.data.keis2[i]:
+					left2.append(Siamese.PLANETS2[i].name.capitalize())
+			game.hud.say(["%d of 5. Still out there: %s." % [n2, PoolStringArray(left2).join(", ")], ["Stop looking at me.", "I am MAD. Can you not tell?", "Twenty stages. I counted them myself.", "The rocket goes back, if you are scared."][randi() % 4]])
+		return
+	var n: int = game.keis_owned(1)
 	if _ending == 2:
-		game.hud.say(["There is still nothing in there.", "You can leave now. Esc, then Leave."])
+		game.hud.say(["The rocket behind me leaves the Milky Way.", "Do not get in it. ...You are going to get in it."])
 	elif n >= 5:
 		game.hud.say(["You have all five keis. Click the locks.", "And that was not me on Jupiter. That was another Siamese."])
 	elif n == 0:
@@ -513,8 +664,8 @@ func _talk():
 func _click_lock(i: int):
 	if game.data.open[i]:
 		return
-	if game.keis_owned() < 5:
-		game.hud.say(["That lock wants a kei, and you open them when you have all five. You have %d." % game.keis_owned()])
+	if game.keis_owned(1) < 5:
+		game.hud.say(["That lock wants a kei, and you open them when you have all five. You have %d." % game.keis_owned(1)])
 		return
 	game.data.open[i] = true
 	_lock_keis[i].visible = true
@@ -549,14 +700,35 @@ func use_at(o: Vector3, d: Vector3) -> bool:
 	if tg.what == "punch":
 		game.open_shop(true, "punch")
 		return true
+	if tg.what == "shards":
+		game.open_shop(true, "shards")
+		return true
+	if tg.what == "rocket":
+		if _ending == 2:
+			_launch()
+		return true
 	return false
+
+# into the rocket: off to the other base
+func _launch():
+	if _launching > 0.0:
+		return
+	_launching = 0.01
+	game.sfx("roar", -4.0, 1.4)
+	game.sfx("whistle", -2.0, 0.6)
+	_flame.visible = true
+	game.hud.banner("3... 2... 1...", "leaving the Milky Way" if base == 1 else "back to the first base", 2.5)
 
 func prompt() -> String:
 	if _aim != null:
 		if _aim.what == "npc":
 			return "click: talk"
 		if _aim.what == "lock" and _ending == 0 and not game.data.open[_aim.i]:
-			return "click: open the lock" if game.keis_owned() >= 5 else "a lock (%d of 5 keis)" % game.keis_owned()
+			return "click: open the lock" if game.keis_owned(1) >= 5 else "a lock (%d of 5 keis)" % game.keis_owned(1)
+		if _aim.what == "rocket" and _ending == 2:
+			return "click: get in the rocket (it leaves the Milky Way)" if base == 1 else "click: get in the rocket (back to the first base)"
+		if _aim.what == "shards":
+			return "click: the Shard Shop (you have %d Savvys Shards)" % int(game.data.shards)
 		if _aim.what == "shop":
 			return "click: the shop (you have %d Jarvis coins)" % int(game.data.coins)
 		if _aim.what == "ups":
@@ -566,8 +738,8 @@ func prompt() -> String:
 	if _near == 5:
 		return "ENDLESS MODE. It never ends: how far do you get? Walk in."
 	if _near >= 0:
-		var P: Dictionary = Siamese.PLANETS[_near]
-		if game.data.keis[_near]:
+		var P: Dictionary = Siamese.world(_w(_near))
+		if game.w_kei(_w(_near)):
 			return "%s, %s. Its kei is yours: walk in to play it again." % [P.name, P.title]
 		return "%s, %s. Walk in." % [P.name, P.title]
 	return ""
@@ -578,21 +750,23 @@ func _portal_text(i: int) -> String:
 	var together: bool = bool(game.multi) and game.net != null
 	var pg = null
 	var stage := 0
+	var w := _w(i)
+	var top := Siamese.stages(w)
 	if together:
 		if not game.net.joined:
 			return "asking the server..."
-		pg = game.net.spots.get("p%d" % i)
+		pg = game.net.spots.get("p%d" % w)
 		stage = int(pg.get("stage", 0)) if pg is Dictionary else 0
 	elif i < 5:
-		stage = int(game.data.stage[i])
-		pg = game.data.prog[i]
+		stage = game.w_stage(w)
+		pg = game.w_prog(w)
 	if i == 5:
 		var best: String = "it never ends" if int(game.data.best) <= 0 else "your best: wave %d" % int(game.data.best)
 		if together:
 			return "everyone is on wave %d      %s" % [stage + 1, best]
 		return best
-	var s: String = "the boss is waiting" if stage >= Siamese.STAGES else "stage %d of %d" % [stage + 1, Siamese.STAGES]
-	if stage < Siamese.STAGES and pg is Dictionary and int(pg.get("wave", 0)) > 1:
+	var s: String = "the boss is waiting" if stage >= top else "stage %d of %d" % [stage + 1, top]
+	if stage < top and pg is Dictionary and int(pg.get("wave", 0)) > 1:
 		s += ", wave %d" % int(pg.wave)
 	if together:
 		s = "everyone: " + s
@@ -605,7 +779,7 @@ func net_role():
 			_portal_labels[i].text = _portal_text(i)
 
 func hud_info() -> Dictionary:
-	return {"title": "SIAMESE DUNGEON", "line": "", "boss": null}
+	return {"title": "SIAMESE DUNGEON" if base == 1 else "THE SECOND BASE", "line": "" if base == 1 else "Savvys Shards: %d" % int(game.data.shards), "boss": null}
 
 func _place_gate():
 	var k := _gate * _gate * (3.0 - 2.0 * _gate)
@@ -620,10 +794,10 @@ func step(dt: float):
 	_npc_t += dt
 	var p: Vector3 = game.ppos
 	# the face: up and down, wings, looking at you
-	var base := Vector3(0, 2.4, -7.6)
+	var home := Vector3(0, 2.4, -7.6)
 	if _ending >= 1:
-		base = Vector3(-5.2, 2.6, -8.6)
-	npc.translation = npc.translation.linear_interpolate(base + Vector3(0, sin(_npc_t * 2.1) * 0.28, 0), min(1.0, dt * 2.0))
+		home = Vector3(-5.2, 2.6, -8.6)
+	npc.translation = npc.translation.linear_interpolate(home + Vector3(0, sin(_npc_t * 2.1) * 0.28, 0), min(1.0, dt * 2.0))
 	npc.rotation.y = atan2(p.x - npc.translation.x, p.z - npc.translation.z)
 	var flap := sin(_npc_t * 7.0) * 0.55
 	_wings[0].rotation = Vector3(0, -flap - 0.2, 0.15)
@@ -655,13 +829,24 @@ func step(dt: float):
 			_ending = 2
 			game.data.done = true
 			game.save_now()
-			var secs := int(game.data.played)
-			game.hud.banner("NOTHING", "you wasted your time", 6.0)
+			game.hud.banner("A ROCKET", "it leaves the Milky Way", 6.0)
 			game.hud.say([
 				"...",
-				"You receive: nothing.",
-				"You wasted your time. %d hours and %d minutes of it." % [secs / 3600, (secs / 60) % 60],
-				"The keis were nice though."])
+				"Oh no. You were not supposed to see that.",
+				"That is my rocket. It goes past the Milky Way, to the second base.",
+				"Do not get in it. Click it and you are in it. Do not click it."])
+	if _crystal != null:
+		_crystal.rotation.y = _t * 1.4
+		_crystal.translation.y = 2.4 + sin(_t * 1.6) * 0.15
+	if _god != null:
+		_god.rotation.y = _t * 0.7
+	if _launching > 0.0:
+		_launching += dt
+		_flame.scale = Vector3(0.7, 0.9 + sin(_t * 40.0) * 0.25 + _launching * 0.6, 0.7)
+		_rocket.translation = ROCKET + Vector3(rand_range(-0.03, 0.03), max(0.0, _launching - 1.2) * max(0.0, _launching - 1.2) * 2.0, rand_range(-0.03, 0.03))
+		if _launching > 2.6 and _launching < 100.0:
+			_launching = 100.0
+			game.go("trip", 2 if base == 1 else 1)
 	# what is aimed at (for the hint), and a portal that is walked into
 	var res := raycast(game.eye(), game.aim_dir(), 9.0)
 	_aim = res.target
@@ -671,7 +856,9 @@ func step(dt: float):
 		var dx: float = p.x - c.x
 		var dz: float = p.z - c.z
 		var d2 := dx * dx + dz * dz
+		if i == 5 and base == 2:
+			continue
 		if d2 < (30.0 if i < 5 else 16.0):
 			_near = i
 			if d2 < 2.4 and not game.hud.talking():
-				game.go("planet", i)
+				game.go("planet", _w(i))

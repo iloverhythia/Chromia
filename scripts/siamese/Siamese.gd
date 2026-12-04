@@ -383,6 +383,9 @@ static func gun(id: String) -> Dictionary:
 	for g in GUNS:
 		if g.id == id:
 			return g
+	for g in SHARD_GUNS:
+		if g.id == id:
+			return g
 	for g in ADMIN_GUNS:
 		if g.id == id:
 			return g
@@ -433,7 +436,8 @@ static func up_price(id: String, level: int) -> int:
 	return _round_price(float(u.base) * pow(float(u.grow), level))
 
 static func punch_price(gun_id: String, level: int) -> int:
-	return _round_price(max(2000.0, float(gun(gun_id).price)) * 0.25 * pow(1.35, level))
+	var g := gun(gun_id)
+	return _round_price(max(2000.0, float(g.get("worth", g.price))) * 0.25 * pow(1.35, level))
 
 # what an upgrade is worth at a level (a multiplier; for "hp" the health added)
 static func up_value(id: String, level: int) -> float:
@@ -460,6 +464,9 @@ static func up_value(id: String, level: int) -> float:
 
 static func avatar(id: String) -> Dictionary:
 	for a in AVATARS:
+		if a.id == id:
+			return a
+	for a in SHARD_AVATARS:
 		if a.id == id:
 			return a
 	return AVATARS[0]
@@ -552,6 +559,236 @@ const PLANETS := [
 			"summon": ["floater", "bomber", "runner"]},
 	},
 ]
+
+# --- the second base (past the rocket behind the gate) ---------------------------------
+#
+# All five locks open: behind the gate is a rocket. It leaves the Milky Way for
+# the second base (SdHub with base 2: Siamese is there, and he is not happy),
+# whose portals go to five more worlds: Saturn, Neptune, Pluto, Ceres and
+# Orcus. Their worlds are 6..10 (5 is endless mode); each has 20 stages, its
+# own enemies on every one, and a boss at the end. Every wave cleared there
+# pays Savvys Shards, the second base's money, spent at the Shard Shop (shard
+# guns, abilities, avatars, and GODJARVIS).
+
+const BASE2 := 6 # the first of the second base's worlds
+const STAGES2 := 20
+
+# the second base's own kinds (the same ways of fighting, much tougher)
+const KINDS2 := {
+	"stalker": {"ai": "zig", "hp": 70, "spd": 7.8, "dmg": 9, "r": 0.45, "h": 1.2, "shape": "prism"},
+	"gunner": {"ai": "shoot", "hp": 110, "spd": 3.6, "dmg": 10, "r": 0.6, "h": 1.6, "shape": "sphere", "shot": 18.0, "cd": 1.5},
+	"drone": {"ai": "fly", "hp": 80, "spd": 6.6, "dmg": 8, "r": 0.5, "h": 0.9, "shape": "saucer", "shot": 19.0, "cd": 2.0},
+	"titan": {"ai": "brute", "hp": 900, "spd": 2.3, "dmg": 30, "r": 1.3, "h": 3.4, "shape": "cube"},
+	"hive": {"ai": "chase", "hp": 170, "spd": 3.5, "dmg": 9, "r": 0.85, "h": 1.7, "shape": "blob", "split": "stalker", "n": 3},
+	"lancer": {"ai": "snipe", "hp": 90, "spd": 2.8, "dmg": 17, "r": 0.5, "h": 2.1, "shape": "tall", "shot": 40.0, "cd": 3.2},
+	"crusher": {"ai": "charge", "hp": 190, "spd": 5.4, "dmg": 18, "r": 0.75, "h": 1.8},
+	"howitzer": {"ai": "lob", "hp": 120, "spd": 3.0, "dmg": 16, "r": 0.7, "h": 1.5, "cd": 2.6},
+	"wraith": {"ai": "blink", "hp": 95, "spd": 5.8, "dmg": 11, "r": 0.5, "h": 1.6},
+}
+const COINS2 := {"stalker": 8, "gunner": 10, "drone": 10, "titan": 45, "hive": 14, "lancer": 13, "crusher": 14, "howitzer": 13, "wraith": 12}
+const KIND_NAMES2 := {"stalker": "stalkers", "gunner": "gunners", "drone": "drones", "titan": "titans", "hive": "hives", "lancer": "lancers",
+	"crusher": "crushers", "howitzer": "howitzers", "wraith": "wraiths"}
+
+# Each of the twenty stages its own mix: no two the same, old kinds and new
+const STAGE_MIX2 := [
+	["stalker", "grunt"],
+	["gunner", "runner"],
+	["drone", "spitter"],
+	["stalker", "bomber", "gunner"],
+	["hive", "floater"],
+	["lancer", "charger"],
+	["crusher", "stalker"],
+	["howitzer", "drone", "runner"],
+	["wraith", "gunner"],
+	["titan", "stalker", "spitter"],
+	["hive", "lancer", "healer"],
+	["crusher", "howitzer", "bomber"],
+	["wraith", "drone", "mortar"],
+	["titan", "gunner", "blinker"],
+	["lancer", "wraith", "hive"],
+	["crusher", "drone", "healer", "sniper"],
+	["howitzer", "titan", "stalker"],
+	["wraith", "hive", "gunner", "splitter"],
+	["lancer", "crusher", "drone", "brute"],
+	["titan", "wraith", "howitzer", "gunner", "healer"],
+]
+const NATIVE2 := ["drone", "crusher", "wraith", "hive", "lancer"]
+
+const PLANETS2 := [
+	{
+		"id": "saturn", "name": "SATURN", "title": "the ringed king", "kei": Color("ffe08a"), "kei_sat": 0.85,
+		"sky": Color("2a2016"), "fog": Color("5a4630"), "fog_far": 90.0,
+		"ground": [Color("6a5a40"), Color("b8a070"), Color("3a3020")], "crack": Color("ffd27a"),
+		"light": Color("fff0c8"), "light_e": 1.2, "ambient": Color("6a5a48"), "rock": Color("8a7650"),
+		"gravity": 1.1, "slip": 0.0, "diff": 1.8, "hazard": "dust",
+		"enemy": [Color("3a2e1c"), Color("ffcf5a")],
+		"boss": {"name": "DEAD CHROMIA", "sub": "the logo that stopped", "hp": 13000, "r": 2.8, "h": 6.0, "spd": 3.2, "fly": 2.0, "look": "saturn",
+			"col": [Color("e8e8ee"), Color("ffcf5a")],
+			"phases": [
+				{"to": 0.7, "gap": 1.3, "atk": ["ring", "aim", "summon", "sweep"]},
+				{"to": 0.4, "gap": 1.05, "atk": ["ring2", "sweep", "rockets", "summon", "aim"]},
+				{"to": 0.0, "gap": 0.8, "atk": ["ring2", "sweep", "zones", "rockets", "fan", "summon"]}],
+			"summon": ["stalker", "gunner"]},
+	},
+	{
+		"id": "neptune", "name": "NEPTUNE", "title": "the deep blue gale", "kei": Color("3a7aff"), "kei_sat": 1.0,
+		"sky": Color("0c1e52"), "fog": Color("1a3a8a"), "fog_far": 75.0,
+		"ground": [Color("1a2a5a"), Color("3a5aa8"), Color("0c1838")], "crack": Color("5ad0ff"),
+		"light": Color("c8dcff"), "light_e": 1.0, "ambient": Color("2a3a7a"), "rock": Color("2a3a6a"),
+		"gravity": 1.15, "slip": 0.45, "diff": 2.0, "hazard": "wind",
+		"enemy": [Color("0c1430"), Color("3ad0ff")],
+		"boss": {"name": "THE GREEN STARE", "sub": "it never blinks", "hp": 14500, "r": 2.6, "h": 5.4, "spd": 4.0, "fly": 0.0, "look": "neptune",
+			"col": [Color("2a6a2a"), Color("6aff5a")],
+			"phases": [
+				{"to": 0.7, "gap": 1.25, "atk": ["charge", "aim", "spikes", "summon"]},
+				{"to": 0.4, "gap": 1.0, "atk": ["charge", "pull", "spikes", "fan", "summon"]},
+				{"to": 0.0, "gap": 0.75, "atk": ["charge", "pull", "ring2", "spikes", "sweep", "summon"]}],
+			"summon": ["crusher", "stalker"]},
+	},
+	{
+		"id": "pluto", "name": "PLUTO", "title": "the frozen edge", "kei": Color("f0d8c8"), "kei_sat": 0.3,
+		"sky": Color("04040a"), "fog": Color("1c1820"), "fog_far": 85.0,
+		"ground": [Color("bca898"), Color("ece0d4"), Color("7a6a60")], "crack": Color(0, 0, 0, 0),
+		"light": Color("d8d0e8"), "light_e": 0.9, "ambient": Color("4a4458"), "rock": Color("9a8a80"),
+		"gravity": 0.4, "slip": 0.6, "diff": 2.2, "hazard": "lightning",
+		"enemy": [Color("e8e0f0"), Color("b06aff")],
+		"boss": {"name": "THE HOLY COIN", "sub": "it wants you to pay", "hp": 15500, "r": 2.6, "h": 5.0, "spd": 3.0, "fly": 4.0, "look": "pluto",
+			"col": [Color("e0aa2a"), Color("fff0a0")],
+			"phases": [
+				{"to": 0.7, "gap": 1.2, "atk": ["rain", "aim", "ring", "summon"]},
+				{"to": 0.4, "gap": 0.95, "atk": ["rain", "fan", "ring2", "zones", "summon"]},
+				{"to": 0.0, "gap": 0.75, "atk": ["rain", "ring2", "fan", "pull", "rockets", "summon"]}],
+			"summon": ["wraith", "drone"]},
+	},
+	{
+		"id": "ceres", "name": "CERES", "title": "the salt belt", "kei": Color("9aa0a8"), "kei_sat": 0.1,
+		"sky": Color("0a0a0c"), "fog": Color("2a2a2e"), "fog_far": 80.0,
+		"ground": [Color("3a3a3e"), Color("6a6a70"), Color("1e1e22")], "crack": Color("e8f4ff"),
+		"light": Color("f0f0f0"), "light_e": 1.15, "ambient": Color("4a4a50"), "rock": Color("4a4a50"),
+		"gravity": 0.6, "slip": 0.0, "diff": 2.45, "hazard": "acid",
+		"enemy": [Color("1a1a1c"), Color("e8e8e8")],
+		"boss": {"name": "THE HOODIE", "sub": "black and white, all the way down", "hp": 17000, "r": 2.4, "h": 5.6, "spd": 3.6, "fly": 0.0, "twin": true, "dmg": 0.6, "look": "ceres",
+			"col": [Color("5a5a5e"), Color("f0f0f0")],
+			"phases": [
+				{"to": 0.7, "gap": 2.2, "atk": ["aim", "rockets", "charge", "summon"]},
+				{"to": 0.4, "gap": 2.0, "atk": ["rockets", "pools", "charge", "zones", "summon"]},
+				{"to": 0.0, "gap": 1.8, "atk": ["rockets", "ring2", "pools", "charge", "fan", "aim"]}],
+			"summon": ["hive", "howitzer"]},
+	},
+	{
+		"id": "orcus", "name": "ORCUS", "title": "the underworld", "kei": Color("ff3a6a"), "kei_sat": 1.0,
+		"sky": Color("12020a"), "fog": Color("3a0818"), "fog_far": 70.0,
+		"ground": [Color("2a0a12"), Color("5a1424"), Color("14040a")], "crack": Color("ff2a4a"),
+		"light": Color("ffb0c0"), "light_e": 1.0, "ambient": Color("5a1a2a"), "rock": Color("3a0c18"),
+		"gravity": 1.3, "slip": 0.0, "diff": 2.75, "hazard": "flare",
+		"enemy": [Color("1a0408"), Color("ff2a5a")],
+		"boss": {"name": "WOW", "sub": "the last face you see", "hp": 21000, "r": 3.0, "h": 5.0, "spd": 3.0, "fly": 4.5, "look": "orcus",
+			"col": [Color("e0a020"), Color("ff3a1f")],
+			"phases": [
+				{"to": 0.7, "gap": 1.1, "atk": ["zones", "aim", "pull", "summon", "ring2"]},
+				{"to": 0.4, "gap": 0.85, "atk": ["zones", "fan", "pull", "ring2", "rockets", "summon", "sweep"]},
+				{"to": 0.0, "gap": 0.65, "atk": ["rain", "pull", "ring2", "sweep", "fan", "rockets", "spikes", "summon"]}],
+			"summon": ["titan", "wraith", "lancer"]},
+	},
+]
+
+# Savvys Shards. Shard guns: paid in shards; `worth` is what Jarv a Punch
+# counts them at (in coins).
+const SHARD_LOOK := [Color("7af0ff"), Color("6a2aff")]
+const SHARD_GUNS := [
+	{"id": "shard_pistol", "name": "SHARD PISTOL", "price": 150, "worth": 14000000, "dmg": 1150.0, "gap": 0.16, "mag": 18, "reload": 0.9, "pierce": 1, "shards": true,
+		"desc": "Cut from a shard. Goes through two of them.", "look": [0.2, 0.08, 0.02, 1, false, 1, false, SHARD_LOOK[0], SHARD_LOOK[1]]},
+	{"id": "shard_smg", "name": "SHARD SMG", "price": 300, "worth": 16000000, "dmg": 470.0, "gap": 0.055, "mag": 54, "reload": 1.1, "spread": 0.022, "kick": 0.45, "shards": true,
+		"desc": "A hose of glass. Fast.", "look": [0.26, 0.1, 0.018, 1, false, 1, false, SHARD_LOOK[0], SHARD_LOOK[1]]},
+	{"id": "shard_scatter", "name": "SHARD SCATTER", "price": 500, "worth": 18000000, "dmg": 520.0, "pellets": 11, "gap": 0.55, "mag": 8, "reload": 1.5, "spread": 0.08, "range": 52.0, "kick": 2.0, "shards": true,
+		"desc": "Eleven splinters a shot.", "look": [0.3, 0.3, 0.028, 2, true, 0, false, SHARD_LOOK[0], SHARD_LOOK[1]]},
+	{"id": "shard_beam", "name": "SHARD BEAM", "price": 800, "worth": 21000000, "dmg": 320.0, "gap": 0.045, "mag": 150, "reload": 1.7, "kick": 0.1, "beam": Color(0.45, 0.95, 1.0), "shards": true,
+		"desc": "Light through a shard: it never misses.", "look": [0.4, 0.2, 0.02, 1, true, 0, false, SHARD_LOOK[0], SHARD_LOOK[1]]},
+	{"id": "shard_rifle", "name": "SHARD LONG RIFLE", "price": 1200, "worth": 25000000, "dmg": 6400.0, "gap": 0.85, "mag": 7, "reload": 1.8, "pierce": 5, "kick": 2.6, "shards": true,
+		"desc": "One shot, through six of them.", "look": [0.42, 0.52, 0.016, 1, true, 1, true, SHARD_LOOK[0], SHARD_LOOK[1]]},
+	{"id": "shard_launcher", "name": "SHARD LAUNCHER", "price": 1800, "worth": 30000000, "dmg": 4200.0, "gap": 0.7, "mag": 6, "reload": 2.0, "proj": 40.0, "grav": 0.0, "boom": 8.0, "kick": 2.4, "shards": true,
+		"desc": "Flies straight and bursts very wide.", "look": [0.46, 0.2, 0.07, 1, false, 0, true, SHARD_LOOK[0], SHARD_LOOK[1]]},
+	{"id": "shard_storm", "name": "SHARD STORM", "price": 2600, "worth": 35000000, "dmg": 1700.0, "gap": 0.32, "mag": 24, "reload": 1.6, "proj": 58.0, "grav": 0.0, "boom": 4.0,
+		"volley": 4, "volley_spread": 0.06, "kick": 1.0, "shards": true,
+		"desc": "Four bursting shards on every pull.", "look": [0.36, 0.24, 0.04, 2, true, 2, false, SHARD_LOOK[0], SHARD_LOOK[1]]},
+	{"id": "shard_chaingun", "name": "SHARD CHAINGUN", "price": 4000, "worth": 40000000, "dmg": 340.0, "gap": 0.03, "mag": 320, "reload": 3.0, "spread": 0.035, "kick": 0.4, "shards": true,
+		"desc": "Six glass barrels going round. The best there is.", "look": [0.3, 0.44, 0.015, 6, false, 2, false, SHARD_LOOK[0], SHARD_LOOK[1]]},
+]
+
+# Abilities: bought once with shards, on for good.
+const ABILITIES := [
+	{"id": "moon", "name": "MOON BOOTS", "price": 200, "desc": "You jump 30% higher."},
+	{"id": "jump2", "name": "DOUBLE JUMP", "price": 250, "desc": "Jump again in the air."},
+	{"id": "swift", "name": "SWIFT", "price": 300, "desc": "You walk 15% faster."},
+	{"id": "lifesteal", "name": "LIFESTEAL", "price": 400, "desc": "Every enemy you destroy gives you 5 health back."},
+	{"id": "lucky", "name": "LUCKY", "price": 500, "desc": "Enemies drop health and power-ups twice as often."},
+	{"id": "magnet", "name": "SHARD MAGNET", "price": 650, "desc": "50% more Savvys Shards from every wave."},
+	{"id": "golden", "name": "GOLDEN TOUCH", "price": 750, "desc": "25% more Jarvis coins from everything."},
+	{"id": "second", "name": "SECOND WIND", "price": 900, "desc": "Once a minute, a hit that would take you down leaves you on 1 health with a shield instead."},
+	{"id": "armor", "name": "SHARD ARMOUR", "price": 1100, "desc": "You take 20% less damage."},
+]
+
+const SHARD_AVATARS := [
+	{"id": "crystal", "name": "SAVVY CRYSTAL", "price": 200, "suit": Color("7af0ff"), "trim": Color("6a2aff"), "visor": Color("6a2aff"), "head": "helmet", "pack": true, "glow": true,
+		"desc": "A suit made of shard."},
+	{"id": "ringed", "name": "RING KING", "price": 400, "suit": Color("c9a860"), "trim": Color("fff0c8"), "visor": Color("3a2e1c"), "head": "knight", "cape": true, "crown": true,
+		"desc": "Saturn's own."},
+	{"id": "deepsea", "name": "DEEP BLUE", "price": 600, "suit": Color("1a3a8a"), "trim": Color("3ad0ff"), "visor": Color("3ad0ff"), "head": "box", "glow": true,
+		"desc": "From the bottom of Neptune."},
+	{"id": "frost", "name": "FROST WARDEN", "price": 900, "suit": Color("ece0d4"), "trim": Color("b06aff"), "visor": Color("b06aff"), "head": "helmet", "wings": Color("d8c8ff"), "halo": true,
+		"desc": "Pluto's cold angel."},
+	{"id": "underlord", "name": "UNDERLORD", "price": 1400, "suit": Color("1a0408"), "trim": Color("ff2a5a"), "visor": Color("ff2a5a"), "head": "ball", "horns": true, "wings": Color("2a0410"), "robe": true, "glow": true,
+		"desc": "The one who runs Orcus."},
+	{"id": "evil_siamese", "name": "EVIL SIAMESE", "price": 2500, "suit": Color("3a0a0a"), "trim": Color("ff2a1a"), "visor": Color("ff2a1a"), "head": "pic:face", "horns": true, "wings": Color("1a0a0a"),
+		"desc": "Him, but mad."},
+]
+
+# GODJARVIS: 1e999 Jarvis coins. You'll never be able to.
+const GODJARVIS := {"id": "godjarvis", "name": "GODJARVIS", "price_words": "1e999",
+	"desc": "The one above every Jarvis. Costs 1e999 Jarvis coins. It is the best thing in the dungeon."}
+
+# a world by its index: 0..4 the first base's, 5 endless mode, 6..10 the second base's
+static func world(i: int) -> Dictionary:
+	if i >= BASE2 and i < BASE2 + PLANETS2.size():
+		return PLANETS2[i - BASE2]
+	if i >= 0 and i < PLANETS.size():
+		return PLANETS[i]
+	return ENDLESS
+
+static func stages(i: int) -> int:
+	return STAGES2 if i >= BASE2 else STAGES
+
+# the kinds a stage of a world has (from the fourth stage, the world's own kind too)
+static func roster(i: int, stage: int) -> Array:
+	var two := i >= BASE2
+	var mix: Array = STAGE_MIX2 if two else STAGE_MIX
+	var ro: Array = mix[stage % mix.size()].duplicate()
+	var native: String = NATIVE2[i - BASE2] if two else NATIVE[int(clamp(i, 0, NATIVE.size() - 1))]
+	if stage >= 3 and not ro.has(native):
+		ro.append(native)
+	return ro
+
+static func kind(k: String) -> Dictionary:
+	return KINDS2[k] if KINDS2.has(k) else KINDS.get(k, KINDS.grunt)
+
+static func is_kind(k: String) -> bool:
+	return KINDS.has(k) or KINDS2.has(k)
+
+static func kind_coins(k: String) -> int:
+	return int(COINS2.get(k, COINS.get(k, 2)))
+
+static func kind_name(k: String) -> String:
+	return String(KIND_NAMES2.get(k, KIND_NAMES.get(k, k)))
+
+static func ability(id: String) -> Dictionary:
+	for a in ABILITIES:
+		if a.id == id:
+			return a
+	return {}
+
+# Savvys Shards for a wave cleared in a world of the second base (stage: 0..19)
+static func wave_shards(i: int, stage: int) -> int:
+	return 2 + stage / 3 + (i - BASE2)
 
 # The door: called by the Settings window when it is built.
 static func add_door(ui: Control, tc: TabContainer):

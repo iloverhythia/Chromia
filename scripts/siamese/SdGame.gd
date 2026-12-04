@@ -28,6 +28,10 @@ var env: Environment
 var scene = null
 var scene_kind := ""
 var planet_i := -1
+var base := 1 # which hall: 1 the first, 2 the second base (past the rocket)
+var _air_jumps := 0 # (Double Jump: jumps left in the air)
+var _jump_was := false
+var _second_t := 0.0 # (Second Wind: seconds until it works again)
 var data := {}
 var time := 0.0
 var headless := false
@@ -345,6 +349,26 @@ func _fix_data():
 		data["ver"] = 2
 		data["stage"] = [0, 0, 0, 0, 0]
 		data["prog"] = [null, null, null, null, null]
+	# the second base: its keis and stages, Savvys Shards, abilities, the rocket
+	for k2 in ["keis2", "stage2", "prog2"]:
+		var a2 = data.get(k2)
+		if not (a2 is Array) or a2.size() != 5:
+			data[k2] = [false, false, false, false, false] if k2 == "keis2" else ([0, 0, 0, 0, 0] if k2 == "stage2" else [null, null, null, null, null])
+	for i in 5:
+		data.keis2[i] = bool(data.keis2[i])
+		data.stage2[i] = int(clamp(int(data.stage2[i]), 0, Siamese.STAGES2))
+		if not (data.prog2[i] is Dictionary) or int(data.prog2[i].get("stage", -1)) != int(data.stage2[i]):
+			data.prog2[i] = null
+	data["shards"] = int(max(0, int(data.get("shards", 0))))
+	data["rocket"] = bool(data.get("rocket", false))
+	var ab := []
+	var had_ab = data.get("abil")
+	if had_ab is Array:
+		for a in Siamese.ABILITIES:
+			if had_ab.has(a.id):
+				ab.append(a.id)
+	data["abil"] = ab
+	data["base"] = 2 if int(data.get("base", 1)) == 2 and data.rocket else 1
 	data["played"] = float(data.get("played", 0.0))
 	data["sens"] = clamp(float(data.get("sens", 1.0)), 0.2, 4.0)
 	data["vol"] = clamp(float(data.get("vol", 1.0)), 0.0, 1.0)
@@ -357,7 +381,7 @@ func _fix_data():
 	data["coins"] = int(max(0, int(data.get("coins", 0))))
 	data["earned"] = int(max(0, int(data.get("earned", 0))))
 	data["best"] = int(max(0, int(data.get("best", 0)))) # (endless mode: the furthest wave)
-	for pair in [["guns", Siamese.GUNS], ["avatars", Siamese.AVATARS]]:
+	for pair in [["guns", Siamese.GUNS + Siamese.SHARD_GUNS], ["avatars", Siamese.AVATARS + Siamese.SHARD_AVATARS]]:
 		var have := [pair[1][0].id]
 		var got = data.get(pair[0])
 		if got is Array:
@@ -425,7 +449,7 @@ func add_coins(n: int, raw: bool = false, from_cheat: bool = false):
 	if n <= 0:
 		return
 	if not raw:
-		n = int(round(n * up_mul("coin")))
+		n = int(round(n * up_mul("coin") * (1.25 if has_abil("golden") else 1.0)))
 	data.coins += n
 	data.earned += n
 	if cloud != null:
@@ -449,6 +473,13 @@ func take(what: String, id: String) -> String:
 		return _take_up(id)
 	if what == "punch":
 		return _take_punch(id)
+	if what == "god":
+		sfx("warn", -4.0, 0.6)
+		return "YOU'LL NEVER BE ABLE TO."
+	if what == "abil":
+		return _take_abil(id)
+	if what == "sgun" or what == "savatar":
+		return _take_shard(what, id)
 	var it: Dictionary = Siamese.gun(id) if what == "gun" else Siamese.avatar(id)
 	if it.id != id:
 		return "There is no such thing."
@@ -468,6 +499,93 @@ func take(what: String, id: String) -> String:
 	if net != null:
 		net.changed()
 	return ""
+
+# --- Savvys Shards (the second base), and what they buy ------------------------------
+
+func add_shards(n: int):
+	if n <= 0:
+		return
+	if has_abil("magnet"):
+		n = int(ceil(n * 1.5))
+	data.shards = int(data.get("shards", 0)) + n
+	if cloud != null:
+		cloud.shards(n)
+	if hud != null and hud.has_method("shard_pop"):
+		hud.shard_pop(n)
+	sfx("pickup", -9.0, 2.4)
+
+func has_abil(id: String) -> bool:
+	var a = data.get("abil")
+	return a is Array and a.has(id)
+
+# a shard gun or a shard avatar: bought with shards, then in hand / worn like the others
+func _take_shard(what: String, id: String) -> String:
+	var gun_ := what == "sgun"
+	var it: Dictionary = Siamese.gun(id) if gun_ else Siamese.avatar(id)
+	if it.id != id:
+		return "There is no such thing."
+	var kind := "gun" if gun_ else "avatar"
+	if not owns(kind, id):
+		if int(data.shards) < int(it.price):
+			return "You need %d more Savvys Shards." % (int(it.price) - int(data.shards))
+		data.shards -= int(it.price)
+		(data.guns if gun_ else data.avatars).append(id)
+		if cloud != null:
+			cloud.spent(kind, id, int(it.price), 0, "shards")
+		sfx("unlock", -3.0, 1.2)
+	if gun_:
+		set_gun(id)
+	else:
+		data.avatar = id
+	save_now()
+	if net != null:
+		net.changed()
+	return ""
+
+func _take_abil(id: String) -> String:
+	var A := Siamese.ability(id)
+	if A.empty():
+		return "There is no such thing."
+	if has_abil(id):
+		return "It is yours already."
+	if int(data.shards) < int(A.price):
+		return "You need %d more Savvys Shards." % (int(A.price) - int(data.shards))
+	data.shards -= int(A.price)
+	data.abil.append(id)
+	if cloud != null:
+		cloud.spent("abil", id, int(A.price), 0, "shards")
+	sfx("unlock", -3.0, 1.4)
+	save_now()
+	return ""
+
+# an enemy you destroyed (Lifesteal)
+func killed_one():
+	if has_abil("lifesteal") and alive:
+		heal(5.0)
+
+# --- where you are in a world: the first base's saves (0..4) or the second's (6..10)
+
+func w_stage(i: int) -> int:
+	if i >= Siamese.BASE2:
+		return int(data.stage2[i - Siamese.BASE2])
+	return int(data.stage[i]) if i >= 0 and i < 5 else 0
+
+func w_prog(i: int):
+	if i >= Siamese.BASE2:
+		return data.prog2[i - Siamese.BASE2]
+	return data.prog[i] if i >= 0 and i < 5 else null
+
+func w_kei(i: int) -> bool:
+	if i >= Siamese.BASE2:
+		return bool(data.keis2[i - Siamese.BASE2])
+	return bool(data.keis[i]) if i >= 0 and i < 5 else false
+
+# key: "stage", "prog" or "keis"
+func w_set(key: String, i: int, v):
+	if i >= Siamese.BASE2:
+		data[key + "2"][i - Siamese.BASE2] = v
+	elif i >= 0 and i < 5:
+		data[key][i] = v
 
 # --- Breckens Upgrades, and Jarv a Punch --------------------------------------------
 
@@ -574,7 +692,7 @@ func next_gun(dir: int = 1):
 	if not alive:
 		return
 	var order := []
-	for g in Siamese.GUNS:
+	for g in Siamese.GUNS + Siamese.SHARD_GUNS:
 		if data.guns.has(g.id):
 			order.append(g.id)
 	if cheats_ok():
@@ -604,25 +722,62 @@ func open_shop(on: bool = true, kind: String = "shop"):
 	if not on:
 		save_now()
 
-func keis_owned() -> int:
+# (which: 1 the first base's, 2 the second's, 0 all of them)
+func keis_owned(which: int = 0) -> int:
 	var n := 0
-	for k in data.keis:
-		if k:
-			n += 1
+	if which != 2:
+		for k in data.keis:
+			if k:
+				n += 1
+	if which != 1:
+		for k in data.get("keis2", []):
+			if k:
+				n += 1
 	return n
 
 # --- going places -----------------------------------------------------------------
 
 func enter_hub(first: bool = false):
-	_set_scene(load(Siamese.DIR + "SdHub.gd").new(), "hub", -1)
+	if first:
+		base = int(data.get("base", 1))
+	var h = load(Siamese.DIR + "SdHub.gd").new()
+	h.base = base
+	_set_scene(h, "hub", -1)
 	ppos = Vector3(0, 0, 5)
 	yaw = 0.0
 	pitch = 0.0
-	if first and scene.has_method("arrive"):
-		scene.arrive()
+	if scene.has_method("arrive"):
+		scene.arrive(first)
 
-# i: 0..4 the five worlds, 5 the place of endless mode
+# the rocket: away from one base to the other (to: the base it lands at)
+func enter_trip(to: int):
+	var t = load(Siamese.DIR + "SdTrip.gd").new()
+	t.to = to
+	_set_scene(t, "trip", -1)
+	ppos = Vector3(0, 0, 0)
+	yaw = 0.0
+	pitch = 0.0
+
+# the trip is over: the hall of that base
+func landed(to: int):
+	base = to
+	data.base = to
+	if to == 2:
+		data.rocket = true
+	save_now()
+	go("hub")
+
+# the name of where you are, for the server ("" for nowhere: the rocket)
+func room_name() -> String:
+	if scene_kind == "hub":
+		return "hub2" if base == 2 else "hub"
+	if scene_kind == "planet":
+		return "p%d" % planet_i
+	return ""
+
+# i: 0..4 the five worlds, 5 the place of endless mode, 6..10 the second base's worlds
 func enter_planet(i: int):
+	base = 2 if i >= Siamese.BASE2 else 1
 	var s = load(Siamese.DIR + "SdPlanet.gd").new()
 	s.index = i
 	_set_scene(s, "planet", i)
@@ -663,9 +818,9 @@ func _set_scene(s, kind: String, i: int):
 	shield_t = 0.0
 	slow_t = 0.0
 	if _drone != null and not headless:
-		_drone.pitch_scale = 1.0 if kind == "hub" else [1.19, 0.89, 1.0, 1.33, 0.75, 0.6][i]
+		_drone.pitch_scale = 1.0 if kind != "planet" else [1.19, 0.89, 1.0, 1.33, 0.75, 0.6, 1.1, 0.8, 1.25, 0.95, 0.68][int(clamp(i, 0, 10))]
 	if net != null:
-		net.enter("hub" if kind == "hub" else "p%d" % i)
+		net.enter(room_name())
 
 # with the screen going black in between
 func go(kind: String, i: int = -1):
@@ -674,6 +829,8 @@ func go(kind: String, i: int = -1):
 	if headless:
 		if kind == "hub":
 			enter_hub()
+		elif kind == "trip":
+			enter_trip(i)
 		else:
 			enter_planet(i)
 		return
@@ -698,6 +855,8 @@ func _process(delta: float):
 			_goto = null
 			if g[0] == "hub":
 				enter_hub()
+			elif g[0] == "trip":
+				enter_trip(g[1])
 			elif g[0] == "leave":
 				leave()
 				return
@@ -722,6 +881,7 @@ func _process(delta: float):
 func step(dt: float):
 	time += dt
 	data.played += dt
+	_second_t = max(0.0, _second_t - dt)
 	if bot != null:
 		bot.think(self, dt)
 	yaw -= look.x
@@ -945,7 +1105,7 @@ func _move(dt: float):
 	if want.length() > 1.0:
 		want = want.normalized()
 	var fast := cheat_num("speed", 1.0, 6.0)
-	want *= SPEED * fast * up_mul("speed") * (0.7 if slow_t > 0.0 else 1.0)
+	want *= SPEED * fast * up_mul("speed") * (0.7 if slow_t > 0.0 else 1.0) * (1.15 if has_abil("swift") else 1.0)
 	var acc: float = (lerp(70.0, 7.0, scene.slip) if grounded else 16.0) * fast
 	var flying := cheat_on("fly")
 	if flying:
@@ -959,9 +1119,17 @@ func _move(dt: float):
 		vy = up * SPEED * fast
 	elif grounded and in_jump:
 		# (enough to clear what has to be jumped, however heavy the world)
-		vy = max(JUMP, sqrt(2.0 * Siamese.G * scene.gravity * 1.5)) * sqrt(cheat_num("jump", 1.0, 4.0))
+		vy = _jump_speed()
 		grounded = false
+		_air_jumps = 1 if has_abil("jump2") else 0
 		sfx("step", -8.0, 0.7)
+	elif not grounded and in_jump and not _jump_was and _air_jumps > 0:
+		# (Double Jump: once more, in the air)
+		_air_jumps -= 1
+		vy = _jump_speed() * 0.9
+		sfx("step", -8.0, 1.0)
+		puff(ppos, Color("7af0ff"), 0.8, 0.3)
+	_jump_was = in_jump
 	if not flying:
 		vy -= Siamese.G * scene.gravity * dt
 	var np := ppos + (pvel + push) * dt
@@ -977,6 +1145,9 @@ func _move(dt: float):
 	push = push.move_toward(Vector3(), 26.0 * dt)
 	if grounded and pvel.length() > 1.0:
 		bob += dt * pvel.length() * 1.5
+
+func _jump_speed() -> float:
+	return max(JUMP, sqrt(2.0 * Siamese.G * scene.gravity * 1.5)) * sqrt(cheat_num("jump", 1.0, 4.0)) * (sqrt(1.3) if has_abil("moon") else 1.0)
 
 func damage() -> float:
 	return float(gun.dmg) * (1.0 + 0.15 * keis_owned()) * (2.0 if double_t > 0.0 else 1.0) * cheat_num("dmg", 1.0, 50.0)
@@ -1224,6 +1395,16 @@ func hurt(dmg: float, from: Vector3 = Vector3(), knock: float = 0.0, why: String
 		return
 	if shield_t > 0.0:
 		dmg *= 0.3
+	if has_abil("armor"):
+		dmg *= 0.8
+	if hp - dmg <= 0.0 and has_abil("second") and _second_t <= 0.0:
+		# (Second Wind: not this time)
+		_second_t = 60.0
+		dmg = max(0.0, hp - 1.0)
+		shield_t = max(shield_t, 3.0)
+		if hud != null:
+			hud.banner("", "SECOND WIND", 1.6)
+		sfx("unlock", -6.0, 1.6)
 	hp -= dmg
 	unhurt_t = 0.0
 	hurt_by[why] = float(hurt_by.get(why, 0.0)) + dmg
@@ -1558,7 +1739,7 @@ func pick_mode(m: bool):
 			net.gone()
 			net._forget()
 		if multi and scene != null:
-			net.enter("hub" if scene_kind == "hub" else "p%d" % planet_i)
+			net.enter(room_name())
 	if scene != null and scene.has_method("net_role"):
 		scene.net_role()
 

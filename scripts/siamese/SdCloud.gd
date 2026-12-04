@@ -15,7 +15,8 @@ extends Node
 # device's save is played as before; what is earned or bought then is not on
 # the server, and goes when the server's save comes in next time.
 
-const KEYS := ["coins", "earned", "guns", "avatars", "ups", "punch", "keis", "stage", "best", "kills", "deaths", "played", "done"]
+const KEYS := ["coins", "earned", "guns", "avatars", "ups", "punch", "keis", "stage", "best", "kills", "deaths", "played", "done",
+	"shards", "keis2", "stage2", "rocket", "abil"] # (the second base's)
 
 var game
 var loaded := false # (the server's save is in the copy)
@@ -24,6 +25,7 @@ var _lm: Node = null
 var _ask_t := 0.0
 var _ask_wait := 1.0
 var _earn := 0
+var _shard := 0 # (Savvys Shards earned, not sent yet)
 var _earn_t := 0.0
 var _prog_t := 0.0
 var _prog_due := false
@@ -54,7 +56,7 @@ func _process(delta: float):
 			_lm.dungeon_send({"type": "sd_save_get", "local": _mine()})
 		return
 	_earn_t -= delta
-	if _earn > 0 and _earn_t <= 0.0:
+	if (_earn > 0 or _shard > 0) and _earn_t <= 0.0:
 		_earn_t = 1.0
 		_send_earned()
 	_prog_t -= delta
@@ -73,6 +75,14 @@ func _send_earned():
 	if _earn > 0 and _usable():
 		_lm.dungeon_send({"type": "sd_earn", "n": _earn})
 		_earn = 0
+	if _shard > 0 and _usable():
+		_lm.dungeon_send({"type": "sd_shard", "n": _shard})
+		_shard = 0
+
+# Savvys Shards earned (sent with the coins)
+func shards(n: int):
+	if loaded and n > 0:
+		_shard += n
 
 # coins earned (sent together, once a second)
 func earned(n: int):
@@ -80,11 +90,15 @@ func earned(n: int):
 		_earn += n
 
 # a purchase: "gun", "avatar", "up" (an upgrade from level lv), "punch" (a gun from level lv)
-func spent(what: String, id: String, cost: int, lv: int = 0):
+# (cur "shards": paid with Savvys Shards, at the Shard Shop; what can be "abil" too)
+func spent(what: String, id: String, cost: int, lv: int = 0, cur: String = ""):
 	if not loaded or not _usable():
 		return
 	_send_earned() # (what was earned first: it may be what pays)
-	_lm.dungeon_send({"type": "sd_spend", "what": what, "id": id, "cost": int(max(0, cost)), "lv": lv})
+	var m := {"type": "sd_spend", "what": what, "id": id, "cost": int(max(0, cost)), "lv": lv}
+	if cur != "":
+		m["cur"] = cur
+	_lm.dungeon_send(m)
 
 # coins from the cheats page (the server checks they are a game admin)
 func cheat(n: int):
@@ -107,6 +121,7 @@ func _on_event(msg: Dictionary):
 	var s = msg.get("save")
 	if s is Dictionary:
 		_earn = 0
+		_shard = 0
 		for k in KEYS:
 			if s.has(k):
 				game.data[k] = s[k]

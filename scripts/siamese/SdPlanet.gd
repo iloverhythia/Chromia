@@ -78,6 +78,8 @@ class Nest:
 
 var index := 0
 var endless := false
+var two := false # (one of the second base's worlds: 20 stages, shards for every wave)
+var stages := 12 # (how many before the boss)
 var P := {}
 var stage := 0 # (in endless mode: the wave, from 0)
 var _mix := [] # (endless mode: this wave's kinds)
@@ -125,8 +127,10 @@ var _fog_far := 80.0
 var _shot_mats := {}
 
 func _ready():
-	endless = index >= Siamese.PLANETS.size()
-	P = Siamese.ENDLESS if endless else Siamese.PLANETS[index]
+	endless = index == Siamese.PLANETS.size()
+	two = index >= Siamese.BASE2
+	stages = Siamese.stages(index)
+	P = Siamese.world(index)
 	gravity = P.gravity
 	slip = P.slip
 	bound_r = R
@@ -183,8 +187,8 @@ func _ready():
 	if endless:
 		stage = 0
 	else:
-		stage = int(game.data.stage[index])
-		_resume = game.data.prog[index]
+		stage = game.w_stage(index)
+		_resume = game.w_prog(index)
 	_begin()
 
 # multiplayer: this game is the host and starts the world from where the server says it is
@@ -193,7 +197,7 @@ func _start_from(spot):
 	stage = 0
 	_resume = null
 	if spot is Dictionary:
-		stage = int(clamp(int(spot.get("stage", 0)), 0, 100000 if endless else Siamese.STAGES))
+		stage = int(clamp(int(spot.get("stage", 0)), 0, 100000 if endless else stages))
 		var back: Dictionary = spot.duplicate()
 		back["stage"] = stage
 		_resume = back
@@ -204,8 +208,8 @@ func _alone():
 	_await = false
 	shared = false
 	if not endless:
-		stage = int(game.data.stage[index])
-		_resume = game.data.prog[index]
+		stage = game.w_stage(index)
+		_resume = game.w_prog(index)
 	_begin()
 	game.hud.banner("NO ANSWER FROM THE SERVER", "you are on your own here", 4.0)
 
@@ -218,7 +222,7 @@ func _spot():
 	if phase == "kei" or phase == "won" or phase == "gone":
 		return {"stage": 0, "wave": 0} # (the boss is down: the world starts over for everybody)
 	if phase == "clear":
-		return {"stage": int(min(stage + 1, Siamese.STAGES)), "wave": 0}
+		return {"stage": int(min(stage + 1, stages)), "wave": 0}
 	var pg := {"stage": stage, "wave": wave}
 	match kind:
 		"nests":
@@ -295,6 +299,38 @@ func _build_sky():
 			add_child(ring)
 			var ring2 = art.part("cyl", art.mat(Color(0.8, 1, 1, 0.14), 0.0, true), Vector3(0, 120, 0), Vector3(1100, 0.02, 1100), Vector3(0, 0, deg2rad(74.0)))
 			add_child(ring2)
+		"saturn":
+			# its rings across the sky, and the planet itself low over the edge
+			for k in 3:
+				var rc := Color(1.0, 0.88 - k * 0.06, 0.6 - k * 0.08, 0.26 - k * 0.05)
+				add_child(art.part("cyl", art.mat(rc, 0.0, true), Vector3(0, 70 + k * 2, 0), Vector3(700 + k * 160, 0.02, 700 + k * 160), Vector3(0, 0, deg2rad(16.0))))
+			add_child(art.part("ball", art.mat(Color("d8b878"), 0.0, true), Vector3(0.7, 0.32, -0.6).normalized() * 330.0, Vector3.ONE * 120.0))
+			_build_stars(120)
+		"neptune":
+			add_child(art.part("ball", art.mat(Color("2a5aff"), 0.0, true), Vector3(-0.5, 0.45, -0.7).normalized() * 330.0, Vector3.ONE * 150.0))
+			add_child(art.part("ball", art.mat(Color("0c1a5a"), 0.0, true), Vector3(-0.42, 0.5, -0.7).normalized() * 320.0, Vector3(30, 18, 30)))
+			for i in 8:
+				var a3: float = i * TAU / 8.0
+				var hh3 := rng.randf_range(14.0, 26.0)
+				add_child(art.part("cone", art.mat(Color("bfe4ff")), Vector3(cos(a3) * 70.0, hh3 * 0.5, sin(a3) * 70.0), Vector3(16, hh3, 16)))
+		"pluto":
+			_build_stars(180)
+			add_child(art.part("ball", art.mat(Color("8a8078"), 0.0, true), Vector3(0.4, 0.5, -0.75).normalized() * 340.0, Vector3.ONE * 60.0))
+			add_child(art.part("ball", art.mat(Color("fff4e0"), 0.0, true), Vector3(-0.6, 0.3, 0.7).normalized() * 380.0, Vector3.ONE * 3.0))
+		"ceres":
+			_build_stars(160)
+			# the belt: rocks hanging in the sky
+			for i in 40:
+				var d4 := Vector3(rng.randf_range(-1, 1), rng.randf_range(0.15, 0.7), rng.randf_range(-1, 1)).normalized()
+				add_child(art.part("cube", art.mat(Color("5a5a60")), d4 * rng.randf_range(200.0, 320.0), Vector3.ONE * rng.randf_range(3.0, 12.0), Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)))
+		"orcus":
+			_build_stars(90)
+			add_child(art.part("ball", art.mat(Color("ff2a4a"), 0.0, true), Vector3(0.3, 0.55, -0.8).normalized() * 340.0, Vector3.ONE * 40.0))
+			for i in 9:
+				var a5: float = i * TAU / 9.0
+				var hh5 := rng.randf_range(16.0, 34.0)
+				add_child(art.part("cone", art.mat(P.rock.darkened(0.3)), Vector3(cos(a5) * 64.0, hh5 * 0.5, sin(a5) * 64.0), Vector3(14, hh5, 14)))
+				add_child(art.part("sphere", art.mat(Color("ff2a4a"), 3.0), Vector3(cos(a5) * 64.0, hh5, sin(a5) * 64.0), Vector3(3, 2, 3)))
 		"jupiter":
 			# the planet's bands all around, and below
 			var img := Image.new()
@@ -314,6 +350,19 @@ func _build_sky():
 			m.params_cull_mode = SpatialMaterial.CULL_DISABLED
 			add_child(art.part("ball", m, Vector3(), Vector3.ONE * 700.0))
 			add_child(art.part("ball", art.mat(Color("b8301c"), 0.0, true), Vector3(0.3, -0.25, -0.9).normalized() * 330.0, Vector3(120, 60, 60)))
+
+func _build_stars(n: int):
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = art.mesh("cube")
+	mm.instance_count = n
+	for i in n:
+		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(0.05, 1.0), rng.randf_range(-1, 1)).normalized()
+		mm.set_instance_transform(i, Transform(Basis().scaled(Vector3.ONE * rng.randf_range(0.6, 1.6)), d * 380.0))
+	var mmi := MultiMeshInstance.new()
+	mmi.multimesh = mm
+	mmi.material_override = art.mat(Color(1, 1, 1), 0.0, true)
+	add_child(mmi)
 
 # (pre: the nests the host's rocks were built around, when another game builds them)
 func _build_rocks(count: int, ring_only: bool = false, pre = null):
@@ -403,23 +452,19 @@ func dmg_scale() -> float:
 # Jarvis coins for one of them: more on the harder worlds and deeper into endless mode
 func coins_for(k: String) -> int:
 	var mul := 1.0 + (0.05 * stage if endless else 0.25 * index)
-	return int(ceil(float(Siamese.COINS.get(k, 2)) * mul))
+	return int(ceil(float(Siamese.kind_coins(k)) * mul))
 
 # the kinds this stage has: its own mix, and (from the fourth stage) the world's own kind
 func _roster() -> Array:
 	if endless:
 		return _mix
-	var ro: Array = Siamese.STAGE_MIX[stage % Siamese.STAGE_MIX.size()].duplicate()
-	var native: String = Siamese.NATIVE[index]
-	if stage >= 3 and not ro.has(native):
-		ro.append(native)
-	return ro
+	return Siamese.roster(index, stage)
 
 # "runners, spitters and bombers"
 func _roster_words() -> String:
 	var names := []
 	for k in _roster():
-		names.append(String(Siamese.KIND_NAMES.get(k, k)))
+		names.append(Siamese.kind_name(k))
 	if names.size() < 2:
 		return PoolStringArray(names).join("")
 	var last: String = names.pop_back()
@@ -480,8 +525,8 @@ func keep():
 		return
 	if endless or not is_host():
 		return
-	if phase == "clear" or phase == "kei" or phase == "won" or phase == "gone" or stage != int(game.data.stage[index]):
-		game.data.prog[index] = null
+	if phase == "clear" or phase == "kei" or phase == "won" or phase == "gone" or stage != game.w_stage(index):
+		game.w_set("prog", index, null)
 		return
 	if phase == "intro" or phase == "boss_intro":
 		return # (nothing new yet: what was kept stays)
@@ -496,7 +541,7 @@ func keep():
 			for b in bosses:
 				cs.append(b.check)
 			pg["boss"] = cs
-	game.data.prog[index] = pg
+	game.w_set("prog", index, pg)
 
 func _begin():
 	_clear_all()
@@ -512,7 +557,7 @@ func _begin():
 		return
 	if not (back is Dictionary) or int(back.get("stage", -1)) != stage:
 		back = null
-	if stage >= Siamese.STAGES:
+	if stage >= stages:
 		_begin_boss(back)
 		return
 	kind = TYPES[stage % TYPES.size()]
@@ -724,6 +769,7 @@ func enemy_died(e, by_player: bool):
 	if by_player:
 		if e.last_by == my_id() or e.last_by < 0:
 			game.data.kills += 1
+			game.killed_one()
 		elif crowd():
 			_ev.append(["kill", e.last_by])
 		give_to(e.last_by if e.last_by >= 0 else my_id(), coins_for(e.kind), e.pos + Vector3(0, e.h * 0.5, 0))
@@ -739,9 +785,10 @@ func enemy_died(e, by_player: bool):
 			m.spawn_t = 0.25
 	if by_player:
 		var roll := rng.randf()
-		if e.kind == "brute" or roll < (0.16 if kind == "onslaught" else 0.11):
+		var luck := 2.0 if game.has_abil("lucky") else 1.0
+		if e.kind == "brute" or e.kind == "titan" or roll < (0.16 if kind == "onslaught" else 0.11) * luck:
 			_drop(e.pos, "hp")
-		elif roll < 0.19:
+		elif roll < 0.19 * luck:
 			_drop(e.pos, ["rapid", "double", "shield"][rng.randi() % 3])
 	e.queue_free()
 
@@ -754,6 +801,8 @@ func boss_died(b):
 	var at: Vector3 = b.pos
 	if kind == "boss":
 		give_to("all", 600 + 200 * index, at + Vector3(0, 2.0, 0))
+		if two and bosses.size() <= 1:
+			shards_all(100 + 50 * (index - Siamese.BASE2))
 	elif endless and not b.champion:
 		give_to("all", 300 + 20 * stage, at + Vector3(0, 2.0, 0))
 	else:
@@ -960,8 +1009,13 @@ func _make_weather():
 		"uranus": [170, Color(1, 1, 1, 0.9), false, Vector3(0.5, -1, 0.2), 1.2, 3.2, 1.2, 0.13, 5.0],
 		"jupiter": [120, Color(0.8, 0.6, 1.0, 0.8), true, Vector3(1, -0.5, 0.2), 4.0, 12.0, 4.0, 0.12, 2.2],
 		"endless": [90, Color(0.7, 0.5, 1.0, 0.8), true, Vector3(0.1, 1, 0.1), 0.0, 0.8, 0.4, 0.14, 7.0],
+		"saturn": [120, Color(1.0, 0.85, 0.5, 0.6), false, Vector3(1, 0.05, 0.4), 0.0, 6.0, 3.0, 0.16, 3.6],
+		"neptune": [170, Color(0.6, 0.85, 1.0, 0.8), false, Vector3(1, -0.3, 0.2), 1.0, 9.0, 3.0, 0.12, 3.0],
+		"pluto": [150, Color(1, 1, 1, 0.9), false, Vector3(0.2, -1, 0.1), 0.6, 1.4, 0.6, 0.1, 7.0],
+		"ceres": [80, Color(0.9, 0.95, 1.0, 0.7), true, Vector3(0.1, 1, 0.1), 0.0, 0.7, 0.4, 0.12, 7.0],
+		"orcus": [130, Color(1.0, 0.25, 0.35, 0.85), true, Vector3(0.2, 1, 0.1), 0.0, 1.6, 0.6, 0.15, 5.0],
 	}
-	var w: Array = W[P.id]
+	var w: Array = W.get(P.id, W.endless)
 	_weather = CPUParticles.new()
 	_weather.amount = int(w[0]) if not game.touch_mode and game.vr == null else int(w[0]) / 2
 	_weather.lifetime = float(w[8])
@@ -1191,15 +1245,15 @@ func _kei_step(dt: float, pp: Vector3) -> bool:
 		return false
 	_kei.queue_free()
 	_kei = null
-	game.data.keis[index] = true
+	game.w_set("keis", index, true)
 	if not shared:
 		# (the world starts over: it can be played again)
-		game.data.stage[index] = 0
-		game.data.prog[index] = null
+		game.w_set("stage", index, 0)
+		game.w_set("prog", index, null)
 	game.save_now()
 	game.sfx("unlock")
 	game.sfx("pickup", 0.0, 0.8)
-	game.hud.banner("KEI OBTAINED", "the kei of %s: %d of 5" % [P.name, game.keis_owned()], 4.5)
+	game.hud.banner("KEI OBTAINED", "the kei of %s: %d of 5" % [P.name, game.keis_owned(2 if two else 1)], 4.5)
 	return true
 
 func _next_wave():
@@ -1210,6 +1264,8 @@ func _next_wave():
 			banner_all("", "wave %d of %d" % [wave, waves.size()], 1.8)
 		if wave > 1:
 			heal_all(20.0) # (a breath between waves)
+			if two:
+				shards_all(Siamese.wave_shards(index, stage))
 	keep()
 
 func _fight(dt: float):
@@ -1341,16 +1397,18 @@ func _stage_clear():
 	if shared:
 		keep()
 	else:
-		game.data.stage[index] = int(max(int(game.data.stage[index]), stage + 1))
-		game.data.prog[index] = null
+		game.w_set("stage", index, int(max(game.w_stage(index), stage + 1)))
+		game.w_set("prog", index, null)
 	if crowd():
 		_ev.append(["clear", stage])
 	give_to("all", 60 + 15 * stage + 20 * index, game.ppos + game.forward() * 2.0 + Vector3(0, 1.0, 0))
+	if two:
+		shards_all(Siamese.wave_shards(index, stage) * 2) # (the stage's last wave, and the stage)
 	game.save_now()
 	_clear_shots()
 	var f: Vector3 = game.ppos + game.forward() * 3.0
 	_drop(f, "hp")
-	banner_all("STAGE CLEAR", "%d of %d" % [stage + 1, Siamese.STAGES] if stage + 1 < Siamese.STAGES else "the boss is next", 3.5)
+	banner_all("STAGE CLEAR", "%d of %d" % [stage + 1, stages] if stage + 1 < stages else "the boss is next", 3.5)
 	esfx("pickup", -2.0, 0.7, Vector3())
 
 # enemies don't stand in each other
@@ -1584,7 +1642,7 @@ func resolve_big(p: Vector3, r: float) -> Vector3:
 # --- what the screen says --------------------------------------------------------------
 
 func hud_info() -> Dictionary:
-	var title := "%s   STAGE %d / %d" % [P.name, min(stage + 1, Siamese.STAGES), Siamese.STAGES]
+	var title := "%s   STAGE %d / %d" % [P.name, min(stage + 1, stages), stages]
 	var line := ""
 	var boss = null
 	if kind == "boss":
@@ -1745,6 +1803,12 @@ func heal_all(n: float):
 	game.heal(n)
 	if crowd() and is_host():
 		_ev.append(["heal", n])
+
+# Savvys Shards (the second base's worlds): to everyone here
+func shards_all(n: int):
+	game.add_shards(n)
+	if crowd() and is_host():
+		_ev.append(["shards", n])
 
 # Jarvis coins: to one player (who: their id) or to everyone here ("all")
 func give_to(who, n: int, at: Vector3):
@@ -2051,7 +2115,7 @@ func _apply_snap(d: Dictionary):
 			var e = have.get(uid, null)
 			var at := Vector3(float(v[2]), float(v[3]), float(v[4]))
 			if e == null:
-				if not Siamese.KINDS.has(String(v[1])) or enemies.size() >= 200:
+				if not Siamese.is_kind(String(v[1])) or enemies.size() >= 200:
 					continue
 				e = Enemy.new()
 				add_child(e)
@@ -2126,6 +2190,9 @@ func _apply_ev(e: Array):
 				game.hud.banner(String(e[1]), String(e[2]), float(e[3]))
 		"heal":
 			game.heal(float(e[1]))
+		"shards":
+			if e.size() >= 2:
+				game.add_shards(int(e[1]))
 		"coins":
 			if e.size() >= 4 and (typeof(e[1]) == TYPE_STRING or int(e[1]) == me):
 				_give(int(e[2]), _vin(e[3]))
@@ -2155,8 +2222,8 @@ func _apply_ev(e: Array):
 				_spawn_kei(Vector3(float(e[1]), 0, float(e[2])))
 		"clear":
 			if not endless and not shared:
-				game.data.stage[index] = int(max(int(game.data.stage[index]), int(e[1]) + 1))
-				game.data.prog[index] = null
+				game.w_set("stage", index, int(max(game.w_stage(index), int(e[1]) + 1)))
+				game.w_set("prog", index, null)
 				game.save_now()
 		"reset":
 			_clear_shots()
