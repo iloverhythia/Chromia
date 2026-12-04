@@ -137,8 +137,12 @@ func _resume_after_playtest(info: Dictionary):
 	if sidebar and sidebar.has_method("press_page"):
 		sidebar.press_page(self)
 	_ensure_built()
-	if open_project(Globals.s(info.get("pid", ""))):
+	_kept_map = info.get("map")
+	_kept_pid = Globals.s(info.get("pid", ""))
+	if open_project(_kept_pid):
 		ed.set_current_time(float(info.get("time", 0.0)))
+	_kept_map = null
+	_kept_pid = ""
 
 func _on_visibility():
 	if is_visible_in_tree():
@@ -849,11 +853,18 @@ func open_project(pid: String) -> bool:
 	_open(pr)
 	return true
 
+var _kept_map = null # (the map from before a playtest, with its undo history)
+var _kept_pid := ""
+
 func _open(pr):
 	if project != null and ed and ed.dirty:
 		_save_project_only()
 	project = pr
-	map = pr.build_map()
+	if _kept_map != null and _kept_pid == pr.pid:
+		map = _kept_map
+	else:
+		map = pr.build_map()
+	_kept_map = null
 	if ed == null:
 		ed = load("res://scripts/editor/ssqe/SSQEEditor.gd").new()
 		ed.page = self
@@ -963,9 +974,12 @@ func playtest(from_start: bool):
 	var song = save_map()
 	if song == null:
 		return
+	# ("map": the open map itself, kept alive over the playtest and opened again
+	# as it is, so its undo / redo history and selection carry on. Loaded again
+	# from its file, the history started over.)
 	get_tree().root.set_meta(RETURN_META, {
 		"pid": project.pid, "time": ed.current_time(), "prev_start_offset": Rhythia.start_offset,
-		"prev_speed": Rhythia.mod_speed_level,
+		"prev_speed": Rhythia.mod_speed_level, "map": map,
 	})
 	# the speed chosen in the Playtest panel, for this playtest only (put back after)
 	var sp := String(ed.s.get("playtestSpeed", "Selected"))
