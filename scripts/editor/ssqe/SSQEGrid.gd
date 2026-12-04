@@ -192,7 +192,13 @@ func _draw():
 		# (by_color: a colour index, or a colour itself: who placed it, mapping together)
 		var nc: Color = c if c is Color else note_col(c, 1.0)
 		var p: float = clamp(d[5], 0, 1)
-		_squircle(Rect2(d[2], d[3], d[4], d[4]), Color(nc.r, nc.g, nc.b, 0.15 * p), Color(nc.r, nc.g, nc.b, p), lw)
+		if d[0].ghost:
+			# (a ghost note: the same note, see-through with dots across it)
+			_squircle(Rect2(d[2], d[3], d[4], d[4]), Color(nc.r, nc.g, nc.b, 0.05 * p), Color(nc.r, nc.g, nc.b, 0.55 * p), lw)
+			for k in range(3):
+				draw_circle(Vector2(d[2] + d[4] * (0.3 + 0.2 * k), d[3] + d[4] / 2), max(1.5, d[4] * 0.045), Color(nc.r, nc.g, nc.b, 0.8 * p))
+		else:
+			_squircle(Rect2(d[2], d[3], d[4], d[4]), Color(nc.r, nc.g, nc.b, 0.15 * p), Color(nc.r, nc.g, nc.b, p), lw)
 		if s.approachSquares and not mode3d:
 			var asz := 4 + note_size + note_size * (1 - p) * 2 + 0.5
 			_squircle(Rect2(d[2] - asz / 2 + note_size / 2, d[3] - asz / 2 + note_size / 2, asz, asz), null, Color(nc.r, nc.g, nc.b, p), max(1, asz * 0.0125))
@@ -214,10 +220,6 @@ func _draw():
 		if map.object_mode != SSQEMap.OBJ_NOTE:
 			ed.hovering_xy = null
 		_draw_special(t, max_ms, ar, G, cell, m)
-	# Chromia's ghost notes: always shown (dimmer, with a dotted mark) so the
-	# map reads as it plays; picked and moved in Extra Objects > Ghost Notes
-	if not mode3d:
-		_draw_ghosts(t, max_ms, ar, G, cell, m, note_size, note_gap, svc, sv_now, is_special and map.object_mode == SSQEMap.OBJ_GHOST)
 
 	# place preview
 	if typeof(ed.hovering_cell) != TYPE_NIL and ed.hovering_xy == null and ed.can_place() and show_notes:

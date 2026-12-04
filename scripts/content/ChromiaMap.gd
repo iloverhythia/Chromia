@@ -105,6 +105,10 @@ static func extras_from_map(m) -> Dictionary:
 		elif o.id == 31:
 			# (the editor's x, y run 2..0 left to right; the map's 0..2)
 			ghost.append([int(max(0, o.ms + off)), stepify(2.0 - float(o.x), 0.0001), stepify(2.0 - float(o.y), 0.0001)])
+	# (while the map is edited its ghost notes are notes: SSQEMap.ghosts_out)
+	for n in m.notes.items:
+		if bool(n.get("ghost")):
+			ghost.append([int(max(0, n.ms + off)), stepify(2.0 - float(n.x), 0.0001), stepify(2.0 - float(n.y), 0.0001)])
 	lyrics.sort_custom(_ByMs, "less")
 	sv.sort_custom(_ByMs, "less")
 	ghost.sort_custom(_ByMs, "less")

@@ -208,6 +208,10 @@ func _draw():
 				draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
 				last_box = x
 			draw_rect(Rect2(x + (2 - n.x) * cell + note_size * 0.1, cell_gap + (2 - n.y) * cell + note_size * 0.1, mark, mark), c)
+			if n.ghost:
+				# (a ghost note: dots along its bottom)
+				for k in range(3):
+					draw_circle(Vector2(x + note_size * (0.3 + 0.2 * k), cell_gap + note_size * 0.92), max(1.0, note_size * 0.05), c)
 			# the line under each note: all drawn at once below
 			var lx: float = floor(x) + 0.5
 			var lpts: PoolVector2Array = line_pts_on if (a >= 1.0 and (not any_hover or is_hovering)) else line_pts_dim
@@ -237,7 +241,7 @@ func _draw():
 		# one (they're moved and changed on the timeline in Extra Objects > Lyrics)
 		var lr: float = max(4.0, cell_gap * 0.42)
 		for o in map.special_objects.items:
-			if (o.id != 15 and o.id != 30 and o.id != 31) or o.ms < min_ms:
+			if (o.id != 15 and o.id != 30) or o.ms < min_ms:
 				continue
 			if o.ms > max_ms:
 				break

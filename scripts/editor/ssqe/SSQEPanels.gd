@@ -184,6 +184,15 @@ func _number_box(x: float, y: float, w: float, h: float, ts: float, key: String,
 		_add(b, x + w - aw, y + it[2], aw, h / 2, ts * 0.45, group)
 	return e
 
+var ghost_button: Button = null
+func _toggle_ghost_placing():
+	ed.ghost_placing = not ed.ghost_placing
+	ghost_button.text = "GHOST NOTES: ON" if ed.ghost_placing else "GHOST NOTES: OFF"
+	ed.toast("NEW NOTES ARE GHOST NOTES" if ed.ghost_placing else "NEW NOTES ARE REAL NOTES")
+
+func _toggle_selected_ghost():
+	ed.toggle_selected_ghost()
+
 func _bump(key: String, d: float, minv: float, maxv: float):
 	set_value(key, clamp(float(get_value(key)) + d, minv, maxv))
 	_sv_value_changed(key)
@@ -546,6 +555,13 @@ func build():
 	_check(X + 0, Y + 490, "Curve Bezier", 27, "s:curveBezier", g, 370)
 	_number_box(X + 0, Y + 560, 100, 40, 27, "s:bezierDivisor", 1, g, 1)
 	_btn(X + 110, Y + 560, 100, 40, "DRAW", 27, "_kb", ["drawBezier"], g)
+	# Chromia's ghost notes: notes that look real in the game but are never
+	# judged or counted. Placed like notes while this is on; the selected
+	# notes made ghosts (or real again)
+	ghost_button = _btn(X + 220, Y + 560, 155, 40, "GHOST NOTES: OFF", 24, "_toggle_ghost_placing", [], g)
+	_chromia_nodes.append(items[-1].node)
+	_btn(X + 385, Y + 560, 155, 40, "MAKE GHOST / REAL", 22, "_toggle_selected_ghost", [], g)
+	_chromia_nodes.append(items[-1].node)
 	_label(X + 0, Y + 80, 175, 30, "Rotate by Degrees:", 30, g, false)
 	_label(X + 0, Y + 160, 100, 30, "Scale by Percent:", 30, g, false)
 	_label(X + 0, Y + 530, 100, 30, "Draw Bezier with Divisor:", 30, g, false)
@@ -671,10 +687,10 @@ func build():
 
 	# ------------------------------------------------ extra objects
 	g = "special"
-	for it in [["Beats", 0], ["Mines", 40], ["Glides", 80], ["Lyrics", 120], ["Fevers", 160], ["SV", 200], ["Ghost Notes", 240], ["Modify Notes", 668]]:
+	for it in [["Beats", 0], ["Mines", 40], ["Glides", 80], ["Lyrics", 120], ["Fevers", 160], ["SV", 200], ["Modify Notes", 668]]:
 		# (Lyrics also for Chromia: they show in its songs, saved in .chrm maps;
-		# SV and Ghost Notes only for Chromia)
-		special_buttons[it[0]] = _btn(10, 232 + it[1], 150, 30, it[0], 26, "_on_special_mode", [it[0]], "special_lyrics" if it[0] == "Lyrics" else ("special_chromia" if it[0] in ["SV", "Ghost Notes"] else "special_nova"))
+		# SV only for Chromia. Ghost notes are notes: PATTERNS > GHOST NOTES)
+		special_buttons[it[0]] = _btn(10, 232 + it[1], 150, 30, it[0], 26, "_on_special_mode", [it[0]], "special_lyrics" if it[0] == "Lyrics" else ("special_chromia" if it[0] == "SV" else "special_nova"))
 	# Chromia's SV (scroll speed, as in osu!mania): from a time on the notes come
 	# this much faster or slower, eased over a time if you like. Placed at the
 	# song's position (or the grid's middle key); selected ones are changed.
@@ -1523,7 +1539,7 @@ func on_special_changed(on: bool):
 	else:
 		_apply_visibility()
 
-const OBJ_MODES = {"Beats": 12, "Mines": 14, "Glides": 13, "Lyrics": 15, "Fevers": 16, "SV": 30, "Ghost Notes": 31, "Modify Notes": 1}
+const OBJ_MODES = {"Beats": 12, "Mines": 14, "Glides": 13, "Lyrics": 15, "Fevers": 16, "SV": 30, "Modify Notes": 1}
 func _on_special_mode(name: String):
 	special_mode = "" if special_mode == name else name
 	ed.map.object_mode = OBJ_MODES.get(special_mode, SSQEMap.OBJ_DISABLED)

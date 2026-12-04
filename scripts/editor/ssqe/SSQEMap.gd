@@ -144,6 +144,9 @@ class Obj extends Reference:
 	var is_xy := false
 	# notes
 	var anchored := false
+	# Chromia: a ghost note (looks real in the game, never judged). A note
+	# like any other while the map is edited; written as a Chromia object (31)
+	var ghost := false
 	var enable_easing := false
 	var style := 0
 	var direction := 0 # notes: easing direction; glides: 0 up 1 right 2 down 3 left
@@ -233,6 +236,7 @@ class Obj extends Reference:
 		o.mult = mult
 		o.data = data.duplicate()
 		o.by_color = by_color
+		o.ghost = ghost
 		# (anchored isn't copied, like Note.clone)
 		return o
 
@@ -690,6 +694,58 @@ class ObjList extends Reference:
 	func remove_objects(label: String, to_remove = null):
 		var list: Array = selected if to_remove == null else (to_remove if to_remove is Array else [to_remove])
 		replace(label, list.duplicate(), [])
+
+# ---------------------------------------------------------------- ghost notes
+# While a map is edited, its ghost notes are notes (ghost = true): placed,
+# moved, snapped, scaled, rotated, flipped, copied and spaced like any note.
+# Wherever the map is written (SSQEFormats' write_*), they're Chromia objects
+# (31, ChromiaMap's "ghost") instead, so no file ever has them as real notes:
+# ghosts_out before, ghosts_in(what it gave) after. Opening a map makes the
+# objects notes again (ghosts_to_notes).
+
+func ghosts_out() -> Array:
+	var out := []
+	var keep := []
+	for n in notes.items:
+		if n.ghost:
+			out.append(n)
+		else:
+			keep.append(n)
+	if out.empty():
+		return out
+	notes.items = keep
+	for n in out:
+		n.id = OBJ_GHOST
+		special_objects.items.append(n)
+	special_objects.sort()
+	return out
+
+func ghosts_in(list: Array):
+	if list.empty():
+		return
+	var set := {}
+	for n in list:
+		set[n] = true
+	var keep := []
+	for o in special_objects.items:
+		if not set.has(o):
+			keep.append(o)
+	special_objects.items = keep
+	for n in list:
+		n.id = 0
+		n.ghost = true
+		notes.items.append(n)
+	notes.sort()
+
+func ghosts_to_notes():
+	var list := []
+	for o in special_objects.items:
+		if o.id == OBJ_GHOST:
+			list.append(o)
+	for o in list:
+		o.selected = false
+	special_objects.selected = []
+	ghosts_in(list)
 
 # ---------------------------------------------------------------- undo / redo
 

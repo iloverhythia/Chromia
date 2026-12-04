@@ -112,7 +112,10 @@ func build_map():
 func store_map(m):
 	map_text = F.write_txt(m)
 	map_ini = F.write_ini(m)
-	note_count = m.notes.items.size()
+	note_count = 0
+	for n in m.notes.items:
+		if not n.ghost:
+			note_count += 1
 	_legacy_notes = null
 
 # The game's notes ([x, y, ms], x 0 = left, sorted) from the editor's map
@@ -121,7 +124,7 @@ static func game_notes(m) -> Array:
 	var off := int(m.props.exportOffset)
 	var out := []
 	for n in m.notes.items:
-		if is_nan(n.x) or is_nan(n.y):
+		if is_nan(n.x) or is_nan(n.y) or n.ghost: # (ghost notes: Chromia's extras, ChromiaMap.extras_from_map)
 			continue
 		out.append([2.0 - n.x, 2.0 - n.y, float(max(0, n.ms + off))])
 	return out

@@ -115,7 +115,15 @@ static func read_txt(map, data: String) -> String:
 	return ""
 
 # TXT.CopyLegacy (what the editor saves and copies)
+# (ghost notes go out as Chromia objects while it writes: SSQEMap.ghosts_out)
 static func write_txt(map, correct_notes := false) -> String:
+	var gh: Array = map.ghosts_out() if map.has_method("ghosts_out") else []
+	var res = _write_txt_notes(map, correct_notes)
+	if not gh.empty():
+		map.ghosts_in(gh)
+	return res
+
+static func _write_txt_notes(map, correct_notes := false) -> String:
 	map.notes.sort()
 	var offset := int(map.props.exportOffset)
 	var final := PoolStringArray([SSQEMap.ss(map.sound_id).replace(",", "")])
@@ -246,7 +254,15 @@ static func read_ini(map, data: String):
 	map.clear_selected()
 
 # INI.Write
+# (ghost notes go out as Chromia objects while it writes: SSQEMap.ghosts_out)
 static func write_ini(map) -> String:
+	var gh: Array = map.ghosts_out() if map.has_method("ghosts_out") else []
+	var res = _write_ini_notes(map)
+	if not gh.empty():
+		map.ghosts_in(gh)
+	return res
+
+static func _write_ini_notes(map) -> String:
 	map.notes.sort()
 	var note_data := []
 	var i := 0
@@ -300,7 +316,15 @@ static func _zeros(w: StreamPeerBuffer, n: int):
 # SSPM.Write (v2) - meta: {songId, mapName, mappers (one per line), difficulty, customDifficulty}
 # chromia: Chromia's extras as JSON (ChromiaMap.gd), kept as the custom data
 # field "chromia" (a .chrm); "" for none
+# (ghost notes go out as Chromia objects while it writes: SSQEMap.ghosts_out)
 static func write_sspm(map, meta: Dictionary, audio: PoolByteArray, cover: PoolByteArray, chromia: String = "") -> PoolByteArray:
+	var gh: Array = map.ghosts_out() if map.has_method("ghosts_out") else []
+	var res = _write_sspm_notes(map, meta, audio, cover, chromia)
+	if not gh.empty():
+		map.ghosts_in(gh)
+	return res
+
+static func _write_sspm_notes(map, meta: Dictionary, audio: PoolByteArray, cover: PoolByteArray, chromia: String = "") -> PoolByteArray:
 	map.notes.sort()
 	var export_offset := int(map.props.exportOffset)
 	var notes := []
@@ -486,7 +510,15 @@ static func zip_files(files: Array) -> PoolByteArray:
 	return out.data_array
 
 # Rhythia .rhm "map" JSON. meta: {songId, mapName, mappers, difficulty, customDifficulty, duration}
+# (ghost notes go out as Chromia objects while it writes: SSQEMap.ghosts_out)
 static func write_rhm_map(map, meta: Dictionary) -> PoolByteArray:
+	var gh: Array = map.ghosts_out() if map.has_method("ghosts_out") else []
+	var res = _write_rhm_map_notes(map, meta)
+	if not gh.empty():
+		map.ghosts_in(gh)
+	return res
+
+static func _write_rhm_map_notes(map, meta: Dictionary) -> PoolByteArray:
 	map.notes.sort()
 	var export_offset := int(map.props.exportOffset)
 	var mappers := []
@@ -513,7 +545,15 @@ static func write_rhm_map(map, meta: Dictionary) -> PoolByteArray:
 	return to_json(data).to_utf8()
 
 # Rewrite .phxm: metadata.json, objects.phxmo, the audio and the cover, zipped.
+# (ghost notes go out as Chromia objects while it writes: SSQEMap.ghosts_out)
 static func write_phxm(map, meta: Dictionary, audio: PoolByteArray, cover: PoolByteArray) -> PoolByteArray:
+	var gh: Array = map.ghosts_out() if map.has_method("ghosts_out") else []
+	var res = _write_phxm_notes(map, meta, audio, cover)
+	if not gh.empty():
+		map.ghosts_in(gh)
+	return res
+
+static func _write_phxm_notes(map, meta: Dictionary, audio: PoolByteArray, cover: PoolByteArray) -> PoolByteArray:
 	var ext := "asset"
 	if audio.size() >= 4 and audio[0] == 0x4f and audio[1] == 0x67 and audio[2] == 0x67 and audio[3] == 0x53:
 		ext = "ogg"
@@ -555,7 +595,15 @@ static func write_phxm(map, meta: Dictionary, audio: PoolByteArray, cover: PoolB
 const GLIDE_NAMES = ["up", "right", "down", "left"]
 
 # NPK.WriteNCH: the chart (song offset in ms, minus the export offset)
+# (ghost notes go out as Chromia objects while it writes: SSQEMap.ghosts_out)
 static func write_nch(map, song_offset: int) -> String:
+	var gh: Array = map.ghosts_out() if map.has_method("ghosts_out") else []
+	var res = _write_nch_notes(map, song_offset)
+	if not gh.empty():
+		map.ghosts_in(gh)
+	return res
+
+static func _write_nch_notes(map, song_offset: int) -> String:
 	map.notes.sort()
 	map.special_objects.sort()
 	var notes := []
@@ -613,7 +661,15 @@ static func _by_t(list: Array) -> Array:
 	return list
 
 # NPK.WriteNLR: "ms|properties|text" per lyric ("" when there are none)
+# (ghost notes go out as Chromia objects while it writes: SSQEMap.ghosts_out)
 static func write_nlr(map) -> String:
+	var gh: Array = map.ghosts_out() if map.has_method("ghosts_out") else []
+	var res = _write_nlr_notes(map)
+	if not gh.empty():
+		map.ghosts_in(gh)
+	return res
+
+static func _write_nlr_notes(map) -> String:
 	var lines := PoolStringArray()
 	for o in map.special_objects.items:
 		if o.id != 15:
@@ -644,7 +700,15 @@ static func image_ext(b: PoolByteArray) -> String:
 
 # meta: songTitle, songArtist, mapCreator, mapCreatorPersonalLink, songOffset,
 # previewStartTime, previewDuration (ms). audio_ext: "mp3" or "ogg".
+# (ghost notes go out as Chromia objects while it writes: SSQEMap.ghosts_out)
 static func write_npk(map, meta: Dictionary, audio: PoolByteArray, audio_ext: String, cover: PoolByteArray, icon: PoolByteArray) -> PoolByteArray:
+	var gh: Array = map.ghosts_out() if map.has_method("ghosts_out") else []
+	var res = _write_npk_notes(map, meta, audio, audio_ext, cover, icon)
+	if not gh.empty():
+		map.ghosts_in(gh)
+	return res
+
+static func _write_npk_notes(map, meta: Dictionary, audio: PoolByteArray, audio_ext: String, cover: PoolByteArray, icon: PoolByteArray) -> PoolByteArray:
 	var id := SSQEMap.ss(map.sound_id)
 	if id == "" or id == "-1":
 		id = fix_id("%s - %s" % [meta.songArtist, meta.songTitle])
@@ -749,7 +813,15 @@ static func _dv(d: Array, i: int):
 	return d[i] if i < d.size() and SSQEMap.ss(d[i]).strip_edges() != "" else 0
 
 # the map as a .qem; paths: {"audio": ..., "cover": ...} as written in the file
+# (ghost notes go out as Chromia objects while it writes: SSQEMap.ghosts_out)
 static func write_qem(map, paths: Dictionary) -> PoolByteArray:
+	var gh: Array = map.ghosts_out() if map.has_method("ghosts_out") else []
+	var res = _write_qem_notes(map, paths)
+	if not gh.empty():
+		map.ghosts_in(gh)
+	return res
+
+static func _write_qem_notes(map, paths: Dictionary) -> PoolByteArray:
 	var p: Dictionary = map.props
 	var w := _writer()
 	w.put_data("IQEM".to_ascii())
@@ -815,7 +887,15 @@ const QEM_BLOCKS = [
 ]
 
 # a .qemz: the .qem with its song and cover beside it (QEMZ.Write)
+# (ghost notes go out as Chromia objects while it writes: SSQEMap.ghosts_out)
 static func write_qemz(map, audio: PoolByteArray, cover: PoolByteArray) -> PoolByteArray:
+	var gh: Array = map.ghosts_out() if map.has_method("ghosts_out") else []
+	var res = _write_qemz_notes(map, audio, cover)
+	if not gh.empty():
+		map.ghosts_in(gh)
+	return res
+
+static func _write_qemz_notes(map, audio: PoolByteArray, cover: PoolByteArray) -> PoolByteArray:
 	var paths := {"audio": "audio.asset"}
 	if not cover.empty():
 		paths["cover"] = "cover.png"

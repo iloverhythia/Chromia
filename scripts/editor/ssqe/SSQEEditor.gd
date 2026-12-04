@@ -210,6 +210,7 @@ func map_title() -> String:
 func open_map(m, stream: AudioStream):
 	pause_music()
 	map = m
+	map.ghosts_to_notes() # (Chromia's ghost notes: notes while editing)
 	Rhythia.clear_rpc_mapping()
 	Rhythia.update_rpc_mapping(map_title())
 	map.undo.editor_ref = weakref(self)
@@ -985,7 +986,7 @@ func copy_objects(objects: Array):
 	if all_notes and not objects.empty():
 		var nl := []
 		for n in objects:
-			nl.append([n.x, n.y, n.ms, 1 if n.enable_easing else 0, n.style, n.direction])
+			nl.append([n.x, n.y, n.ms, 1 if n.enable_easing else 0, n.style, n.direction, 1 if n.ghost else 0])
 		Directory.new().make_dir_recursive(Globals.p("user://editor"))
 		var f := File.new()
 		if f.open(Globals.p(CLIPBOARD_PATH), File.WRITE) == OK:
@@ -1004,7 +1005,11 @@ func copied_objects() -> Array:
 		var out := []
 		for n in stored.notes:
 			if n is Array and n.size() >= 3:
-				out.append(SSQEMap.note(float(n[0]), float(n[1]), int(n[2]), n.size() > 3 and int(n[3]) == 1, int(n[4]) if n.size() > 4 else 0, int(n[5]) if n.size() > 5 else 0))
+				var pn = SSQEMap.note(float(n[0]), float(n[1]), int(n[2]), n.size() > 3 and int(n[3]) == 1, int(n[4]) if n.size() > 4 else 0, int(n[5]) if n.size() > 5 else 0)
+				if n.size() > 6 and int(n[6]) == 1:
+					pn.ghost = true
+					pn.play_hitsound = false
+				out.append(pn)
 		return out
 	var res := []
 	if typeof(_clipboard) == TYPE_DICTIONARY:
@@ -1184,7 +1189,7 @@ func grid_mouse_move(m: Vector2):
 	if placing and not playing:
 		if typeof(last_placed_pos) == TYPE_NIL or hover != last_placed_pos:
 			var ms := closest_beat(current_time())
-			map.notes.add_objects("ADD NOTE", SSQEMap.note(hover.x, hover.y, ms if ms >= 0 else int(current_time())))
+			map.notes.add_objects("ADD NOTE", new_note(hover.x, hover.y, ms if ms >= 0 else int(current_time())))
 			if s.autoAdvance:
 				advance()
 			last_placed_pos = hover
@@ -1218,7 +1223,7 @@ func grid_mouse_down_left_global(_p: Vector2):
 		if not render_notes() or typeof(hovering_cell) == TYPE_NIL:
 			return
 		var ms := closest_beat(current_time())
-		map.notes.add_objects("ADD NOTE", SSQEMap.note(hovering_cell.x, hovering_cell.y, ms if ms >= 0 else int(current_time())))
+		map.notes.add_objects("ADD NOTE", new_note(hovering_cell.x, hovering_cell.y, ms if ms >= 0 else int(current_time())))
 		if s.autoAdvance and not playing:
 			advance()
 		last_placed_pos = hovering_cell
@@ -1273,6 +1278,34 @@ func _set_xy(n, x: float, y: float):
 	n.x = x
 	n.y = y
 
+# A note placed now: a ghost note while PATTERNS > GHOST NOTES is on (Chromia)
+var ghost_placing := false
+func new_note(x: float, y: float, ms: int):
+	var n = SSQEMap.note(x, y, ms)
+	if ghost_placing:
+		n.ghost = true
+		n.play_hitsound = false
+	return n
+
+# PATTERNS > MAKE GHOST / REAL: the selected notes all become ghost notes, or
+# (when they all are already) real notes again
+func toggle_selected_ghost():
+	var sel: Array = map.notes.selected
+	if sel.empty():
+		toast("SELECT NOTES FIRST", "warn")
+		return
+	var all_ghost := true
+	for n in sel:
+		if not n.ghost:
+			all_ghost = false
+			break
+	map.notes.edit("GHOST NOTE[S]" if not all_ghost else "REAL NOTE[S]", null, self, "_set_ghost", [not all_ghost])
+	toast(("%d GHOST NOTE%s" if not all_ghost else "%d REAL NOTE%s") % [sel.size(), "" if sel.size() == 1 else "S"])
+
+func _set_ghost(n, on: bool):
+	n.ghost = on
+	n.play_hitsound = not on
+
 # GuiGrid.KeybindUsed
 func grid_key(x: int, y: int):
 	var ms: int = min(closest_beat(current_time()), int(total_time()))
@@ -1280,7 +1313,7 @@ func grid_key(x: int, y: int):
 		ms = int(current_time())
 	if render_notes():
 		if not s.moveOnGridKey or map.notes.selected.empty():
-			map.notes.add_objects("ADD NOTE", SSQEMap.note(x, y, ms))
+			map.notes.add_objects("ADD NOTE", new_note(x, y, ms))
 			if s.moveOnGridKey:
 				map.notes.clear_selected()
 		else:
@@ -1308,7 +1341,7 @@ static func object_for_key(mode: int, x: int, y: int):
 		SSQEMap.OBJ_MINE:
 			return SSQEMap.mine(x, y, 0)
 		SSQEMap.OBJ_GHOST:
-			return SSQEMap.ghost(x, y, 0)
+			return null # (ghost notes are notes: PATTERNS > GHOST NOTES)
 		SSQEMap.OBJ_GLIDE:
 			if x == 1 and y == 2:
 				return SSQEMap.glide(0, 0)
@@ -1342,7 +1375,7 @@ func grid_pre_render():
 					break
 			if not exists:
 				var p := mouse_to_grid(mouse)
-				map.notes.add_objects("ADD NOTE", SSQEMap.note(p.x, p.y, ms))
+				map.notes.add_objects("ADD NOTE", new_note(p.x, p.y, ms))
 
 # ================================================================== track (GuiTrack.cs)
 
