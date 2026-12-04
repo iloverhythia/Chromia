@@ -186,6 +186,7 @@ func _number_box(x: float, y: float, w: float, h: float, ts: float, key: String,
 
 func _bump(key: String, d: float, minv: float, maxv: float):
 	set_value(key, clamp(float(get_value(key)) + d, minv, maxv))
+	_sv_value_changed(key)
 	refresh_values()
 
 func _slider(x: float, y: float, w: float, h: float, key: String, maxv: float, step: float, def: float, group := "", reverse := false):
@@ -253,13 +254,20 @@ func _on_numeric_entered(_t, e: LineEdit, key: String, is_float: bool):
 	e.release_focus()
 
 func _on_numeric_left(e: LineEdit, key: String, is_float: bool):
-	var t := e.text.strip_edges()
+	# (a decimal comma, "1,5", and a unit typed after it, "1.5x" / "200 ms",
+	# are taken: they used to be dropped without a word, so a box like SV's
+	# Speed seemed not to take typing at all)
+	var t := e.text.strip_edges().replace(",", ".")
+	while t.length() > 0 and not (t[t.length() - 1] in "0123456789."):
+		t = t.left(t.length() - 1).strip_edges()
 	if t.is_valid_float() or t.is_valid_integer():
 		var v := float(t)
 		for it in items:
 			if it.node == e and it.bind.has("min"):
 				v = clamp(v, it.bind.min, it.bind.max)
 		set_value(key, v if is_float else int(v))
+		_sv_value_changed(key)
+	call_deferred("refresh_values") # (what was taken, shown in the box)
 
 func _on_number_box(v: float, key: String):
 	if _refreshing:
@@ -273,6 +281,21 @@ func _on_dropdown(i: int, key: String, options: Array):
 	if _refreshing:
 		return
 	set_value(key, options[i])
+	_sv_value_changed(key)
+
+# Extra Objects > SV: a value changed in its boxes changes the selected SVs
+# too, at once (one undo step each change; with none selected it's what the
+# next SV is made with)
+func _sv_value_changed(key: String):
+	if not (key in ["svMult", "svDuration", "svStyle", "svDirection"]) or ed.map == null:
+		return
+	var sel := []
+	for o in ed.map.special_objects.selected:
+		if o.id == SSQEMap.OBJ_SV:
+			sel.append(o)
+	if sel.empty():
+		return
+	ed.map.special_objects.edit("EDIT SV", sel, self, "_edit_sv", [sv_mult, sv_dur, sv_style, sv_dir])
 
 # --- custom values
 func get_exportOffset():

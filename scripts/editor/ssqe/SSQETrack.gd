@@ -243,6 +243,11 @@ func _draw():
 				break
 			_draw_object_icon(o, Vector2(base_x + o.ms * ms_to_px + note_size / 2, cell_gap * 0.5), lr, col(2, 0.9))
 	else:
+		# Extra Objects: the notes stay in view (faint, under the objects), to
+		# place SV, lyrics and the rest against them. Only to see: they can't
+		# be picked or dragged here
+		if map.render_mode == RM.SPECIAL:
+			_draw_notes_faint(min_ms, max_ms, base_x, ms_to_px, cell_gap, note_size, cell, mark, current_time)
 		var list = map.vfx_objects if map.render_mode == RM.VFX else map.special_objects
 		var check_id: bool = map.render_mode == RM.SPECIAL and map.object_mode != SSQEMap.OBJ_DISABLED
 		var indices := {}
@@ -412,6 +417,28 @@ static func _sub_tick(j: int, sub_inc: float, reset: int, d2: int, two: bool) ->
 	if two and j >= d2:
 		count += (j - d2) / reset + 1
 	return sub_inc * j + sub_inc * count
+
+func _draw_notes_faint(min_ms: float, max_ms: float, base_x: float, ms_to_px: float, cell_gap: float, note_size: float, cell: float, mark: float, now: float):
+	var notes = ed.map.notes
+	var r: Array = notes.search_range(min_ms, max_ms)
+	var cols: Array = _note_cols()
+	var ncols: int = max(1, cols.size())
+	var box_gap: float = max(1.0, note_size * 0.35)
+	var last := -1e9
+	var last_box := -1e9
+	for i in range(r[0], r[1]):
+		var n = notes.items[i]
+		var x: float = base_x + n.ms * ms_to_px
+		if x - last < 1.0:
+			continue
+		last = x
+		var a: float = 0.14 if n.ms < now - 1 else 0.32
+		var c0: Color = cols[i % ncols] if not cols.empty() else Color(1, 1, 1)
+		if x - last_box >= box_gap:
+			draw_rect(Rect2(x, cell_gap, note_size, note_size), Color(c0.r, c0.g, c0.b, a * 0.15))
+			draw_rect(Rect2(x + 0.5, cell_gap + 0.5, note_size - 1, note_size - 1), Color(c0.r, c0.g, c0.b, a), false, 1.0)
+			last_box = x
+		draw_rect(Rect2(x + (2 - n.x) * cell + note_size * 0.1, cell_gap + (2 - n.y) * cell + note_size * 0.1, mark, mark), Color(c0.r, c0.g, c0.b, a))
 
 # the extra objects' symbols (Sprites.png in SSQE)
 # where a speed is on the track's SV line (top: the fastest it shows)
