@@ -17,7 +17,7 @@ extends Node
 # connection stays open while you're deafened.
 
 const CFG_PATH := "user://auto_deafen.json"
-const TOKEN_PATH := "user://discord_voice.json"
+const VOICE_LOGIN_FILE := "user://discord_voice.json"
 const DEFAULTS := {
 	"enabled": false, "start_pct": 50.0, "min_len_s": 60.0, "min_stars": 0.0, "ranked_only": false,
 	"no_misses": false, "multiplayer": true, "undeafen_pause": true, "method": "auto",
@@ -88,7 +88,7 @@ func _load():
 					cfg[k] = float(p[k])
 				elif typeof(p[k]) == typeof(DEFAULTS[k]):
 					cfg[k] = p[k]
-	if f.open(Globals.p(TOKEN_PATH), File.READ) == OK:
+	if f.open(Globals.p(VOICE_LOGIN_FILE), File.READ) == OK:
 		var t = parse_json(f.get_as_text())
 		f.close()
 		if t is Dictionary:
@@ -102,7 +102,7 @@ func save_cfg():
 
 func _save_tok():
 	var f := File.new()
-	if f.open(Globals.p(TOKEN_PATH), File.WRITE) == OK:
+	if f.open(Globals.p(VOICE_LOGIN_FILE), File.WRITE) == OK:
 		f.store_string(to_json(tok))
 		f.close()
 
