@@ -648,10 +648,10 @@ func build():
 
 	# ------------------------------------------------ extra objects
 	g = "special"
-	for it in [["Beats", 0], ["Mines", 40], ["Glides", 80], ["Lyrics", 120], ["Fevers", 160], ["SV", 200], ["Modify Notes", 668]]:
+	for it in [["Beats", 0], ["Mines", 40], ["Glides", 80], ["Lyrics", 120], ["Fevers", 160], ["SV", 200], ["Ghost Notes", 240], ["Modify Notes", 668]]:
 		# (Lyrics also for Chromia: they show in its songs, saved in .chrm maps;
-		# SV only for Chromia)
-		special_buttons[it[0]] = _btn(10, 232 + it[1], 150, 30, it[0], 26, "_on_special_mode", [it[0]], "special_lyrics" if it[0] == "Lyrics" else ("special_chromia" if it[0] == "SV" else "special_nova"))
+		# SV and Ghost Notes only for Chromia)
+		special_buttons[it[0]] = _btn(10, 232 + it[1], 150, 30, it[0], 26, "_on_special_mode", [it[0]], "special_lyrics" if it[0] == "Lyrics" else ("special_chromia" if it[0] in ["SV", "Ghost Notes"] else "special_nova"))
 	# Chromia's SV (scroll speed, as in osu!mania): from a time on the notes come
 	# this much faster or slower, eased over a time if you like. Placed at the
 	# song's position (or the grid's middle key); selected ones are changed.
@@ -1500,7 +1500,7 @@ func on_special_changed(on: bool):
 	else:
 		_apply_visibility()
 
-const OBJ_MODES = {"Beats": 12, "Mines": 14, "Glides": 13, "Lyrics": 15, "Fevers": 16, "SV": 30, "Modify Notes": 1}
+const OBJ_MODES = {"Beats": 12, "Mines": 14, "Glides": 13, "Lyrics": 15, "Fevers": 16, "SV": 30, "Ghost Notes": 31, "Modify Notes": 1}
 func _on_special_mode(name: String):
 	special_mode = "" if special_mode == name else name
 	ed.map.object_mode = OBJ_MODES.get(special_mode, SSQEMap.OBJ_DISABLED)

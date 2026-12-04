@@ -8,7 +8,8 @@ extends Reference
 #
 #   {"version": 2,
 #    "lyrics": [[ms, "text", fade_in, fade_out, {style}], ...],
-#    "sv": [[ms, speed, transition_ms, easing_style, easing_direction], ...]}
+#    "sv": [[ms, speed, transition_ms, easing_style, easing_direction], ...],
+#    "ghost": [[ms, x, y], ...]}
 #
 # (version 1 had only the lyrics, without a style.) Other SSPM readers skip a
 # custom data field they don't know, so a .chrm renamed to .sspm still plays
@@ -26,6 +27,12 @@ extends Reference
 # The line shown takes the style of the newest lyric in it; a style keeps only
 # what differs from the defaults.
 #
+# Ghost notes: notes that look exactly like the map's notes (the same mesh,
+# colors, approach, fade, SV and mods) but are never judged: no hit, no miss,
+# no damage, no score, and not part of the map's notes (its note count, length,
+# hash and leaderboard are the real notes only). x, y as the notes' (0..2).
+# NoteManager draws them on a layer of their own.
+#
 # SV (scroll velocity, as in osu!mania): how fast the notes come at you from
 # a time on. 1 is normal, 2 twice as fast, 0.5 half, 0 stops them where they
 # are. A change can ease in over a time (transition_ms, with an easing from
@@ -40,6 +47,7 @@ const FADE_MS := 1000.0
 const SV_MIN := 0.0
 const SV_MAX := 10.0
 const MAX_SV_POINTS := 20000
+const MAX_GHOSTS := 200000
 const SSQE_MAP := "res://scripts/editor/ssqe/SSQEMap.gd"
 const SSQEMapScript = preload("res://scripts/editor/ssqe/SSQEMap.gd") # (its easing)
 
@@ -84,6 +92,7 @@ static func extras_from_map(m) -> Dictionary:
 	var off := int(m.props.get("exportOffset", 0)) if m.props is Dictionary else 0
 	var lyrics := []
 	var sv := []
+	var ghost := []
 	for o in m.special_objects.items:
 		if o.id == 15:
 			var l := [int(max(0, o.ms + off)), String(o.text), bool(o.fade_in), bool(o.fade_out)]
@@ -93,15 +102,21 @@ static func extras_from_map(m) -> Dictionary:
 			lyrics.append(l)
 		elif o.id == 30:
 			sv.append([int(o.ms + off), sv_value(o.get("mult")), int(max(0, o.duration)), int(o.style), int(o.direction)])
+		elif o.id == 31:
+			# (the editor's x, y run 2..0 left to right; the map's 0..2)
+			ghost.append([int(max(0, o.ms + off)), stepify(2.0 - float(o.x), 0.0001), stepify(2.0 - float(o.y), 0.0001)])
 	lyrics.sort_custom(_ByMs, "less")
 	sv.sort_custom(_ByMs, "less")
-	if lyrics.empty() and sv.empty():
+	ghost.sort_custom(_ByMs, "less")
+	if lyrics.empty() and sv.empty() and ghost.empty():
 		return {}
 	var out := {"version": VERSION}
 	if not lyrics.empty():
 		out["lyrics"] = lyrics
 	if not sv.empty():
 		out["sv"] = sv
+	if not ghost.empty():
+		out["ghost"] = ghost
 	return out
 
 static func add_to_map(m, extras: Dictionary):
@@ -114,6 +129,8 @@ static func add_to_map(m, extras: Dictionary):
 		m.special_objects.add(o)
 	for p in sv_of(extras):
 		m.special_objects.add(SSQEMap.sv(int(p[0]) - off, float(p[1]), int(p[2]), int(p[3]), int(p[4])))
+	for g in ghosts_of(extras):
+		m.special_objects.add(SSQEMap.ghost(2.0 - float(g[1]), 2.0 - float(g[2]), int(g[0]) - off))
 	m.special_objects.sort()
 
 class _ByMs:
@@ -149,6 +166,19 @@ static func sv_of(extras) -> Array:
 				int(clamp(float(p[3]) if p.size() > 3 and (p[3] is float or p[3] is int) else 0.0, 0, 10)),
 				int(clamp(float(p[4]) if p.size() > 4 and (p[4] is float or p[4] is int) else 0.0, 0, 2))])
 		if out.size() >= MAX_SV_POINTS:
+			break
+	out.sort_custom(_ByMs, "less")
+	return out
+
+# [[ms, x, y], ...] from the extras (checked), in time order
+static func ghosts_of(extras) -> Array:
+	var out := []
+	if not (extras is Dictionary) or not (extras.get("ghost") is Array):
+		return out
+	for g in extras.ghost:
+		if g is Array and g.size() >= 3 and (g[0] is float or g[0] is int) and (g[1] is float or g[1] is int) and (g[2] is float or g[2] is int):
+			out.append([float(g[0]), clamp(float(g[1]), -10.0, 12.0), clamp(float(g[2]), -10.0, 12.0)])
+		if out.size() >= MAX_GHOSTS:
 			break
 	out.sort_custom(_ByMs, "less")
 	return out

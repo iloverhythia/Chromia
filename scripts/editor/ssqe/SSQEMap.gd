@@ -20,6 +20,7 @@ const OBJ_MINE = 14
 const OBJ_LYRIC = 15
 const OBJ_FEVER = 16
 const OBJ_SV = 30 # Chromia: a scroll speed change (ChromiaMap.gd)
+const OBJ_GHOST = 31 # Chromia: a ghost note (looks like a note, never judged: ChromiaMap.gd)
 
 # ---------------------------------------------------------------- helpers
 
@@ -127,7 +128,7 @@ static func _ease(t: float, style: int, d: int) -> float:
 
 class Obj extends Reference:
 	# 0 note, 1 timing point, 2-11 vfx (kept raw), 12 beat, 13 glide, 14 mine,
-	# 15 lyric, 16 fever, 17 bookmark; Chromia: 30 SV (scroll speed)
+	# 15 lyric, 16 fever, 17 bookmark; Chromia: 30 SV (scroll speed), 31 ghost note
 	var id := 0
 	var ms := 0
 	var duration := 0
@@ -181,6 +182,7 @@ class Obj extends Reference:
 					return [qs(text), "1" if fade_in else "0", "1" if fade_out else "0"]
 				return [qs(text), "1" if fade_in else "0", "1" if fade_out else "0", qs(to_json(lstyle))]
 			30: return [str(duration), str(stepify(mult, 0.001)), str(style), str(direction)]
+			31: return [fmt2(x), fmt2(y)]
 			16: return [str(duration)]
 		if id >= 2 and id <= 11 or id > 17:
 			var d := data.duplicate()
@@ -288,6 +290,19 @@ static func mine(nx: float, ny: float, nms: int) -> Obj:
 	var o := Obj.new()
 	o.id = 14
 	o.name = "Mine"
+	o.x = nx
+	o.y = ny
+	o.ms = nms
+	o.is_xy = true
+	o.has_duration = false
+	o.play_hitsound = false
+	return o
+
+# Chromia: a note that looks real in the game but is never judged
+static func ghost(nx: float, ny: float, nms: int) -> Obj:
+	var o := Obj.new()
+	o.id = 31
+	o.name = "Ghost Note"
 	o.x = nx
 	o.y = ny
 	o.ms = nms
@@ -426,6 +441,11 @@ static func parse_object(nid: int, d: Array) -> Obj:
 			var sdi := _i(d[index + 4]) if index + 4 < d.size() else 0
 			index += 4
 			o = sv(nms, mu, du, sst, sdi)
+		31:
+			if index + 2 >= d.size():
+				return null
+			o = ghost(_f(d[index + 1]), _f(d[index + 2]), nms)
+			index += 2
 		16:
 			index += 1
 			o = fever(nms, _i(d[index]) if index < d.size() else 0)

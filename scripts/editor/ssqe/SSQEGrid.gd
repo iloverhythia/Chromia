@@ -214,6 +214,10 @@ func _draw():
 		if map.object_mode != SSQEMap.OBJ_NOTE:
 			ed.hovering_xy = null
 		_draw_special(t, max_ms, ar, G, cell, m)
+	# Chromia's ghost notes: always shown (dimmer, with a dotted mark) so the
+	# map reads as it plays; picked and moved in Extra Objects > Ghost Notes
+	if not mode3d:
+		_draw_ghosts(t, max_ms, ar, G, cell, m, note_size, note_gap, svc, sv_now, is_special and map.object_mode == SSQEMap.OBJ_GHOST)
 
 	# place preview
 	if typeof(ed.hovering_cell) != TYPE_NIL and ed.hovering_xy == null and ed.can_place() and show_notes:
@@ -363,6 +367,35 @@ func _place3d(n, scale: float, G: Rect2, cell: float, note_size: float, gc: Vect
 	var cx: float = gc.x + (G.position.x + (2 - n.x + 0.5) * cell - gc.x) * scale
 	var cy: float = gc.y + (G.position.y + (2 - n.y + 0.5) * cell - gc.y) * scale
 	return Vector3(cx - size / 2, cy - size / 2, size)
+
+func _draw_ghosts(t: float, max_ms: float, ar: float, G: Rect2, cell: float, m: Vector2, note_size: float, note_gap: float, svc, sv_now: float, picking: bool):
+	var objects = ed.map.special_objects
+	var r: Array = objects.search_range(t, max_ms)
+	var s: Dictionary = ed.s
+	var gc := Color(0.82, 0.86, 1.0)
+	for i in range(r[0], r[1]):
+		var o = objects.items[i]
+		if o.id != SSQEMap.OBJ_GHOST or o.ms < t:
+			continue
+		var x: float = G.position.x + (2 - o.x) * cell + note_gap
+		var y: float = G.position.y + (2 - o.y) * cell + note_gap
+		var p: float = 1.0 - min(1.0, ((svc.pos(o.ms) - sv_now) if svc != null else (o.ms - t)) * ar / 750.0)
+		p = clamp(p * p, 0, 1)
+		var a: float = p if picking else p * 0.6
+		var rect := Rect2(x, y, note_size, note_size)
+		_squircle(rect, Color(gc.r, gc.g, gc.b, 0.07 * a), Color(gc.r, gc.g, gc.b, a), 2.0)
+		# (a ghost's mark: dots across its middle)
+		for k in range(3):
+			draw_circle(Vector2(x + note_size * (0.3 + 0.2 * k), y + note_size / 2), max(1.5, note_size * 0.04), Color(gc.r, gc.g, gc.b, a))
+		if s.approachSquares:
+			var asz := 4 + note_size + note_size * (1 - p) * 2 + 0.5
+			_squircle(Rect2(x - asz / 2 + note_size / 2, y - asz / 2 + note_size / 2, asz, asz), null, Color(gc.r, gc.g, gc.b, a * 0.7), max(1, asz * 0.0125))
+		if picking and ed.can_select() and ed.hovering_xy == null and abs(m.x - note_size / 2 - x) <= note_size / 2 and abs(m.y - note_size / 2 - y) <= note_size / 2:
+			ed.hovering_xy = o
+		if o.selected:
+			_squircle(Rect2(x - 4, y - 4, note_size + 8, note_size + 8), null, col(6, p), 2)
+		if picking and ed.hovering_xy == o:
+			_squircle(Rect2(x - 4, y - 4, note_size + 8, note_size + 8), null, col(5, 0.25), 2)
 
 func _draw_special(t: float, max_ms: float, ar: float, G: Rect2, cell: float, m: Vector2):
 	var map = ed.map

@@ -237,7 +237,7 @@ func _draw():
 		# one (they're moved and changed on the timeline in Extra Objects > Lyrics)
 		var lr: float = max(4.0, cell_gap * 0.42)
 		for o in map.special_objects.items:
-			if (o.id != 15 and o.id != 30) or o.ms < min_ms:
+			if (o.id != 15 and o.id != 30 and o.id != 31) or o.ms < min_ms:
 				continue
 			if o.ms > max_ms:
 				break
@@ -431,6 +431,10 @@ func _draw_object_icon(o, c: Vector2, r: float, color: Color):
 			draw_line(c + d * r * 0.7, c + d * r * 0.2 - p * r * 0.45, color, 2, true)
 		14: # mine: a diamond
 			_diamond(c.x, c.y, r * 0.75, null, color, 2)
+		31: # ghost note: a note's square with dots in it
+			draw_rect(Rect2(c - Vector2(r * 0.6, r * 0.6), Vector2(r * 1.2, r * 1.2)), color, false, 2)
+			for k in [-1, 0, 1]:
+				draw_circle(c + Vector2(k * r * 0.3, 0), max(1.0, r * 0.1), color)
 		15: # lyric: "T"
 			draw_line(c + Vector2(-r * 0.6, -r * 0.6), c + Vector2(r * 0.6, -r * 0.6), color, 2, true)
 			draw_line(c + Vector2(0, -r * 0.6), c + Vector2(0, r * 0.7), color, 2, true)

@@ -361,6 +361,8 @@ func _setup_sv():
 			nd[6] = p
 		else:
 			nd.append(p)
+	for g in _ghosts:
+		g[4] = curve.pos(float(g[1]))
 	_sv = curve
 	print("[sv] %d speed changes" % pts.size())
 # The Rhythia look (game/RhythiaLook.gd) shows see-through notes as Rhythia
@@ -431,6 +433,8 @@ func reposition_notes(force: bool = false, rerun_start: int = -1):
 		_fs_locked = false
 	if _sv != null:
 		_f_sv_now = _sv.pos(_draw_ms)
+	if not _ghosts.empty():
+		_draw_ghosts()
 
 	if current_note == notes.size():
 
@@ -748,6 +752,142 @@ func _reposition_timed() -> bool:
 var color_index: int = 0
 var note_count: int = 0
 
+# --- ghost notes (a Chromia map's, ChromiaMap.ghosts_of) ----------------------------
+# Notes that look like the map's own (the note mesh and material, the
+# colorset, approach, fade, see-through, spin, SV, 360, Mirror and Harder Rock)
+# but are never judged: no hit, no miss, no sound, no damage, no score, and
+# they aren't in `notes` (whose indexes replays, co-op and spectating use) nor
+# in the note count. Drawn on a layer of their own under the Notes (and ASq)
+# nodes, so whatever hides, turns or strobes the notes does the same to them.
+# Each goes at its time, as a hit note does.
+var _ghosts := [] # [Vector2 pos, ms, Color, Transform, sv pos], in time order
+var _gh_first := 0 # (the first one not gone yet)
+var _gh_mmi: MultiMeshInstance = null
+var _gh_asq: MultiMeshInstance = null
+
+func _setup_ghosts(note_array: Array, colors: Array, basis: Basis, hr: bool, hr_spread: float, mirror_x: bool, mirror_y: bool):
+	_ghosts = []
+	_gh_first = 0
+	var CM = load("res://scripts/content/ChromiaMap.gd")
+	if CM == null or Rhythia.selected_song == null:
+		return
+	var list: Array = CM.ghosts_of(CM.read_song(Rhythia.selected_song))
+	if list.empty():
+		return
+	var ncolors: int = max(1, colors.size())
+	var k := 0 # (real notes before the ghost: it takes the next one's color)
+	for g in list:
+		var at: float = float(g[0])
+		if at < Rhythia.start_offset:
+			continue
+		while k < note_array.size() and float(note_array[k][2]) <= at:
+			k += 1
+		var pos := Vector2(float(g[1]), -float(g[2]))
+		if hr: pos = ((pos - Vector2(1, -1)) * hr_spread) + Vector2(1, -1)
+		if mirror_x: pos.x = 2 - pos.x
+		if mirror_y: pos.y = (-pos.y) - 2
+		var c: Color = colors[k % ncolors] if not colors.empty() else Color(1, 1, 1)
+		_ghosts.append([pos, at, c, Transform(basis, Vector3(pos.x, pos.y, 4)), 0.0])
+	print("[ghost] %d ghost notes" % _ghosts.size())
+
+func _ghost_layer(over: MultiMeshInstance, n: int) -> MultiMeshInstance:
+	var src: MultiMesh = over.multimesh
+	var mmi := MultiMeshInstance.new()
+	mmi.name = "Ghosts"
+	var mm := MultiMesh.new()
+	mm.transform_format = src.transform_format
+	mm.color_format = src.color_format
+	mm.custom_data_format = src.custom_data_format
+	mm.mesh = src.mesh
+	mm.instance_count = n
+	mm.visible_instance_count = 0
+	mmi.multimesh = mm
+	mmi.material_override = over.material_override
+	mmi.cast_shadow = over.cast_shadow
+	mmi.layers = over.layers
+	over.add_child(mmi)
+	return mmi
+
+# the same mesh and look as the notes' (a skin can change them during the song)
+static func _ghost_sync(mmi: MultiMeshInstance, over: MultiMeshInstance):
+	if mmi.multimesh.mesh != over.multimesh.mesh:
+		mmi.multimesh.mesh = over.multimesh.mesh
+	if mmi.material_override != over.material_override:
+		mmi.material_override = over.material_override
+
+func _draw_ghosts():
+	if _mm_notes == null:
+		_keep_multimeshes()
+	if _gh_mmi == null:
+		_gh_mmi = _ghost_layer(_n_notes, int(min(_ghosts.size(), 64)))
+	_ghost_sync(_gh_mmi, _n_notes)
+	if asq and _gh_asq == null:
+		_gh_asq = _ghost_layer(_n_asq, _gh_mmi.multimesh.instance_count)
+	if _gh_asq != null:
+		_ghost_sync(_gh_asq, _n_asq)
+	# (the song went back: from the start again)
+	if _gh_first > 0 and _gh_first <= _ghosts.size() and float(_ghosts[_gh_first - 1][1]) > _draw_ms:
+		_gh_first = 0
+	while _gh_first < _ghosts.size() and float(_ghosts[_gh_first][1]) <= _draw_ms:
+		_gh_first += 1
+	var mm: MultiMesh = _gh_mmi.multimesh
+	var n := 0
+	for i in range(_gh_first, _ghosts.size()):
+		var g: Array = _ghosts[i]
+		var dist: float = _f_approach_speed * ((float(g[4]) - _f_sv_now) if _sv != null else (float(g[1]) - _draw_ms)) / 1000
+		if _f_approach_sign == 1 and dist > _f_spawn_dist:
+			break # (in time order: the rest are further still)
+		if _f_approach_sign == -1 and (dist < -50 or dist > 0.1):
+			continue
+		if n >= mm.instance_count:
+			if mm.instance_count >= _ghosts.size() or mm.instance_count >= 16384:
+				break
+			# (more at once than there are slots: twice as many, filled again next pass)
+			var more: int = int(min(mm.instance_count * 2, _ghosts.size()))
+			mm.instance_count = more
+			if _gh_asq != null:
+				_gh_asq.multimesh.instance_count = more
+			mm.visible_instance_count = 0
+			return
+		var pos: Vector2 = g[0]
+		var nt: Transform = g[3]
+		nt.origin.z = -dist
+		if _f_mod_360:
+			nt.origin = Vector3(pos.x - 1, pos.y + 1, -dist)
+		if _f_spin:
+			nt.basis = _f_spin_basis * nt.basis
+		var alpha: float = _f_opacity
+		if fade_in_enabled or fade_out_enabled:
+			var fi: float = 1.0
+			var fo: float = 1.0
+			if fade_in_enabled:
+				fi = (pow(linstep(fade_in_start, fade_in_end, dist), 1.3)) * _f_opacity
+			if fade_out_enabled:
+				fo = ((1 - fade_out_base) + (pow(linstep(fade_out_end, fade_out_start, dist), 1.3) * fade_out_base)) * _f_opacity
+			alpha = min(fi, fo)
+		if _f_lut:
+			var lx: float = clamp(alpha, 0.0, 1.0) * 64.0
+			var li: int = int(lx)
+			alpha = lerp(alpha_lut[li], alpha_lut[int(min(li + 1, 64))], lx - li)
+		var col: Color = g[2]
+		mm.set_instance_transform(n, nt)
+		mm.set_instance_color(n, Color(col.r, col.g, col.b, col.a * alpha))
+		if _gh_asq != null:
+			var sc = (linstep(0, _f_spawn_dist, dist) + 0.6) * 0.4
+			var at := Transform().scaled(Vector3(sc, sc, sc))
+			at.origin = nt.origin
+			if not _f_va_follow:
+				at.origin.z = 0
+			_gh_asq.multimesh.set_instance_transform(n, at)
+			if _f_ghost:
+				_gh_asq.multimesh.set_instance_color(n, Color(1, 1, 1, alpha))
+			else:
+				_gh_asq.multimesh.set_instance_color(n, Color(1, 1, 1, pow(linstep(_f_spawn_dist, 0, dist), 1.7)))
+		n += 1
+	mm.visible_instance_count = n
+	if _gh_asq != null:
+		_gh_asq.multimesh.visible_instance_count = n
+
 func sort_note_nodes(a, b):
 	return a.notems < b.notems
 
@@ -815,6 +955,7 @@ func spawn_notes(note_array: Array, in_order: bool = false):
 		if mirror_y: pos.y = (-pos.y) - 2
 		notes.append([pos, data[2], Globals.NSTATE_ACTIVE, colors[i % ncolors], chaos_offset, Transform(basis, Vector3(pos.x, pos.y, 4))])
 
+	_setup_ghosts(note_array, colors, basis, hr, hr_spread, mirror_x, mirror_y)
 	_setup_sv()
 	var last_ms = note_array[-1][2]
 	var inst_count = max(35, ceil(10000 * (float(notes.size()) / float(last_ms))))

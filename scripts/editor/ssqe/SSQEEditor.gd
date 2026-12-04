@@ -1307,6 +1307,8 @@ static func object_for_key(mode: int, x: int, y: int):
 				return SSQEMap.beat(0)
 		SSQEMap.OBJ_MINE:
 			return SSQEMap.mine(x, y, 0)
+		SSQEMap.OBJ_GHOST:
+			return SSQEMap.ghost(x, y, 0)
 		SSQEMap.OBJ_GLIDE:
 			if x == 1 and y == 2:
 				return SSQEMap.glide(0, 0)
