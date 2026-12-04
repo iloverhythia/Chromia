@@ -2011,9 +2011,10 @@ func publish_map_to_server(song_id: String):
 # was ranked (ranked again after its notes changed, or the server already had
 # another copy). Everyone then gets that file, passes on it don't count, and
 # "Get the ranked version" downloads the same wrong file. The server keeps a
-# list of those (a game that finds one tells it: report_ranked_file_mismatch);
-# a ranker's game asks for the list when it starts and after ranking, and
-# publishes its own copy of each one whose notes are the ranked ones.
+# list of those (it reads its files' notes itself, and a game that finds one
+# tells it: report_ranked_file_mismatch). Every game asks for the list when it
+# starts (a ranker's after ranking too) and publishes its own copy of each one
+# whose notes are the ranked ones; the server checks the notes before taking it.
 var _stale_only_asked := false
 var _stale_asked_once := false
 
@@ -2732,7 +2733,8 @@ func _handle_message(msg: Dictionary):
 			if msg.has("game_admin"):
 				game_admin = bool(msg.get("game_admin"))
 			emit_signal("ranker_status_received", bool(msg.get("is_ranker", false)))
-			if bool(msg.get("is_ranker", false)) and not _stale_asked_once:
+			# (every game, not just a ranker's: whoever has the ranked version fixes it)
+			if not _stale_asked_once:
 				_stale_asked_once = true
 				ask_stale_ranked()
 		"map_rank_info":
