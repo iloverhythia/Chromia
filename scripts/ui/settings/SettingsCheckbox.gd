@@ -296,6 +296,7 @@ func _add_touch_toggle():
 	parent.move_child(b, cb.get_index() + 1)
 	var after: Node = b
 	for opt in [
+		["mobile_direct_touch", "Direct Touch", "The cursor is right under your finger, the moment it touches or moves: nothing smoothed, no lead. Whichever finger touched or moved last has the cursor, so tapping with a second finger moves it there at once. Works with Absolute Mode on or off, and at 120 Hz. With this on, Prediction and Old Cursor Movement aren't used. Takes effect in the next song."],
 		["mobile_no_delay", "No Touch Delay", "The cursor reacts to your finger right away: every movement is used as it comes, and on iPhone the short hold Chromia's engine puts on each new touch is removed."],
 		["mobile_high_hz", "120 Hz", "Draws above 60 frames a second on a 120 Hz screen, for smoother movement and less delay. On an iPhone or iPad the game tries 120, then 80, in the menu and keeps the highest one the device really holds (an iPhone asked for 120 can end up at a delayed 60); what it's running at is shown next to the name. Takes a Max FPS under 120 off. Uses more battery."],
 		["mobile_force_120", "Force 120 Hz", "iPhone / iPad: for a device that keeps settling on 80 Hz. The game's check counts frames in the menu, and a busy menu can make it give up on a 120 that is fine in a song. With this on, every 120 Hz way of showing the picture is tried again and the first one that looks right is kept, however many frames the menu managed; you are asked once whether the picture looks right. If none does, it is 80 as before (never the delayed 60 an iPhone can show when simply asked for 120)."],
@@ -332,7 +333,7 @@ func _add_predict_slider(parent: Node):
 	var row := HBoxContainer.new()
 	row.name = "TouchPredict"
 	row.rect_min_size = Vector2(rect_size.x, 36)
-	row.hint_tooltip = "With No Touch Delay on: how far ahead of your finger the cursor is placed. Higher feels snappier but can overshoot. 0 turns leading off."
+	row.hint_tooltip = "With No Touch Delay on (and Direct Touch off): how far ahead of your finger the cursor is placed. Higher feels snappier but can overshoot. 0 turns leading off."
 	var lbl := Label.new()
 	lbl.text = "    Prediction"
 	lbl.add_font_override("font", get_font("font"))
@@ -373,7 +374,7 @@ func _mobile_tuning_pressed(box: CheckBox, key: String):
 	if key == "mobile_high_hz":
 		# (picked by hand: Frame Smoothing starts over from it)
 		load("res://scripts/game/SteadyRate.gd").let_go()
-	if not box.pressed or not OS.has_feature("iOS") or key == "mobile_old_cursor":
+	if not box.pressed or not OS.has_feature("iOS") or key == "mobile_old_cursor" or key == "mobile_direct_touch":
 		return
 	yield(get_tree().create_timer(0.3), "timeout")
 	if Rhythia.mobile_tuning_status == "":

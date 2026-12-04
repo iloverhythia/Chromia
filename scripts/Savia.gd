@@ -117,6 +117,11 @@ func _set_mobile_no_delay(v: bool):
 	if is_inside_tree():
 		call_deferred("apply_mobile_tuning")
 
+func _set_mobile_direct_touch(v: bool):
+	mobile_direct_touch = v
+	if is_inside_tree():
+		call_deferred("apply_mobile_tuning")
+
 func _set_mobile_high_hz(v: bool):
 	mobile_high_hz = v
 	if is_inside_tree():
@@ -171,8 +176,13 @@ func apply_mobile_tuning():
 		mobile_tuned_v3 = true
 		if Engine.target_fps <= 0 or Engine.target_fps >= 120:
 			mobile_high_hz = true
-	# (New Absolute Mode: every finger movement by itself and no hold on a new touch, as with No Touch Delay)
-	var no_delay: bool = mobile_no_delay or new_abs_on()
+	if not mobile_tuned_v5:
+		# Direct Touch is on from the start on phones now (once: turning it
+		# off afterwards stays off)
+		mobile_tuned_v5 = true
+		mobile_direct_touch = true
+	# (New Absolute Mode and Direct Touch: every finger movement by itself and no hold on a new touch, as with No Touch Delay)
+	var no_delay: bool = mobile_no_delay or new_abs_on() or mobile_direct_touch
 	Input.use_accumulated_input = not no_delay
 	if mobile_high_hz and Engine.target_fps > 0 and Engine.target_fps < 120:
 		_clear_fps_cap() # an FPS limit under 120 would hold it back
@@ -4654,6 +4664,10 @@ var mobile_force_120: bool = false setget _set_mobile_force_120
 var mobile_tuned_v2: bool = false # (No Touch Delay was turned on once for this player)
 var mobile_tuned_v3: bool = false # (120 Hz was turned on once for this player)
 var mobile_old_cursor: bool = false # phones: the cursor's prediction as it was before TouchPredictor.gd
+# Direct Touch (phones): the cursor is right under the finger that touched or
+# moved last, as it comes, with nothing smoothed or led (Cursor.gd)
+var mobile_direct_touch: bool = false setget _set_mobile_direct_touch
+var mobile_tuned_v5: bool = false # (Direct Touch was turned on once for this player)
 # No Touch Delay: how far ahead of your finger the cursor is placed, in ms
 # (0 = off). Also fills the gaps between touch samples so motion stays smooth.
 var mobile_predict_ms: float = 30.0
@@ -5809,6 +5823,10 @@ func load_saved_settings(saveFile: String = Globals.p("user://settings.json")):
 			mobile_tuned_v3 = bool(data.mobile_tuned_v3)
 		if data.has("mobile_old_cursor"):
 			mobile_old_cursor = bool(data.mobile_old_cursor)
+		if data.has("mobile_direct_touch"):
+			mobile_direct_touch = bool(data.mobile_direct_touch)
+		if data.has("mobile_tuned_v5"):
+			mobile_tuned_v5 = bool(data.mobile_tuned_v5)
 		if data.has("mobile_predict_ms"):
 			mobile_predict_ms = clamp(float(data.mobile_predict_ms), 0.0, 45.0)
 		# (the default went from 18 to 30 ms, nov30-2026: further ahead of the
@@ -6636,6 +6654,8 @@ func _write_settings_file(saveFile: String):
 			mobile_tuned_v3 = mobile_tuned_v3,
 			mobile_tuned_v4 = mobile_tuned_v4,
 			mobile_old_cursor = mobile_old_cursor,
+			mobile_direct_touch = mobile_direct_touch,
+			mobile_tuned_v5 = mobile_tuned_v5,
 			mobile_predict_ms = mobile_predict_ms,
 			touch_style = touch_style,
 			vr_grip_rot = [vr_grip_rot.x, vr_grip_rot.y, vr_grip_rot.z],
