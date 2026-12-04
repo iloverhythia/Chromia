@@ -168,32 +168,8 @@ func _move_rel_predicted(mdel: Vector2, rel_px: Vector2):
 
 func get_absolute_position():
 	absCamera.fov = Rhythia.get("fov")
-	var at: Vector2 = _touch_at if _direct else _predicted_mouse()
-	var pos = absCamera.project_position(at, 3.75) * Rhythia.absolute_scale
+	var pos = absCamera.project_position(_predicted_mouse(), 3.75) * Rhythia.absolute_scale
 	return Vector2(pos.x, -pos.y) + Vector2(1, 1)
-
-# Direct Touch (phones, Settings > Direct Touch): the cursor is right under
-# your finger, put there the moment a touch comes in, with nothing smoothed
-# and no lead (Prediction) added. Any finger counts: the one that touched or
-# moved last has the cursor, so tapping with a second finger while the first
-# rests moves it there at once (the engine's mouse only ever follows the
-# first finger down). With Absolute Mode off as well: on a touch screen the
-# cursor goes where the finger is. Drawn at whatever rate the screen runs
-# (120 Hz stays as it is).
-var _direct := false
-var _touch_at := Vector2.ZERO # (the newest finger's place, in the viewport's pixels)
-
-func _direct_touch(event: InputEvent):
-	if event is InputEventScreenTouch:
-		if not event.pressed:
-			return # (a finger lifted: the cursor stays where it was, until a finger moves)
-	elif event is InputEventScreenDrag:
-		_face_accum += event.relative
-	else:
-		return
-	_touch_at = event.position
-	visible = true
-	move_cursor_abs(get_absolute_position() * (-1 if Rhythia.invert_mouse else 1))
 
 func _input(event: InputEvent):
 	if not Rhythia.replaying and not Rhythia.vr:
@@ -220,14 +196,6 @@ func _input(event: InputEvent):
 				move_cursor_abs((relative + off) * -1)
 			else:
 				move_cursor_abs(relative + off)
-		elif _direct and not Rhythia.spin_now() and move_mode == C_MOUSE:
-			_direct_touch(event)
-			if event is InputEventMouseMotion and event.device != -1:
-				# (a real mouse on a phone or tablet: as before; -1 is the
-				# engine's mouse made from the first finger, already handled)
-				_face_accum += Rhythia.mouse_rel(event)
-				_touch_at = event.position
-				move_cursor_abs(get_absolute_position() * (-1 if Rhythia.invert_mouse else 1))
 		elif not Rhythia.spin_now() and move_mode == C_MOUSE and _legacy:
 			# Experimental Legacy Mouse Movement: the first version's mouse code,
 			# line for line (its render scale was always 1)
@@ -520,15 +488,11 @@ func _ready():
 	_tr_prev = _tr_now
 	if not Rhythia.show_cursor: visible = false
 	_pred = Rhythia.device("mobile") and bool(Rhythia.get("mobile_no_delay")) and not Rhythia.replaying and not Rhythia.vr
-	_direct = Rhythia.device("mobile") and bool(Rhythia.get("mobile_direct_touch")) and not Rhythia.replaying and not Rhythia.vr and not _legacy
-	if _direct:
-		_pred = false # (no lead, no gliding: the finger's own place)
-		_touch_at = get_viewport().get_mouse_position()
 	# Settings > New Absolute Mode: the cursor is put on each sample of your
 	# finger or mouse as it comes, with nothing smoothed. On a touch screen the
 	# lead (Prediction) is there at once and gone at once (TouchSnap.gd); a
 	# mouse gets no lead. Every sample is handled by itself (not merged a frame).
-	_new_abs = bool(Rhythia.get("new_absolute_mode")) and Rhythia.absolute_mode and not Rhythia.replaying and not Rhythia.vr and not _legacy and not _direct
+	_new_abs = bool(Rhythia.get("new_absolute_mode")) and Rhythia.absolute_mode and not Rhythia.replaying and not Rhythia.vr and not _legacy
 	if _new_abs:
 		_pred = Rhythia.device("mobile")
 		if _pred:
@@ -612,6 +576,6 @@ func _exit_tree():
 	if _new_abs_merged:
 		_new_abs_merged = false
 		# (as it is outside songs: on a phone that's No Touch Delay's say)
-		Input.use_accumulated_input = not (Rhythia.device("mobile") and (bool(Rhythia.get("mobile_no_delay")) or Rhythia.new_abs_on() or bool(Rhythia.get("mobile_direct_touch"))))
+		Input.use_accumulated_input = not (Rhythia.device("mobile") and (bool(Rhythia.get("mobile_no_delay")) or Rhythia.new_abs_on()))
 	for n in trail_cache:
 		n.queue_free()
