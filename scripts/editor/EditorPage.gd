@@ -14,6 +14,12 @@ const ACCENT = Color(1, 0.756863, 0.960784)
 const TEXT = Color(0.898039, 0.94902, 1, 1)
 const DIM = Color(0.62, 0.6, 0.68, 1)
 const RETURN_META = "chromia_editor_return"
+# the song pickers: every sound file (and video files, for their sound). Ones
+# the engine can't play are converted (convert_song_then); "All files" for
+# the rest, read by what's in them
+const SONG_FILTERS := PoolStringArray([
+	"*.mp3, *.ogg, *.oga, *.wav, *.flac, *.m4a, *.aac, *.opus, *.wma, *.aif, *.aiff, *.aifc, *.caf, *.ape, *.wv, *.tta, *.mpc, *.amr, *.au, *.snd, *.dsf, *.dff, *.ac3, *.dts, *.w64, *.mka, *.webm, *.mp4, *.m4v, *.mov, *.mkv, *.avi, *.wmv, *.flv, *.mpg, *.mpeg, *.ts, *.3gp, *.spx ; Sound and video files",
+	"* ; All files"])
 # the Playtest panel's speed choices: the game's speed levels (Globals.SPEED_*)
 const PLAYTEST_SPEEDS = {"0.69x": 9, "0.74x": 1, "0.8x": 2, "0.87x": 3, "1x": 0, "1.15x": 4, "1.25x": 5, "1.35x": 6, "1.45x": 8}
 const REF_H = 720.0
@@ -496,7 +502,7 @@ func _do_delete_project(pid: String):
 
 func _pick_song(method: String):
 	Globals.file_sel.raise()
-	Globals.file_sel.open_file(self, method, PoolStringArray(["*.mp3, *.ogg, *.flac, *.m4a, *.aac, *.opus ; Songs (mp3, ogg, flac, m4a, aac, opus)"]), false, _start_dir())
+	Globals.file_sel.open_file(self, method, SONG_FILTERS, false, _start_dir())
 
 # FLAC songs (and .m4a, AAC, Opus): Godot 3 can't play them, so the Chromia
 # server makes an Ogg of the song the first time (AudioConvert.gd, as for maps
@@ -505,9 +511,9 @@ func _pick_song(method: String):
 # method(pre..., the Ogg's path) is called once it is (nothing on a failure).
 func convert_song_then(bytes: PoolByteArray, method: String, pre: Array = []) -> bool:
 	var AudioConvert = load("res://scripts/content/AudioConvert.gd")
-	if not AudioConvert.needed(bytes):
+	if not AudioConvert.needed(bytes, true):
 		return false
-	_notify("Converting the song (FLAC, .m4a, AAC or Opus) with the Chromia server. This takes a few seconds, once per song.", "Map Editor")
+	_notify("Converting the song (%s) with the Chromia server. This takes a few seconds, once per song." % AudioConvert.kind(bytes, true).to_upper().replace("_OTHER", ""), "Map Editor")
 	AudioConvert.start(bytes).connect("finished", self, "_on_song_converted", [method, pre])
 	return true
 
@@ -723,7 +729,7 @@ static func _read_bytes(path: String) -> PoolByteArray:
 static func _find_song(folder: String, names: Array) -> String:
 	var f := File.new()
 	for n in names:
-		for ext in ["mp3", "ogg", "flac"]:
+		for ext in ["mp3", "ogg", "flac", "wav", "m4a", "aac", "opus", "wma", "aiff", "ape", "wv", "webm", "mp4"]:
 			var p := folder.plus_file("%s.%s" % [n, ext])
 			if f.file_exists(p):
 				return p

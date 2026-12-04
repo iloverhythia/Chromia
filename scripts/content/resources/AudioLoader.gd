@@ -129,7 +129,7 @@ func load_buffer(bytes: PoolByteArray, loop: bool = false):
 		newstream.data = bytes
 		return newstream
 
-	elif format in ["m4a", "flac", "aac", "opus"]:
+	elif format in load("res://scripts/content/AudioConvert.gd").FORMATS:
 		# (the converted copy, once it has been made: AudioConvert.gd)
 		var made = load("res://scripts/content/AudioConvert.gd").cached(bytes)
 		if made != null:

@@ -787,7 +787,7 @@ func _audio_label() -> String:
 func _choose_audio():
 	if Globals.file_sel == null:
 		return
-	Globals.file_sel.open_file(self, "_on_audio_chosen", PoolStringArray(["*.mp3, *.ogg, *.flac, *.wav, *.m4a, *.aac, *.opus ; Songs (mp3, ogg, flac, wav, m4a, aac, opus)"]), false, OS.get_system_dir(OS.SYSTEM_DIR_MUSIC))
+	Globals.file_sel.open_file(self, "_on_audio_chosen", load("res://scripts/editor/EditorPage.gd").SONG_FILTERS, false, OS.get_system_dir(OS.SYSTEM_DIR_MUSIC))
 
 func _on_audio_chosen(files):
 	audio_file = page._first(files)

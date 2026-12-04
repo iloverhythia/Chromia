@@ -26,23 +26,82 @@ const URL := "https://chromia.lol/savia-convert-audio?to=ogg"
 const HAVE_URL := "https://chromia.lol/savia-convert-audio/ogg/"
 const DIR := "user://caches/audio_convert"
 const MAX_BYTES := 40 * 1024 * 1024
-const FORMATS := ["m4a", "flac", "aac", "opus"]
+# (every kind() name: the server, src/videoconvert.js audioKind, takes the same list)
+const FORMATS := ["m4a", "flac", "aac", "opus", "ogg_other", "webm", "aiff", "caf", "wma", "ape",
+	"wavpack", "tta", "musepack", "amr", "au", "dsf", "dff", "ac3", "dts", "w64", "rf64", "avi",
+	"flv", "mpeg", "mpegts", "mov", "wav"]
 
-# what the bytes are, if it's one of ours ("" otherwise). By content, never by name.
-static func kind(b: PoolByteArray) -> String:
-	if b.size() < 40:
+# what the bytes are, if it's one of ours ("" otherwise). By content, never by
+# name. Every song format ffmpeg reads that the engine can't play, and video
+# files (their sound). with_wav: WAV too (the engine plays it, but the map
+# editor keeps only .mp3 / .ogg songs).
+static func kind(b: PoolByteArray, with_wav: bool = false) -> String:
+	if b.size() < 200:
 		return ""
-	if b[4] == 0x66 and b[5] == 0x74 and b[6] == 0x79 and b[7] == 0x70: # "ftyp": m4a, mp4, 3gp
+	var h4: String = b.subarray(0, 3).get_string_from_ascii()
+	var at4: String = b.subarray(4, 7).get_string_from_ascii()
+	var at8: String = b.subarray(8, 11).get_string_from_ascii()
+	if at4 == "ftyp": # m4a, mp4, 3gp, mov
 		return "m4a"
-	if b[0] == 0x66 and b[1] == 0x4c and b[2] == 0x61 and b[3] == 0x43: # "fLaC"
+	if at4 in ["moov", "mdat", "wide", "free", "skip"]: # (an old QuickTime .mov)
+		return "mov"
+	if h4 == "fLaC":
 		return "flac"
 	# raw AAC (ADTS): the same 12 set bits an MP3 frame starts with, but its
 	# "layer" bits are 00, which an MP3 never has
 	if b[0] == 0xff and (b[1] & 0xf6) == 0xf0:
 		return "aac"
-	# Opus in an Ogg file ("OggS", then "OpusHead" in its first page)
-	if b[0] == 0x4f and b[1] == 0x67 and b[2] == 0x67 and b[3] == 0x53 and b.subarray(28, 35).get_string_from_ascii() == "OpusHead":
-		return "opus"
+	if h4 == "OggS":
+		# Opus ("OpusHead" in the first page); Vorbis plays; anything else in
+		# an Ogg (Speex, FLAC, Theora video) is converted
+		var first: String = b.subarray(28, 35).get_string_from_ascii()
+		if first == "OpusHead":
+			return "opus"
+		if b.subarray(29, 34).get_string_from_ascii() == "vorbis":
+			return ""
+		return "ogg_other"
+	if b[0] == 0x1a and b[1] == 0x45 and b[2] == 0xdf and b[3] == 0xa3: # Matroska: .mka, .mkv, .webm
+		return "webm"
+	if h4 == "FORM" and (at8 == "AIFF" or at8 == "AIFC"):
+		return "aiff"
+	if h4 == "FRM8":
+		return "dff"
+	if h4 == "caff":
+		return "caf"
+	if b[0] == 0x30 and b[1] == 0x26 and b[2] == 0xb2 and b[3] == 0x75: # ASF: .wma, .wmv
+		return "wma"
+	if h4 == "MAC ":
+		return "ape"
+	if h4 == "wvpk":
+		return "wavpack"
+	if h4 == "TTA1":
+		return "tta"
+	if h4 == "MPCK" or b.subarray(0, 2).get_string_from_ascii() == "MP+":
+		return "musepack"
+	if b.subarray(0, 4).get_string_from_ascii() == "#!AMR":
+		return "amr"
+	if h4 == ".snd":
+		return "au"
+	if h4 == "DSD ":
+		return "dsf"
+	if b[0] == 0x0b and b[1] == 0x77:
+		return "ac3"
+	if b[0] == 0x7f and b[1] == 0xfe and b[2] == 0x80 and b[3] == 0x01:
+		return "dts"
+	if h4 == "riff" and b[4] == 0x2e and b[5] == 0x91: # Sony Wave64
+		return "w64"
+	if h4 == "RF64":
+		return "rf64"
+	if h4 == "RIFF" and at8 == "AVI ":
+		return "avi"
+	if h4 == "RIFF" and at8 == "WAVE":
+		return "wav" if with_wav else ""
+	if b.subarray(0, 2).get_string_from_ascii() == "FLV":
+		return "flv"
+	if b[0] == 0 and b[1] == 0 and b[2] == 1 and b[3] == 0xba:
+		return "mpeg"
+	if b[0] == 0x47 and b.size() > 376 and b[188] == 0x47 and b[376] == 0x47:
+		return "mpegts"
 	return ""
 
 static func key_of(b: PoolByteArray) -> String:
@@ -68,8 +127,8 @@ static func cached(b: PoolByteArray) -> AudioStream:
 	s.data = data
 	return s
 
-static func needed(b) -> bool:
-	return b is PoolByteArray and kind(b) != "" and not File.new().file_exists(path_of(b))
+static func needed(b, with_wav: bool = false) -> bool:
+	return b is PoolByteArray and kind(b, with_wav) != "" and not File.new().file_exists(path_of(b))
 
 # One conversion at a time per song: asking again while it runs gives the same node.
 static func start(b: PoolByteArray) -> Node:
@@ -93,7 +152,7 @@ var text := ""
 var _bytes := PoolByteArray()
 
 func _begin(b: PoolByteArray):
-	if kind(b) == "":
+	if kind(b, true) == "":
 		return _done(false, "that isn't a song this needs to convert")
 	if b.size() > MAX_BYTES:
 		return _done(false, "the song is too big to convert (40 MB at most)")

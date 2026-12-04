@@ -212,7 +212,7 @@ func sel_filetype(type:int):
 			Globals.file_sel.open_file(
 				self,
 				"file_selected",
-				PoolStringArray(["*.mp3, *.ogg, *.wav, *.m4a, *.aac, *.flac, *.opus ; Audio files"]),
+				load("res://scripts/editor/EditorPage.gd").SONG_FILTERS,
 				false,
 				#"~/Downloads"
 				OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)

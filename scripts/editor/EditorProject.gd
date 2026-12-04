@@ -325,7 +325,7 @@ static func audio_ext(bytes: PoolByteArray) -> String:
 # (EditorPage.convert_song_then starts the conversion the first time.)
 static func playable(bytes: PoolByteArray) -> PoolByteArray:
 	var AudioConvert = load("res://scripts/content/AudioConvert.gd")
-	if AudioConvert.kind(bytes) == "":
+	if AudioConvert.kind(bytes, true) == "":
 		return bytes
 	var f := File.new()
 	var p: String = AudioConvert.path_of(bytes)
@@ -340,9 +340,9 @@ static func create_from_bytes(bytes: PoolByteArray, map_title: String, map_mappe
 	bytes = playable(bytes)
 	var ext := audio_ext(bytes)
 	if ext == "":
-		if load("res://scripts/content/AudioConvert.gd").kind(bytes) != "":
-			return "This song (FLAC, .m4a, AAC or Opus) has to be converted by the Chromia server first, and it couldn't be. Check your connection and try again."
-		return "That song isn't an .mp3, .ogg or .flac file."
+		if load("res://scripts/content/AudioConvert.gd").kind(bytes, true) != "":
+			return "This song has to be converted by the Chromia server first, and it couldn't be. Check your connection and try again."
+		return "The editor can't read that song (it isn't a sound or video file it knows)."
 	var pr = load("res://scripts/editor/EditorProject.gd").new()
 	pr.title = map_title.strip_edges() if map_title.strip_edges() != "" else "New map"
 	pr.mapper = map_mapper.strip_edges()
@@ -412,7 +412,7 @@ static func from_song(s):
 	buf = playable(buf)
 	var ext := audio_ext(buf)
 	if ext == "":
-		return "This map's song isn't an .mp3, .ogg or .flac (or it couldn't be converted)."
+		return "This map's song couldn't be read or converted."
 	Rhythia.lock_song_notes(s)
 	var src: Array = s.read_notes()
 	var m = SSQEMap.new()
