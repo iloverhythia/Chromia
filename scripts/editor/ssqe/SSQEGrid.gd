@@ -336,6 +336,10 @@ func _draw_lyric(G: Rect2, t: float):
 	c.a *= float(r.alpha)
 	var oc: Color = CM.color_of(st.outline, "8c000000")
 	oc.a *= float(r.alpha)
+	if outl != null:
+		# (Godot 3 colors a font's outline from the font's own outline_color, not
+		# from the color it's drawn with: the outline was always white)
+		outl.outline_color = oc
 	var top: float = -lh * lines.size() / 2.0
 	for i in range(lines.size()):
 		var w: float = fill.get_string_size(lines[i]).x
