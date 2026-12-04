@@ -320,11 +320,29 @@ static func audio_ext(bytes: PoolByteArray) -> String:
 	var fmt: String = Globals.audioLoader.get_format(bytes)
 	return fmt if fmt == "mp3" or fmt == "ogg" else ""
 
-# New project from song bytes (mp3 / ogg). Returns the project, or an error String.
+# A FLAC (or .m4a, AAC, Opus) song the Chromia server has already made an Ogg
+# of (AudioConvert.gd): that Ogg's bytes. Anything else comes back as it was.
+# (EditorPage.convert_song_then starts the conversion the first time.)
+static func playable(bytes: PoolByteArray) -> PoolByteArray:
+	var AudioConvert = load("res://scripts/content/AudioConvert.gd")
+	if AudioConvert.kind(bytes) == "":
+		return bytes
+	var f := File.new()
+	var p: String = AudioConvert.path_of(bytes)
+	if not f.file_exists(p) or f.open(p, File.READ) != OK:
+		return bytes
+	var b: PoolByteArray = f.get_buffer(f.get_len())
+	f.close()
+	return b if b.size() >= 64 and b.subarray(0, 3).get_string_from_ascii() == "OggS" else bytes
+
+# New project from song bytes (mp3 / ogg, or a converted FLAC...). Returns the project, or an error String.
 static func create_from_bytes(bytes: PoolByteArray, map_title: String, map_mapper: String):
+	bytes = playable(bytes)
 	var ext := audio_ext(bytes)
 	if ext == "":
-		return "That song isn't an .mp3 or .ogg file."
+		if load("res://scripts/content/AudioConvert.gd").kind(bytes) != "":
+			return "This song (FLAC, .m4a, AAC or Opus) has to be converted by the Chromia server first, and it couldn't be. Check your connection and try again."
+		return "That song isn't an .mp3, .ogg or .flac file."
 	var pr = load("res://scripts/editor/EditorProject.gd").new()
 	pr.title = map_title.strip_edges() if map_title.strip_edges() != "" else "New map"
 	pr.mapper = map_mapper.strip_edges()
@@ -391,9 +409,10 @@ static func from_song(s):
 	var buf = s.get_music_buffer()
 	if not (buf is PoolByteArray) or buf.size() == 0:
 		return "This map has no song to edit with."
+	buf = playable(buf)
 	var ext := audio_ext(buf)
 	if ext == "":
-		return "This map's song isn't an .mp3 or .ogg."
+		return "This map's song isn't an .mp3, .ogg or .flac (or it couldn't be converted)."
 	Rhythia.lock_song_notes(s)
 	var src: Array = s.read_notes()
 	var m = SSQEMap.new()

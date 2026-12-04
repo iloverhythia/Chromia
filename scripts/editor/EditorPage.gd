@@ -496,7 +496,26 @@ func _do_delete_project(pid: String):
 
 func _pick_song(method: String):
 	Globals.file_sel.raise()
-	Globals.file_sel.open_file(self, method, PoolStringArray(["*.mp3, *.ogg ; Songs (mp3, ogg)"]), false, _start_dir())
+	Globals.file_sel.open_file(self, method, PoolStringArray(["*.mp3, *.ogg, *.flac, *.m4a, *.aac, *.opus ; Songs (mp3, ogg, flac, m4a, aac, opus)"]), false, _start_dir())
+
+# FLAC songs (and .m4a, AAC, Opus): Godot 3 can't play them, so the Chromia
+# server makes an Ogg of the song the first time (AudioConvert.gd, as for maps
+# in the list; kept in the cache after that, offline too), and the editor
+# keeps that Ogg as the map's song. True: it's being converted, and
+# method(pre..., the Ogg's path) is called once it is (nothing on a failure).
+func convert_song_then(bytes: PoolByteArray, method: String, pre: Array = []) -> bool:
+	var AudioConvert = load("res://scripts/content/AudioConvert.gd")
+	if not AudioConvert.needed(bytes):
+		return false
+	_notify("Converting the song (FLAC, .m4a, AAC or Opus) with the Chromia server. This takes a few seconds, once per song.", "Map Editor")
+	AudioConvert.start(bytes).connect("finished", self, "_on_song_converted", [method, pre])
+	return true
+
+func _on_song_converted(ok: bool, text: String, method: String, pre: Array):
+	if not ok:
+		_notify("Couldn't convert the song: %s" % text, "Map Editor", Globals.NOTIFY_WARN)
+		return
+	callv(method, pre + [text])
 
 # ---- CREATE NEW MAP
 # SSQE+'s create screen (SSQELegacyScreens.gd), in both looks: the game it's
@@ -511,11 +530,15 @@ func _on_new_map():
 		home.visible = false
 	legacy.show_screen("create")
 
-func _on_new_song_picked(files):
+func _on_new_song_picked(files, title := ""):
 	var path := _first(files)
 	if path == "":
 		return
-	var res = EditorProject.create(path, path.get_file().get_basename(), "")
+	if title == "":
+		title = path.get_file().get_basename()
+	if convert_song_then(_read_bytes(path), "_on_new_song_picked_ogg", [title]):
+		return
+	var res = EditorProject.create(path, title, "")
 	if res is String:
 		_notify(res, "Map Editor", Globals.NOTIFY_WARN)
 		return
@@ -533,6 +556,9 @@ func _on_new_song_picked(files):
 			ed.panels._apply_visibility()
 	_notify("Set up the BPM in TIMING > OPEN BPM SETUP (or DETECT BPM), then place notes with Q W E / A S D / Z X C or the mouse.", "New map")
 
+func _on_new_song_picked_ogg(title: String, ogg_path: String):
+	_on_new_song_picked([ogg_path], title)
+
 # ---- EDIT SELECTED MAP
 # EDIT LAST MAP (SSQE+: Settings.lastFile): the map edited most recently
 func _on_edit_last():
@@ -549,12 +575,18 @@ func edit_song(s):
 	_ensure_built()
 	if s == null:
 		return
+	var buf = s.get_music_buffer()
+	if buf is PoolByteArray and convert_song_then(buf, "_on_edit_song_converted", [s]):
+		return
 	var res = EditorProject.from_song(s)
 	if res is String:
 		_notify(res, "Can't edit this map", Globals.NOTIFY_WARN)
 		return
 	_open(res)
 	_notify("Saving makes a new copy in your map list. To find its BPM, use TIMING > DETECT BPM.", "Editing " + Globals.s(s.name))
+
+func _on_edit_song_converted(s, _ogg_path: String):
+	edit_song(s)
 
 # ---- LOAD MAP (.txt with its .ini, .sspm, .osu, .rhm, and SSQEImport's formats)
 var _pending_map = null
@@ -636,6 +668,8 @@ func _on_song_downloaded(result: int, code: int, _headers, body: PoolByteArray, 
 	_finish_import(r)
 
 func _finish_import(r: Dictionary):
+	if not r.audio.empty() and convert_song_then(r.audio, "_on_import_converted", [r]):
+		return
 	if r.audio.empty():
 		_pending_import = r
 		_notify("Now pick the song for this map.", "Load map")
@@ -652,6 +686,10 @@ func _finish_import(r: Dictionary):
 		_open(first)
 	if r.maps.size() > 1:
 		_notify("This file had %d maps. They're all in YOUR MAPS; the first one is open." % r.maps.size(), "Load map")
+
+func _on_import_converted(r: Dictionary, ogg_path: String):
+	r.audio = _read_bytes(ogg_path)
+	_finish_import(r)
 
 func _on_import_song_picked(files):
 	var path := _first(files)
@@ -685,7 +723,7 @@ static func _read_bytes(path: String) -> PoolByteArray:
 static func _find_song(folder: String, names: Array) -> String:
 	var f := File.new()
 	for n in names:
-		for ext in ["mp3", "ogg"]:
+		for ext in ["mp3", "ogg", "flac"]:
 			var p := folder.plus_file("%s.%s" % [n, ext])
 			if f.file_exists(p):
 				return p
@@ -711,6 +749,8 @@ func _on_pending_song_picked(files):
 # A new project from a map, its song and cover (and Novastra's mapper icon).
 # Opens it unless open is false; returns it, or null when it couldn't be made.
 func _create_from(m, title: String, song: PoolByteArray, cover: PoolByteArray, open := true, icon := PoolByteArray()):
+	if convert_song_then(song, "_on_create_from_converted", [m, title, cover, open, icon]):
+		return null
 	var res = EditorProject.create_from_bytes(song, SSQEMap.ss(m.props.songName) if SSQEMap.ss(m.props.songName) != "" else title, SSQEMap.ss(m.props.mappers).replace("\n", ", "))
 	if res is String:
 		_notify(res, "Map Editor", Globals.NOTIFY_WARN)
@@ -769,6 +809,9 @@ func _load_rhm(path: String):
 		_with_song(m, title, "")
 		return
 	_create_from(m, title, files["audio"], files.get("cover", PoolByteArray()))
+
+func _on_create_from_converted(m, title: String, cover: PoolByteArray, open: bool, icon: PoolByteArray, ogg_path: String):
+	_create_from(m, title, _read_bytes(ogg_path), cover, open, icon)
 
 # A zip's files (stored or deflated) -> {name: bytes}
 static func _read_zip(bytes: PoolByteArray) -> Dictionary:
