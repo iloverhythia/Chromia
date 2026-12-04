@@ -2919,7 +2919,7 @@ func space_notes():
 	if sel.size() < 2:
 		toast("SELECT 2 OR MORE NOTES TO SPACE OUT", "warn")
 		return
-	var info := floating("space_notes", "Space Notes", 520, 438)
+	var info := floating("space_notes", "Space Notes", 520, 446)
 	_sp = {"info": info, "sig": ""}
 	_sp.count = a_label(info, "", 8, 0, 504, 22)
 	a_label(info, "From (ms)", 8, 28, 80, 24)
@@ -2930,8 +2930,9 @@ func space_notes():
 	_sp.to = a_box(info, 90, 58, 90, 24, "")
 	a_button(info, "last note", 186, 58, 80, 24, "_sp_set", ["to", "last"])
 	a_button(info, "here", 270, 58, 50, 24, "_sp_set", ["to", "here"])
-	_sp.length = a_label(info, "", 330, 28, 182, 54)
-	_sp.length.autowrap = true
+	a_label(info, "Length (ms)", 330, 28, 88, 24)
+	_sp.len = a_box(info, 420, 28, 92, 24, "")
+	_sp.length = a_label(info, "", 330, 58, 182, 24)
 	_sp.kind = a_combo(info, SP_KINDS, SP_KINDS[0], 8, 90, 200, 24)
 	_sp.strength_label = a_label(info, "Strength", 216, 90, 70, 24)
 	_sp.strength = HSlider.new()
@@ -2948,34 +2949,78 @@ func space_notes():
 	_sp.help.autowrap = true
 	_sp.together = a_check(info, "Keep notes at the same time together (chords, stacks)", true, 8, 156, 504, 22)
 	_sp.snap = a_check(info, "Snap the new times to the beat divisor", false, 8, 180, 504, 22)
+	a_label(info, "Notes at the same time go", 8, 206, 190, 24)
+	_sp.order = a_combo(info, SP_ORDERS, SP_ORDERS[0], 200, 206, 312, 24)
 	var pv := SpacePreview.new()
 	pv.dialogs = self
 	pv.mouse_filter = MOUSE_FILTER_IGNORE
-	_place(info, pv, 8, 208, 504, 180, 0)
+	_place(info, pv, 8, 236, 504, 160, 0)
 	_sp.preview = pv
-	a_button(info, "APPLY", 8, 396, 250, 34, "_sp_apply")
-	a_button(info, "CLOSE", 262, 396, 250, 34, "close", ["space_notes"])
+	a_button(info, "APPLY", 8, 404, 250, 34, "_sp_apply")
+	a_button(info, "CLOSE", 262, 404, 250, 34, "close", ["space_notes"])
 	for c in [_sp.from, _sp.to, _sp.strength_box]:
 		c.connect("text_changed", self, "_sp_changed")
 	_sp.strength.connect("value_changed", self, "_sp_strength")
-	for c in [_sp.kind, _sp.style, _sp.dir]:
+	_sp.len.connect("text_changed", self, "_sp_len_typed")
+	for c in [_sp.kind, _sp.style, _sp.dir, _sp.order]:
 		c.connect("item_selected", self, "_sp_changed")
 	for c in [_sp.together, _sp.snap]:
 		c.connect("toggled", self, "_sp_changed")
 	_sp_take_selection()
 
+const SP_ORDERS := ["in the order they are", "left to right", "right to left", "top to bottom", "bottom to top"]
+
+# the selected notes in time order; notes at the same time in the order picked
 func _sp_notes() -> Array:
 	var sel: Array = ed.map.notes.selected.duplicate()
 	SSQEMap.ObjList._stable_sort(sel)
-	return sel
+	var order: int = _sp.order.selected if not _sp.empty() and _sp.has("order") else 0
+	if order == 0 or sel.size() < 2:
+		return sel
+	var out := []
+	var run := []
+	for n in sel:
+		if not run.empty() and run[0].ms != n.ms:
+			run.sort_custom(self, "_sp_before")
+			out.append_array(run)
+			run = []
+		run.append(n)
+	run.sort_custom(self, "_sp_before")
+	out.append_array(run)
+	return out
 
-# the selection now: its first and last note as From and To
+# (SSQE's x and y run 0..2 with 2 at the left and the top: drawn at column 2 - x)
+func _sp_before(a, b) -> bool:
+	match int(_sp.order.selected):
+		1: return a.x > b.x or (a.x == b.x and a.y > b.y)
+		2: return a.x < b.x or (a.x == b.x and a.y > b.y)
+		3: return a.y > b.y or (a.y == b.y and a.x > b.x)
+		4: return a.y < b.y or (a.y == b.y and a.x > b.x)
+	return false
+
+# the selection now: its first and last note as From and To. All at one time
+# (a stack): spread over a quarter beat a note, each its own time
 func _sp_take_selection():
 	var sel := _sp_notes()
 	_sp.sig = _sp_sig(sel)
 	if sel.size() >= 2:
-		_sp.from.text = str(sel[0].ms)
-		_sp.to.text = str(sel[sel.size() - 1].ms)
+		var first: int = sel[0].ms
+		var last: int = sel[sel.size() - 1].ms
+		_sp.from.text = str(first)
+		if last == first:
+			_sp.together.pressed = false
+			last = first + int(round(_beat_ms(first) / 4.0 * (sel.size() - 1)))
+		_sp.to.text = str(last)
+	_sp_changed()
+
+# Length typed: To is From + it
+func _sp_len_typed(t: String):
+	if _sp.empty() or _sp.get("busy", false) or not t.strip_edges().is_valid_float():
+		return
+	var a: float = float(_sp.from.text) if _sp.from.text.strip_edges().is_valid_float() else 0.0
+	_sp.busy = true
+	_sp.to.text = str(int(round(a + max(0.0, float(t)))))
+	_sp.busy = false
 	_sp_changed()
 
 func _sp_sig(sel: Array) -> String:
@@ -3021,7 +3066,11 @@ func _sp_changed(_x = null):
 	var sel := _sp_notes()
 	_sp.count.text = "%d notes selected, %d time%s to place" % [sel.size(), plan.groups.size(), "" if plan.groups.size() == 1 else "s"]
 	var span: float = plan.to - plan.from
-	_sp.length.text = ("Length %s ms" % str(int(span))) + (("\naverage gap %s ms" % str(int(span / max(1, plan.groups.size() - 1)))) if plan.groups.size() > 1 else "")
+	if not _sp.len.has_focus():
+		_sp.busy = true
+		_sp.len.text = str(int(span))
+		_sp.busy = false
+	_sp.length.text = ("average gap %s ms" % str(int(span / max(1, plan.groups.size() - 1)))) if plan.groups.size() > 1 else ""
 	_sp.preview.update()
 
 # where along (0..1) the i-th of the times goes, t = i / (count - 1)
