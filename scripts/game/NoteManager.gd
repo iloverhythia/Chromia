@@ -1390,6 +1390,10 @@ func _ready():
 	var lyr = load("res://scripts/game/Lyrics.gd")
 	if lyr != null and lyr.can_instance():
 		lyr.attach(self)
+	# and its arrows on the screen (Arrows.gd)
+	var arw = load("res://scripts/game/Arrows.gd")
+	if arw != null and arw.can_instance():
+		arw.attach(self)
 	# auto deafen in Discord while you play (AutoDeafen.gd: it checks your filters)
 	var adf = load("res://scripts/game/AutoDeafen.gd")
 	if adf != null and adf.can_instance():

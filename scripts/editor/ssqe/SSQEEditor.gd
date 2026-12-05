@@ -1397,6 +1397,8 @@ func grid_key(x: int, y: int):
 			return
 		if o.id == SSQEMap.OBJ_SV and panels:
 			panels.fill_sv(o)
+		elif o.id == SSQEMap.OBJ_ARROW and panels:
+			panels.fill_arrow(o, x, y)
 		o.ms = ms
 		map.special_objects.add_objects("ADD " + o.name.to_upper(), o)
 	else:
@@ -1429,6 +1431,8 @@ static func object_for_key(mode: int, x: int, y: int):
 		SSQEMap.OBJ_SV:
 			if x == 1 and y == 1:
 				return SSQEMap.sv(0, 1.0)
+		SSQEMap.OBJ_ARROW:
+			return SSQEMap.arrow(0, {}) # (every key: SSQEPanels.fill_arrow points it)
 	return null
 
 static func object_key_exists(mode: int, x: int, y: int) -> bool:

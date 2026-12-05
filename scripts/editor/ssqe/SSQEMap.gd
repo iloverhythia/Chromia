@@ -22,6 +22,7 @@ const OBJ_FEVER = 16
 const OBJ_SV = 30 # Chromia: a scroll speed change (ChromiaMap.gd)
 const OBJ_GHOST = 31 # Chromia: a ghost note (looks like a note, never judged: ChromiaMap.gd)
 const OBJ_NOTE_SV = 32 # Chromia: a note's own SV, at the note (only while the map is written: ghosts_out)
+const OBJ_ARROW = 33 # Chromia: an arrow on the screen (its look in lstyle, how long it stays: duration)
 const NOTE_SV_MIN = 0.1
 const NOTE_SV_MAX = 10.0
 
@@ -193,6 +194,7 @@ class Obj extends Reference:
 			30: return [str(duration), str(stepify(mult, 0.001)), str(style), str(direction)]
 			31: return [fmt2(x), fmt2(y)]
 			32: return [fmt2(x), fmt2(y), str(stepify(mult, 0.001))]
+			33: return [str(duration), qs(to_json(lstyle))]
 			16: return [str(duration)]
 		if id >= 2 and id <= 11 or id > 17:
 			var d := data.duplicate()
@@ -364,6 +366,21 @@ static func sv(nms: int, nmult: float, ndur := 0, nstyle := 0, ndir := 0) -> Obj
 	o.play_hitsound = false
 	return o
 
+# Chromia: an arrow at nms (st: ChromiaMap's arrow parts; "dur" becomes the duration)
+static func arrow(nms: int, st: Dictionary) -> Obj:
+	var CM = load("res://scripts/content/ChromiaMap.gd")
+	var o := Obj.new()
+	o.id = OBJ_ARROW
+	o.name = "Arrow"
+	o.ms = nms
+	var look: Dictionary = CM.clean_arrow(st)
+	o.duration = int(CM.full_arrow(look).dur)
+	look.erase("dur")
+	o.lstyle = look
+	o.has_duration = true
+	o.play_hitsound = false
+	return o
+
 static func fever(nms: int, ndur: int) -> Obj:
 	var o := Obj.new()
 	o.id = 16
@@ -477,6 +494,16 @@ static func parse_object(nid: int, d: Array) -> Obj:
 				return null
 			o = note_sv(_f(d[index + 1]), _f(d[index + 2]), nms, _f(d[index + 3]))
 			index += 3
+		33:
+			var adur := _i(d[index + 1]) if index + 1 < d.size() else 2000
+			var ast := {}
+			if index + 2 < d.size() and ss(d[index + 2]).begins_with("{"):
+				var aj := JSON.parse(ss(d[index + 2]))
+				if aj.error == OK and aj.result is Dictionary:
+					ast = aj.result
+			index += 2
+			ast["dur"] = adur
+			o = arrow(nms, ast)
 		16:
 			index += 1
 			o = fever(nms, _i(d[index]) if index < d.size() else 0)

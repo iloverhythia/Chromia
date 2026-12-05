@@ -275,6 +275,8 @@ func _draw():
 
 	# a Chromia map's lyrics, with their style, as the game shows them
 	_draw_lyric(G, t)
+	# and its arrows (the game's Arrows.gd)
+	_draw_arrows(G, t)
 
 	# the selection box being dragged (SSQEEditor.grid_box_start)
 	if typeof(ed.grid_box_from) != TYPE_NIL and ed.grid_box_from.distance_to(ed.mouse) >= 4:
@@ -301,6 +303,62 @@ func _lyrics_now() -> Array:
 			if o.id == 15:
 				_lyr.append([float(o.ms), String(o.text), bool(o.fade_in), bool(o.fade_out), o.lstyle])
 	return _lyr
+
+# ---- Chromia's arrows on the grid (ChromiaMap.arrows_of, the game's Arrows.gd).
+# In Extra Objects > Arrows the selected ones show even when it isn't their time.
+var _arr_key := ""
+var _arr := [] # [[ms, every part, the object]]
+var _arr_shapes := []
+
+func _arrows_now() -> Array:
+	var key := "%d|%d" % [ed.map.version, ed.map.special_objects.items.size()]
+	if key != _arr_key:
+		_arr_key = key
+		_arr = []
+		var CM = load(CM_PATH)
+		for o in ed.map.special_objects.items:
+			if o.id == SSQEMap.OBJ_ARROW:
+				var st: Dictionary = o.lstyle.duplicate()
+				st["dur"] = o.duration
+				_arr.append([float(o.ms), CM.full_arrow(CM.clean_arrow(st)), o])
+	return _arr
+
+func _draw_arrows(G: Rect2, t: float):
+	if ed.panels == null or not ed.panels.chromia_map():
+		return
+	var list := _arrows_now()
+	if list.empty():
+		return
+	var CM = load(CM_PATH)
+	if _arr_shapes.empty():
+		_arr_shapes = [CM.arrow_shape(), CM.arrow_outline_shape(0.06)]
+	var editing: bool = ed.map.render_mode == RM.SPECIAL and ed.map.object_mode == SSQEMap.OBJ_ARROW
+	for a in list:
+		var o = a[2]
+		var al: float = CM.arrow_alpha(a, t)
+		if al <= 0.003:
+			if editing and o.selected:
+				al = 0.35
+			else:
+				continue
+		var st: Dictionary = a[1]
+		var center: Vector2 = G.position + G.size / 2 + Vector2(float(st.x) * G.size.x / 2.0, -float(st.y) * G.size.y / 2.0)
+		var length: float = G.size.x * CM.ARROW_LENGTH * float(st.size)
+		var ang: float = -deg2rad(float(st.rot))
+		var pts := []
+		for shape in _arr_shapes:
+			var p := PoolVector2Array()
+			for v in shape:
+				p.append(center + (v * length).rotated(ang))
+			pts.append(p)
+		var c: Color = CM.color_of(st.color, "ffffffff")
+		var oc: Color = CM.color_of(st.outline, "b4000000")
+		draw_colored_polygon(pts[1], Color(oc.r, oc.g, oc.b, oc.a * al))
+		draw_colored_polygon(pts[0], Color(c.r, c.g, c.b, c.a * al))
+		if editing and o.selected:
+			var ring: PoolVector2Array = pts[1]
+			ring.append(ring[0])
+			draw_polyline(ring, col(6), 2.0, true)
 
 func _lyr_font(st: Dictionary, px: int, outline: bool) -> DynamicFont:
 	var key := "%s|%s|%d|%s" % [st.font, st.weight, px, str(int(st.outline_size)) if outline else "-"]

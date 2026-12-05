@@ -10,7 +10,8 @@ extends Reference
 #    "lyrics": [[ms, "text", fade_in, fade_out, {style}], ...],
 #    "sv": [[ms, speed, transition_ms, easing_style, easing_direction], ...],
 #    "ghost": [[ms, x, y, speed?], ...],
-#    "note_sv": [[ms, x, y, speed], ...]}
+#    "note_sv": [[ms, x, y, speed], ...],
+#    "arrows": [[ms, {arrow}], ...]}
 #
 # (version 1 had only the lyrics, without a style.) Other SSPM readers skip a
 # custom data field they don't know, so a .chrm renamed to .sspm still plays
@@ -37,6 +38,10 @@ extends Reference
 # A note's own SV (note_sv; a ghost note's: its 4th number): that one note
 # comes this much faster or slower than the map's SV has the others, and is
 # still hit at its time. The note is the one at that time and place.
+#
+# Arrows: an arrow shown on the screen from its time, for a while (ARROW_DEFAULTS:
+# where it is, which way it points, its size, color, how long it stays and
+# fades). Only to look at: the game's Arrows.gd draws them, the editor's grid too.
 #
 # SV (scroll velocity, as in osu!mania): how fast the notes come at you from
 # a time on. 1 is normal, 2 twice as fast, 0.5 half, 0 stops them where they
@@ -93,6 +98,24 @@ const STYLE_RANGES := {
 }
 const WEIGHTS := ["regular", "bold", "light", "black"]
 
+# an arrow: what each part is when it doesn't say.
+#   dur: how long it stays (ms; 0: until the song ends); fade: how long it
+#     takes to fade in and out (ms)
+#   x, y: its middle on the grid (-1 left / bottom edge, 1 right / top edge); z: towards you
+#   rot: which way it points (degrees: 0 right, 90 up, 180 left, -90 down)
+#   size: 1 = a quarter of the grid long
+#   color, outline: html colors (aarrggbb)
+const ARROW_DEFAULTS := {
+	"dur": 2000, "fade": 150, "x": 0.0, "y": 0.0, "z": 0.03, "rot": 0.0, "size": 1.0,
+	"color": "ffffffff", "outline": "b4000000",
+}
+const ARROW_RANGES := {
+	"dur": [0, 600000, true], "fade": [0, 20000, true], "x": [-4.0, 4.0, false], "y": [-4.0, 4.0, false],
+	"z": [-30.0, 10.0, false], "rot": [-720.0, 720.0, false], "size": [0.05, 8.0, false],
+}
+const MAX_ARROWS := 5000
+const ARROW_LENGTH := 0.25 # (of the grid's width, at size 1)
+
 # --- the extras from an editor map (SSQEMap) and back -------------------------------
 
 # the editor map's lyrics and SV, times as the game plays them (with the map's export offset)
@@ -101,6 +124,7 @@ static func extras_from_map(m) -> Dictionary:
 	var lyrics := []
 	var sv := []
 	var ghost := []
+	var arrows := []
 	for o in m.special_objects.items:
 		if o.id == 15:
 			var l := [int(max(0, o.ms + off)), String(o.text), bool(o.fade_in), bool(o.fade_out)]
@@ -113,6 +137,11 @@ static func extras_from_map(m) -> Dictionary:
 		elif o.id == 31:
 			# (the editor's x, y run 2..0 left to right; the map's 0..2)
 			ghost.append(_with_nsv([int(max(0, o.ms + off)), stepify(2.0 - float(o.x), 0.0001), stepify(2.0 - float(o.y), 0.0001)], o))
+		elif o.id == 33:
+			# (the editor keeps how long it stays as the object's duration)
+			var ast: Dictionary = o.lstyle.duplicate() if o.lstyle is Dictionary else {}
+			ast["dur"] = int(o.duration)
+			arrows.append([int(max(0, o.ms + off)), clean_arrow(ast)])
 	# (while the map is edited its ghost notes are notes: SSQEMap.ghosts_out)
 	var note_sv := []
 	for n in m.notes.items:
@@ -124,7 +153,8 @@ static func extras_from_map(m) -> Dictionary:
 	sv.sort_custom(_ByMs, "less")
 	ghost.sort_custom(_ByMs, "less")
 	note_sv.sort_custom(_ByMs, "less")
-	if lyrics.empty() and sv.empty() and ghost.empty() and note_sv.empty():
+	arrows.sort_custom(_ByMs, "less")
+	if lyrics.empty() and sv.empty() and ghost.empty() and note_sv.empty() and arrows.empty():
 		return {}
 	var out := {"version": VERSION}
 	if not lyrics.empty():
@@ -135,6 +165,8 @@ static func extras_from_map(m) -> Dictionary:
 		out["ghost"] = ghost
 	if not note_sv.empty():
 		out["note_sv"] = note_sv
+	if not arrows.empty():
+		out["arrows"] = arrows
 	return out
 
 # a ghost note's entry, with its own SV when it has one
@@ -160,6 +192,8 @@ static func add_to_map(m, extras: Dictionary):
 	# (put on their notes when the map is opened: SSQEMap.ghosts_to_notes)
 	for p in note_svs_of(extras):
 		m.special_objects.add(SSQEMap.note_sv(2.0 - float(p[1]), 2.0 - float(p[2]), int(p[0]) - off, float(p[3])))
+	for a in arrows_of(extras):
+		m.special_objects.add(SSQEMap.arrow(int(a[0]) - off, a[1]))
 	m.special_objects.sort()
 
 class _ByMs:
@@ -225,6 +259,80 @@ static func note_svs_of(extras) -> Array:
 			break
 	out.sort_custom(_ByMs, "less")
 	return out
+
+# [[ms, {arrow: every part}], ...] from the extras (checked), in time order
+static func arrows_of(extras) -> Array:
+	var out := []
+	if not (extras is Dictionary) or not (extras.get("arrows") is Array):
+		return out
+	for a in extras.arrows:
+		if a is Array and a.size() >= 1 and (a[0] is float or a[0] is int):
+			out.append([float(a[0]), full_arrow(clean_arrow(a[1] if a.size() > 1 else {}))])
+		if out.size() >= MAX_ARROWS:
+			break
+	out.sort_custom(_ByMs, "less")
+	return out
+
+# an arrow with only what differs from the defaults (checked, numbers in their range)
+static func clean_arrow(st) -> Dictionary:
+	var out := {}
+	if not (st is Dictionary):
+		return out
+	for k in st:
+		if not ARROW_DEFAULTS.has(k):
+			continue
+		var d = ARROW_DEFAULTS[k]
+		var v = st[k]
+		if ARROW_RANGES.has(k):
+			if not (v is float or v is int):
+				continue
+			var r: Array = ARROW_RANGES[k]
+			var f: float = clamp(float(v), float(r[0]), float(r[1]))
+			v = int(round(f)) if r[2] else stepify(f, 0.001)
+			if float(v) == float(d):
+				continue
+		else:
+			v = String(v).lstrip("#").to_lower()
+			if not v.is_valid_html_color() or v == d:
+				continue
+		out[k] = v
+	return out
+
+static func full_arrow(st) -> Dictionary:
+	var out: Dictionary = ARROW_DEFAULTS.duplicate()
+	if st is Dictionary:
+		for k in st:
+			if out.has(k):
+				out[k] = st[k]
+	return out
+
+# how much an arrow ([ms, full_arrow]) shows at a time: 0 (not there) .. 1
+static func arrow_alpha(a: Array, ms: float) -> float:
+	var t: float = ms - float(a[0])
+	if t < 0.0:
+		return 0.0
+	var st: Dictionary = a[1]
+	var fade: float = float(st.fade)
+	var dur: float = float(st.dur)
+	var al := 1.0
+	if fade > 0.0:
+		al = min(1.0, t / fade)
+	if dur > 0.0:
+		if t >= dur:
+			return 0.0
+		if fade > 0.0:
+			al = min(al, (dur - t) / fade)
+	return clamp(al, 0.0, 1.0)
+
+# the arrow's outline as points: 1 long, its middle at 0, pointing right (+x)
+static func arrow_shape() -> PoolVector2Array:
+	return PoolVector2Array([Vector2(-0.5, -0.085), Vector2(0.08, -0.085), Vector2(0.08, -0.26), Vector2(0.5, 0.0),
+		Vector2(0.08, 0.26), Vector2(0.08, 0.085), Vector2(-0.5, 0.085)])
+
+# the same shape grown by its outline (w: how much, in the same units)
+static func arrow_outline_shape(w: float) -> PoolVector2Array:
+	var grown: Array = Geometry.offset_polygon_2d(arrow_shape(), w, Geometry.JOIN_MITER)
+	return grown[0] if not grown.empty() else arrow_shape()
 
 # a note's own SV: 0.1 to 10 (never 0: a note that never came would never be seen)
 static func note_sv_value(v) -> float:

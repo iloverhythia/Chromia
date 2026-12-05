@@ -469,6 +469,13 @@ func _draw_object_icon(o, c: Vector2, r: float, color: Color):
 		15: # lyric: "T"
 			draw_line(c + Vector2(-r * 0.6, -r * 0.6), c + Vector2(r * 0.6, -r * 0.6), color, 2, true)
 			draw_line(c + Vector2(0, -r * 0.6), c + Vector2(0, r * 0.7), color, 2, true)
+		33: # arrow: one, pointing its way
+			var ra: float = -deg2rad(float(o.lstyle.get("rot", 0.0)))
+			var ad := Vector2(cos(ra), sin(ra))
+			var ap := Vector2(-ad.y, ad.x)
+			draw_line(c - ad * r * 0.7, c + ad * r * 0.7, color, 2, true)
+			draw_line(c + ad * r * 0.7, c + ad * r * 0.2 + ap * r * 0.45, color, 2, true)
+			draw_line(c + ad * r * 0.7, c + ad * r * 0.2 - ap * r * 0.45, color, 2, true)
 		30: # SV: ">>" (faster) or "<<" (slower), "||" stopped
 			var w := r * 0.35
 			if float(o.mult) <= 0.0:
