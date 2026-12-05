@@ -65,7 +65,37 @@ var notes_label: Label
 var sr_label: Label
 var replace_id_box: LineEdit
 var lyric_box: LineEdit
+# Chromia: Extra Objects > SV, what the next SV is (or the selected ones become)
+var sv_mult := 1.0
+var sv_dur := 0
+var sv_style := 0
+var sv_dir := 0
+var sv_create: Button
+var note_sv := 1.0 # (Extra Objects > Note SV's box)
+var note_sv_count: Label
+var last_selected_sv = null
+# Chromia: Extra Objects > Arrows, what the next arrow is (or the selected ones become)
+var arrow_dur := 2000
+var arrow_fade := 150
+var arrow_x := 0.0
+var arrow_y := 0.0
+var arrow_rot := 0.0
+var arrow_size := 1.0
+var arrow_color := "ffffffff"
+var arrow_color_box: LineEdit
+var arrow_create: Button
+var last_selected_arrow = null
+# (each box and the arrow part it changes)
+const ARROW_PARTS := {"arrowDur": "dur", "arrowFade": "fade", "arrowX": "x", "arrowY": "y", "arrowRot": "rot", "arrowSize": "size", "arrowColor": "color"}
 var gfx_lyric_box: LineEdit # (GRAPHICS > Lyrics: Chromia's lyrics in the main panel)
+# PATTERNS has two pages (it ran past the bottom of the screen): the nodes of
+# page 2 (the rest are page 1). Page 2 only for Chromia maps (its tools are theirs)
+var patterns_page := 1
+var _page2 := {}
+func _p2(n):
+	_page2[n] = true
+	return n
+
 var _chromia_nodes := [] # (GRAPHICS > Lyrics: shown for Chromia maps, chromia_map())
 
 # a Chromia map (made as one, opened from a .chrm, or with lyrics): its own tools show
@@ -177,8 +207,18 @@ func _number_box(x: float, y: float, w: float, h: float, ts: float, key: String,
 		_add(b, x + w - aw, y + it[2], aw, h / 2, ts * 0.45, group)
 	return e
 
+var ghost_button: Button = null
+func _toggle_ghost_placing():
+	ed.ghost_placing = not ed.ghost_placing
+	ghost_button.text = "GHOST NOTES: ON" if ed.ghost_placing else "GHOST NOTES: OFF"
+	ed.toast("NEW NOTES ARE GHOST NOTES" if ed.ghost_placing else "NEW NOTES ARE REAL NOTES")
+
+func _toggle_selected_ghost():
+	ed.toggle_selected_ghost()
+
 func _bump(key: String, d: float, minv: float, maxv: float):
 	set_value(key, clamp(float(get_value(key)) + d, minv, maxv))
+	_sv_value_changed(key)
 	refresh_values()
 
 func _slider(x: float, y: float, w: float, h: float, key: String, maxv: float, step: float, def: float, group := "", reverse := false):
@@ -246,13 +286,20 @@ func _on_numeric_entered(_t, e: LineEdit, key: String, is_float: bool):
 	e.release_focus()
 
 func _on_numeric_left(e: LineEdit, key: String, is_float: bool):
-	var t := e.text.strip_edges()
+	# (a decimal comma, "1,5", and a unit typed after it, "1.5x" / "200 ms",
+	# are taken: they used to be dropped without a word, so a box like SV's
+	# Speed seemed not to take typing at all)
+	var t := e.text.strip_edges().replace(",", ".")
+	while t.length() > 0 and not (t[t.length() - 1] in "0123456789."):
+		t = t.left(t.length() - 1).strip_edges()
 	if t.is_valid_float() or t.is_valid_integer():
 		var v := float(t)
 		for it in items:
 			if it.node == e and it.bind.has("min"):
 				v = clamp(v, it.bind.min, it.bind.max)
 		set_value(key, v if is_float else int(v))
+		_sv_value_changed(key)
+	call_deferred("refresh_values") # (what was taken, shown in the box)
 
 func _on_number_box(v: float, key: String):
 	if _refreshing:
@@ -266,6 +313,27 @@ func _on_dropdown(i: int, key: String, options: Array):
 	if _refreshing:
 		return
 	set_value(key, options[i])
+	_sv_value_changed(key)
+
+# Extra Objects > SV: a value changed in its boxes changes the selected SVs
+# too, at once (one undo step each change; with none selected it's what the
+# next SV is made with)
+func _sv_value_changed(key: String):
+	if ARROW_PARTS.has(key):
+		_arrow_changed(key)
+		return
+	if key == "noteSv" and ed.map != null and not ed.map.notes.selected.empty():
+		ed.set_selected_note_sv(note_sv)
+		return
+	if not (key in ["svMult", "svDuration", "svStyle", "svDirection"]) or ed.map == null:
+		return
+	var sel := []
+	for o in ed.map.special_objects.selected:
+		if o.id == SSQEMap.OBJ_SV:
+			sel.append(o)
+	if sel.empty():
+		return
+	ed.map.special_objects.edit("EDIT SV", sel, self, "_edit_sv", [sv_mult, sv_dur, sv_style, sv_dir])
 
 # --- custom values
 func get_exportOffset():
@@ -389,6 +457,59 @@ func get_easingOn():
 func set_easingOn(v):
 	easing_on = bool(v)
 
+func get_noteSv():
+	return note_sv
+func set_noteSv(v):
+	note_sv = clamp(stepify(float(v), 0.001), SSQEMap.NOTE_SV_MIN, SSQEMap.NOTE_SV_MAX)
+
+func get_svMult():
+	return sv_mult
+func set_svMult(v):
+	sv_mult = clamp(stepify(float(v), 0.001), 0.0, 10.0)
+func get_svDuration():
+	return sv_dur
+func set_svDuration(v):
+	sv_dur = int(clamp(round(float(v)), 0, 600000))
+func get_svStyle():
+	return SSQEMap.EASING_STYLES[sv_style]
+func set_svStyle(v):
+	sv_style = max(0, SSQEMap.EASING_STYLES.find(SSQEMap.ss(v)))
+func get_svDirection():
+	return SSQEMap.EASING_DIRECTIONS[sv_dir]
+func set_svDirection(v):
+	sv_dir = max(0, SSQEMap.EASING_DIRECTIONS.find(SSQEMap.ss(v)))
+
+func get_arrowDur():
+	return arrow_dur
+func set_arrowDur(v):
+	arrow_dur = int(clamp(round(float(v)), 0, 600000))
+func get_arrowFade():
+	return arrow_fade
+func set_arrowFade(v):
+	arrow_fade = int(clamp(round(float(v)), 0, 20000))
+func get_arrowX():
+	return arrow_x
+func set_arrowX(v):
+	arrow_x = clamp(stepify(float(v), 0.001), -4.0, 4.0)
+func get_arrowY():
+	return arrow_y
+func set_arrowY(v):
+	arrow_y = clamp(stepify(float(v), 0.001), -4.0, 4.0)
+func get_arrowRot():
+	return arrow_rot
+func set_arrowRot(v):
+	arrow_rot = clamp(stepify(float(v), 0.001), -720.0, 720.0)
+func get_arrowSize():
+	return arrow_size
+func set_arrowSize(v):
+	arrow_size = clamp(stepify(float(v), 0.001), 0.05, 8.0)
+func get_arrowColor():
+	return arrow_color
+func set_arrowColor(v):
+	var c := SSQEMap.ss(v).strip_edges().lstrip("#").to_lower()
+	if c.is_valid_html_color():
+		arrow_color = Color(c).to_html(true)
+
 func get_easingStyle():
 	return SSQEMap.EASING_STYLES[easing_style]
 func set_easingStyle(v):
@@ -426,7 +547,7 @@ func build():
 		for side in ["left", "right"]:
 			var bg := Panel.new()
 			var sb := StyleBoxFlat.new()
-			sb.bg_color = Color(0.075, 0.065, 0.11, 0.97)
+			sb.bg_color = Color(0.075, 0.065, 0.11, 1.0) # (solid: what it lies over would read through it)
 			sb.border_color = Color(0.78, 0.62, 1.0, 0.45)
 			sb.set_border_width_all(2)
 			sb.set_corner_radius_all(10)
@@ -487,6 +608,9 @@ func build():
 	_btn(X + 110, Y + 110, 100, 40, "ROTATE", 27, "_rotate", [], g)
 	_number_box(X + 0, Y + 190, 100, 40, 31, "s:scaleBy", 5, g)
 	_btn(X + 110, Y + 190, 100, 40, "SCALE", 27, "_scale", [], g)
+	_btn(X + 220, Y + 190, 140, 40, "SCALE TIME", 27, "_scale_time", [], g)
+	# the selected notes spread out between two times: even, exponential or eased (SSQEDialogs.space_notes)
+	_btn(X + 220, Y + 110, 140, 40, "SPACE NOTES", 27, "_space_notes", [], g)
 	_check(X + 0, Y + 250, "Apply Rotate/Scale on Paste", 27, "s:applyOnPaste", g, 370)
 	_check(X + 0, Y + 290, "Clamp Rotate/Scale in Bounds", 27, "s:clampSR", g, 370)
 	_check(X + 0, Y + 330, "Paste Reversed", 27, "s:pasteReversed", g, 370)
@@ -496,6 +620,19 @@ func build():
 	_check(X + 0, Y + 490, "Curve Bezier", 27, "s:curveBezier", g, 370)
 	_number_box(X + 0, Y + 560, 100, 40, 27, "s:bezierDivisor", 1, g, 1)
 	_btn(X + 110, Y + 560, 100, 40, "DRAW", 27, "_kb", ["drawBezier"], g)
+	_chromia_nodes.append(_btn(X + 220, Y + 560, 140, 40, "PAGE 2 >", 27, "_patterns_page", [2], g))
+	# --- page 2
+	_p2(_label(X + 0, Y + 20, 360, 30, "Patterns: page 2", 30, g, false))
+	_p2(_btn(X + 370, Y + 20, 175, 40, "< PAGE 1", 27, "_patterns_page", [1], g))
+	# Chromia's ghost notes: notes that look real in the game but are never
+	# judged or counted. Placed like notes while this is on; the selected
+	# notes made ghosts (or real again)
+	_p2(_label(X + 0, Y + 80, 545, 30, "Ghost Notes", 30, g, false))
+	ghost_button = _p2(_btn(X + 0, Y + 120, 265, 40, "GHOST NOTES: OFF", 26, "_toggle_ghost_placing", [], g))
+	_p2(_btn(X + 280, Y + 120, 265, 40, "MAKE GHOST / REAL", 26, "_toggle_selected_ghost", [], g))
+	var gh_help: Label = _p2(_label(X + 0, Y + 170, 545, 100, "Ghost notes look like real notes in the game, but they're never hit, missed or counted. With GHOST NOTES on, the notes you place are ghost notes. MAKE GHOST / REAL switches the selected notes.", 22, g, false))
+	gh_help.valign = Label.VALIGN_TOP
+	gh_help.autowrap = true
 	_label(X + 0, Y + 80, 175, 30, "Rotate by Degrees:", 30, g, false)
 	_label(X + 0, Y + 160, 100, 30, "Scale by Percent:", 30, g, false)
 	_label(X + 0, Y + 530, 100, 30, "Draw Bezier with Divisor:", 30, g, false)
@@ -595,9 +732,12 @@ func build():
 	_btn(X + 0, Y + 540, 195, 36, "CREATE", 26, "_create_gfx_lyric", [], g)
 	_btn(X + 205, Y + 540, 195, 36, "ON TIMELINE", 26, "_lyrics_on_timeline", [], g)
 	# (the song's timed lyrics from the internet: SSQEDialogs.auto_lyrics)
-	_btn(X + 0, Y + 584, 400, 36, "AUTO LYRICS", 26, "_auto_lyrics", [], g)
-	var lyr_help := _label(X + 0, Y + 628, 400, 60, "\"-\" in front: a new line   \"-\" at the end: joins the next one   empty: clears the line", 19, g, false)
-	lyr_help.autowrap = true
+	_btn(X + 0, Y + 584, 195, 36, "AUTO LYRICS", 26, "_auto_lyrics", [], g)
+	# (where the line is, its turn, size, font, colors, how long it stays, how it pops in: SSQEDialogs.lyric_style)
+	_btn(X + 205, Y + 584, 195, 36, "TEXTBOX", 26, "_lyric_style", [], g)
+	gfx_lyric_box.hint_tooltip = "\"-\" in front: a new line   \"-\" at the end: joins the next one   empty: clears the line"
+	# SV: how fast the notes come, changing over the song (SSQEDialogs.sv_editor)
+	_btn(X + 0, Y + 628, 400, 36, "SCROLL SPEED (SV)", 26, "_open_sv_window", [], g)
 	for i in range(n_chromia, items.size()):
 		_chromia_nodes.append(items[i].node)
 
@@ -618,9 +758,56 @@ func build():
 
 	# ------------------------------------------------ extra objects
 	g = "special"
-	for it in [["Beats", 0], ["Mines", 40], ["Glides", 80], ["Lyrics", 120], ["Fevers", 160], ["Modify Notes", 668]]:
-		# (Lyrics also for Chromia: they show in its songs, saved in .chrm maps)
-		special_buttons[it[0]] = _btn(10, 232 + it[1], 150, 30, it[0], 26, "_on_special_mode", [it[0]], "special_lyrics" if it[0] == "Lyrics" else "special_nova")
+	for it in [["Beats", 0], ["Mines", 40], ["Glides", 80], ["Lyrics", 120], ["Fevers", 160], ["SV", 200], ["Note SV", 240], ["Arrows", 280], ["Modify Notes", 668]]:
+		# (Lyrics also for Chromia: they show in its songs, saved in .chrm maps;
+		# SV only for Chromia. Ghost notes are notes: PATTERNS > GHOST NOTES)
+		special_buttons[it[0]] = _btn(10, 232 + it[1], 150, 30, it[0], 26, "_on_special_mode", [it[0]], "special_lyrics" if it[0] == "Lyrics" else ("special_chromia" if it[0] in ["SV", "Note SV", "Arrows"] else "special_nova"))
+	# Chromia's SV (scroll speed, as in osu!mania): from a time on the notes come
+	# this much faster or slower, eased over a time if you like. Placed at the
+	# song's position (or the grid's middle key); selected ones are changed.
+	_label(175, 232, 370, 30, "SCROLL SPEED (SV)", 26, "svnav", true, "color2")
+	_label(175, 272, 165, 30, "Speed (x)", 24, "svnav", false)
+	_number_box(345, 272, 200, 30, 26, "svMult", 0.05, "svnav", 0.0, 10.0)
+	_label(175, 312, 165, 30, "Ease over (ms)", 24, "svnav", false)
+	_number_box(345, 312, 200, 30, 26, "svDuration", 50, "svnav", 0.0, 600000.0)
+	_dropdown(175, 352, 370, 30, 26, SSQEMap.EASING_STYLES, "svStyle", "svnav", "Easing: ")
+	_dropdown(175, 392, 370, 30, 26, SSQEMap.EASING_DIRECTIONS, "svDirection", "svnav", "Direction: ")
+	sv_create = _btn(175, 432, 370, 30, "CREATE AT CURSOR", 26, "_create_sv", [], "svnav")
+	_btn(175, 472, 370, 30, "SV EDITOR: GRAPH AND PATTERNS", 26, "_open_sv_window", [], "svnav")
+	var sv_help := _label(175, 512, 370, 150, "1 = normal speed, 2 = twice as fast, 0.5 = half, 0 = the notes stop.\nOnly how the notes are drawn changes: when to hit them stays the same.\nThe grid's middle key places one too. The green line over the track is the speed.", 20, "svnav", false)
+	sv_help.valign = Label.VALIGN_TOP
+	sv_help.autowrap = true
+	# Chromia: a note's own SV. Select notes on the grid or the track, then set
+	# how fast each comes (changing the box changes the selected ones at once)
+	_label(175, 232, 370, 30, "NOTE SPEED (SV)", 26, "notesvnav", true, "color2")
+	note_sv_count = _label(175, 272, 370, 30, "", 22, "notesvnav", true)
+	_label(175, 312, 165, 30, "Speed (x)", 24, "notesvnav", false)
+	_number_box(345, 312, 200, 30, 26, "noteSv", 0.05, "notesvnav", SSQEMap.NOTE_SV_MIN, SSQEMap.NOTE_SV_MAX)
+	_btn(175, 352, 370, 30, "SET FOR SELECTED NOTES", 26, "_apply_note_sv", [], "notesvnav")
+	_btn(175, 392, 370, 30, "BACK TO 1 (AS THE MAP'S SV)", 26, "_reset_note_sv", [], "notesvnav")
+	var nsv_help := _label(175, 432, 370, 170, "Only the selected notes come this much faster or slower (on top of the map's SV): 2 = twice as fast, 0.5 = half. They're still hit at their time.\nNotes with their own speed show it in their corner.", 20, "notesvnav", false)
+	nsv_help.valign = Label.VALIGN_TOP
+	nsv_help.autowrap = true
+	# Chromia: arrows on the screen. Placed at the song's position with these
+	# boxes (the grid's keys: pointing toward the key); selected ones are changed
+	_label(175, 232, 370, 30, "ARROWS", 26, "arrownav", true, "color2")
+	var ay := 272
+	for row in [["Stays (ms)", "arrowDur", 100, 0.0, 600000.0], ["Fade (ms)", "arrowFade", 50, 0.0, 20000.0],
+			["X", "arrowX", 0.05, -4.0, 4.0], ["Y", "arrowY", 0.05, -4.0, 4.0],
+			["Points (deg)", "arrowRot", 15, -720.0, 720.0], ["Size", "arrowSize", 0.1, 0.05, 8.0]]:
+		_label(175, ay, 165, 30, row[0], 24, "arrownav", false)
+		_number_box(345, ay, 200, 30, 26, row[1], row[2], "arrownav", row[3], row[4])
+		ay += 40
+	_label(175, ay, 165, 30, "Color", 24, "arrownav", false)
+	arrow_color_box = _textbox(345, ay, 200, 30, 24, "arrownav")
+	arrow_color_box.placeholder_text = "ffffff"
+	arrow_color_box.text = "ffffff"
+	arrow_color_box.connect("text_entered", self, "_on_arrow_color")
+	arrow_color_box.connect("focus_exited", self, "_on_arrow_color", [""])
+	arrow_create = _btn(175, ay + 40, 370, 30, "CREATE AT CURSOR", 26, "_create_arrow", [], "arrownav")
+	var ar_help := _label(175, ay + 80, 370, 230, "The grid's keys place one at X / Y pointing toward the key (the middle key: as Points says).\nPoints: 0 right, 90 up, 180 left, -90 down. X / Y: -1 to 1 across the grid.\nStays 0: until the song ends. Drag its end on the track to change it.\nColor: like ffffff or ff0000.", 20, "arrownav", false)
+	ar_help.valign = Label.VALIGN_TOP
+	ar_help.autowrap = true
 	lyric_box = _textbox(175, 232, 370, 30, 26, "lyric")
 	lyric_box.connect("text_entered", self, "_on_lyric_entered")
 	_check(175, 232 + 40, "Fade In", 26, "lyricFadeIn", "lyric", 545)
@@ -632,7 +819,10 @@ func build():
 	_dropdown(175, 232 + 80, 370, 30, 26, ["In", "Out"], "easingDirection", "notenav", "Easing Direction: ")
 	_dropdown(175, 232 + 40, 370, 30, 26, SSQEMap.EASING_STYLES, "easingStyle", "notenav", "Easing Style: ")
 	_btn(175, 232 + 160, 370, 30, "Apply Modifications", 26, "_apply_note_mods", [], "notenav")
-	var gs := _btn(10, 946, 545, 50, "", 31, "_cycle_game", [], "special")
+	var gs := _btn(10, 946, 175, 50, "", 24, "_cycle_game", [], "special")
+	# (the PLAYTEST button's place is the game switch's here: playing is still one click)
+	_btn(195, 946, 175, 50, "PLAY FROM START", 24, "_playtest", [true], "special")
+	_btn(380, 946, 175, 50, "PLAY HERE", 24, "_playtest", [false], "special")
 	gs.set_meta("game_switch", true)
 	_btn(10, 172, 545, 50, "CLOSE EXTRA OBJECTS", 31, "_set_special", [false], "special")
 	lyric_preview = _label(0, 860, 1920, 56, "", 48, "lyricpreview", true, "color2")
@@ -691,11 +881,49 @@ func build():
 		var tw := (790.0 - 6 * (per - 1)) / per
 		for i in range(acts.size()):
 			var b := _btn(565 + (i % per) * (tw + 6), 890 + (i / per) * 56, tw, 50, acts[i][0], 20, "_kb", [acts[i][1]], "touch")
+			items[items.size() - 1]["act"] = acts[i][1]
 			touch_bar.append(b)
 			if acts[i][1] in ["t:range", "t:ctrl", "t:shift"]:
 				_hold_buttons[acts[i][1]] = b
+	if touch_layout():
+		_build_portrait()
 	_update_nav_text()
 	refresh_values()
+
+# a phone held upright (P_* below): the nine keys that place notes, as on a
+# keyboard (top row for the grid's top row), the beat divisor next to its
+# buttons, and a button that brings back the Extra Objects panel
+var p_keys := []
+var p_div_label: Label
+var p_objects: Button
+var p_objects_open := true
+func _build_portrait():
+	var gk = ed.s.get("gridKeys", SSQESettings.GRID_KEYS)
+	for i in 9:
+		var name := ""
+		if gk is Array and i < gk.size():
+			name = OS.get_scancode_string(int(gk[i])) if typeof(gk[i]) in [TYPE_INT, TYPE_REAL] else str(gk[i])
+		var b := _btn(0, 0, 10, 10, name.to_upper(), 60, "_kb", ["gridKey%d|%d" % [i % 3, i / 3]], "portrait")
+		p_keys.append(b)
+	p_div_label = _label(0, 0, 10, 10, "", 40, "portrait", true, "color2")
+	p_objects = _btn(0, 0, 10, 10, "PANEL", 31, "_toggle_objects_panel", [], "portrait_special")
+
+# upright the menu behind the editor is squeezed into a third of its width:
+# it is covered (sideways it shows through, dimmed); the zoom number stands in
+# the middle of its place between its two buttons
+func _portrait_look():
+	if background == null:
+		return
+	var port: bool = ed.portrait
+	if port:
+		background.color = Color(0.055, 0.05, 0.075, 1.0)
+	if zoom_value_label != null:
+		zoom_value_label.align = Label.ALIGN_CENTER if port else Label.ALIGN_LEFT
+		zoom_value_label.valign = Label.VALIGN_CENTER if port else Label.VALIGN_TOP
+
+func _toggle_objects_panel():
+	p_objects_open = not p_objects_open
+	layout()
 
 func on_map_opened():
 	if replace_id_box:
@@ -709,9 +937,13 @@ func on_map_opened():
 func layout():
 	var mn: float = min(ed.wd, ed.hd)
 	var touch := touch_layout()
+	var port: bool = touch and ed.portrait
+	if touch:
+		_portrait_look()
 	for it in items:
 		var n: Control = it.node
-		var g: Array = _touch_geom(it) if touch else [it.x, it.y, it.w, it.h, it.ts]
+		var g: Array = _portrait_geom(it) if port else (_touch_geom(it) if touch else [it.x, it.y, it.w, it.h, it.ts])
+		it["p_hide"] = port and g[2] <= 0
 		var r: Rect2 = ed.stage_rect(g[0], g[1], g[2], g[3], it.stretch)
 		n.rect_position = r.position
 		n.rect_size = r.size
@@ -745,7 +977,7 @@ func _raise_drawers():
 				it.node.raise()
 	for it in items:
 		var g: String = it.group
-		if (g in LEFT_NAVS or g in RIGHT_NAVS or g in ["special_nova", "lyric", "notenav"]) and it.node.visible:
+		if (g in LEFT_NAVS or g in RIGHT_NAVS or g in ["special_nova", "lyric", "notenav", "svnav", "arrownav"]) and it.node.visible:
 			it.node.raise()
 	if ed.dialogs:
 		ed.dialogs.raise()
@@ -795,7 +1027,7 @@ func _touch_geom(it: Dictionary) -> Array:
 	var n = it.node
 	var g: String = it.group
 	# the panels' own controls: in their drawer
-	if g in LEFT_NAVS or g in ["special_nova", "lyric", "notenav"]:
+	if g in LEFT_NAVS or g in ["special_nova", "lyric", "notenav", "svnav", "arrownav"]:
 		var d: Array = _drawer(g if g in LEFT_NAVS else "special", false)
 		return [d[0] + (it.x - 10.0) * d[2], d[1] + (it.y - 232.0) * d[2], it.w * d[2], it.h * d[2], it.ts * d[2]]
 	if g in RIGHT_NAVS:
@@ -861,6 +1093,156 @@ func _touch_geom(it: Dictionary) -> Array:
 		return [1680.0 + (it.x - 1772.0) * sx, 520.0 + (it.y - 720.0) * sy, it.w * sx, it.h * (sy if it.h > 60 else 1.3), it.ts * 1.3]
 	return [it.x, it.y, it.w, it.h, it.ts]
 
+# ------------------------------------------------------------------ phones, upright
+# The same controls again on a stage of 1080 x 1920 (SSQEEditor._layout):
+#   a row of buttons on top (back, settings, copy map data, save);
+#   the track under it, then the beat divisor and zoom;
+#   the grid in the middle with the editing shortcuts in a column on its left
+#   and the volumes on its right;
+#   nine keys under the grid that place a note at the cursor, as the
+#   keyboard's do; then scrolling and the held modifiers, the panels' tabs,
+#   and the timeline with play and speed at the bottom.
+#   A panel opens over the grid, nearly twice its size, and closes with its tab.
+const P_W := 1080.0
+const P_H := 1920.0
+const P_M := 12.0 # the margin at the sides
+const P_TOP_Y := 10.0
+const P_TOP_H := 90.0
+const P_TRACK_Y := 108.0
+const P_TRACK_H := 130.0 # (the track is two of these high)
+const P_ROW_Y := 378.0
+const P_ROW_H := 86.0
+const P_GRID_Y := 474.0
+const P_GRID := 580.0
+const P_PAD_Y := 1096.0
+const P_PAD_H := 114.0
+const P_MODE_Y := 1466.0
+const P_TABS_Y := 1562.0
+const P_TL_Y := 1660.0
+const P_TL_H := 100.0
+const P_TEMPO_Y := 1770.0
+const P_TEMPO_H := 80.0
+const P_LEFT := ["undo", "redo", "copy", "cut", "paste", "delete"]
+
+# n of `count` buttons in a row between the margins: [x, w]
+func _p_cell(i: int, count: int, gap := 8.0) -> Array:
+	var w: float = (P_W - 2 * P_M - gap * (count - 1)) / count
+	return [P_M + i * (w + gap), w]
+
+func _p_drawer(panel: String) -> Array:
+	var tall: float = float(T_BOTTOM.get(panel, 900)) - 232.0
+	var bottom: float = P_TABS_Y - 12.0
+	var k: float = (P_W - 2 * P_M - 28.0) / 545.0
+	if tall * k + 28.0 > bottom - 24.0:
+		k = (bottom - 24.0 - 28.0) / tall
+	var w: float = 545.0 * k
+	return [(P_W - w) / 2.0, bottom - 14.0 - tall * k, k]
+
+func _portrait_geom(it: Dictionary) -> Array:
+	var n = it.node
+	var g: String = it.group
+	# the panels' own controls: in the drawer over the grid
+	if g in LEFT_NAVS or g in ["special_nova", "special_lyrics", "special_chromia", "lyric", "notenav", "svnav", "arrownav"]:
+		var d: Array = _p_drawer(g if g in LEFT_NAVS else "special")
+		return [d[0] + (it.x - 10.0) * d[2], d[1] + (it.y - 232.0) * d[2], it.w * d[2], it.h * d[2], it.ts * d[2]]
+	if g in RIGHT_NAVS:
+		var d2: Array = _p_drawer(g)
+		return [d2[0] + (it.x - 1365.0) * d2[2], d2[1] + (it.y - 232.0) * d2[2], it.w * d2[2], it.h * d2[2], it.ts * d2[2]]
+	if g == "drawer_left" or g == "drawer_right":
+		var open: String = right_nav if g == "drawer_right" else ("special" if special_on else left_nav)
+		var d3: Array = _p_drawer(open)
+		var tall: float = (float(T_BOTTOM.get(open, 900)) - 232.0) * d3[2]
+		return [d3[0] - 14.0, d3[1] - 14.0, 545.0 * d3[2] + 28.0, tall + 28.0, 0]
+	if n == background or n == fever_preview:
+		return [0, -300, P_W, P_H + 600, 0] # (behind the notch and the home bar too)
+	# the tabs: the seven panels in a row (Extra Objects: its own three take the left four places)
+	var tabs: Array = LEFT_NAVS + RIGHT_NAVS
+	for i in tabs.size():
+		if nav_buttons.get(tabs[i]) == n:
+			var c: Array = _p_cell(i, tabs.size(), 6.0)
+			return [c[0], P_TABS_Y, c[1], P_ROW_H, 34.0]
+	if g == "special":
+		# (CLOSE EXTRA OBJECTS over two places, the game's name in the third)
+		var close: bool = it.y < 500
+		var c2: Array = _p_cell(0 if close else 2, 7, 6.0)
+		return [c2[0], P_TABS_Y, c2[1] * 2 + 6.0 if close else c2[1], P_ROW_H, 30.0]
+	if n == p_objects:
+		var c3: Array = _p_cell(3, 7, 6.0)
+		return [c3[0], P_TABS_Y, c3[1], P_ROW_H, 30.0]
+	# the top row
+	var top := [back_button, settings_button, copy_button]
+	if n in top:
+		var c4: Array = _p_cell(top.find(n), 4)
+		return [c4[0], P_TOP_Y, c4[1], P_TOP_H, 34.0]
+	# the nine keys
+	var ki: int = p_keys.find(n)
+	if ki != -1:
+		var c5: Array = _p_cell(ki % 3, 3, 9.0)
+		return [c5[0], P_PAD_Y + (ki / 3) * (P_PAD_H + 9.0), c5[1], P_PAD_H, 64.0]
+	if n == p_div_label:
+		return [166, P_ROW_Y, 200, P_ROW_H, 46.0]
+	if g == "touch":
+		var act: String = String(it.get("act", ""))
+		var side: float = (P_W - P_GRID) / 2.0 - P_M - 12.0 # (the columns beside the grid)
+		var li: int = P_LEFT.find(act)
+		if li != -1:
+			var sh: float = (P_GRID - 8.0 * (P_LEFT.size() - 1)) / P_LEFT.size()
+			return [P_M, P_GRID_Y + li * (sh + 8.0), side, sh, 34.0]
+		match act:
+			"save":
+				var c6: Array = _p_cell(3, 4)
+				return [c6[0], P_TOP_Y, c6[1], P_TOP_H, 34.0]
+			"selectAll":
+				return [P_W - P_M - side, P_GRID_Y + P_GRID - 180.0, side, 86.0, 30.0]
+			"t:deselect":
+				return [P_W - P_M - side, P_GRID_Y + P_GRID - 86.0, side, 86.0, 30.0]
+			"t:divDown":
+				return [P_M, P_ROW_Y, 150, P_ROW_H, 34.0]
+			"t:divUp":
+				return [370, P_ROW_Y, 150, P_ROW_H, 34.0]
+			"t:zoomOut":
+				return [560, P_ROW_Y, 150, P_ROW_H, 30.0]
+			"t:zoomIn":
+				return [918, P_ROW_Y, 150, P_ROW_H, 30.0]
+		var mi: int = ["t:back", "t:forward", "t:range", "t:ctrl", "t:shift"].find(act)
+		if mi != -1:
+			var c7: Array = _p_cell(mi, 5)
+			return [c7[0], P_MODE_Y, c7[1], P_ROW_H, 36.0]
+		return [0, 0, 0, 0, 0]
+	# the bottom: play, the timeline, the speed
+	if n == play_pause:
+		return [P_M, P_TL_Y, P_TL_H, P_TL_H, 0]
+	if n == ed.timeline:
+		return [P_M + P_TL_H + 8.0, P_TL_Y, P_W - 2 * P_M - P_TL_H - 8.0, P_TL_H, 0]
+	if n == current_ms_label:
+		return [P_M + P_TL_H + 12.0, P_TL_Y, 130, 34, 30]
+	if n == current_time_label:
+		return [P_M + P_TL_H + 12.0, P_TL_Y + P_TL_H - 36.0, 130, 34, 30]
+	if n == total_time_label:
+		return [P_W - P_M - 134.0, P_TL_Y + P_TL_H - 36.0, 130, 34, 30]
+	if n == notes_label:
+		return [P_M + P_TL_H + 8.0, P_TL_Y + P_TL_H - 36.0, P_W - 2 * P_M - P_TL_H - 8.0, 34, 32]
+	if n.has_meta("tempo"):
+		return [P_M, P_TEMPO_Y, P_W - 2 * P_M, P_TEMPO_H, 0]
+	if n == tempo_label:
+		return [P_M, P_TEMPO_Y + P_TEMPO_H - 38.0, P_W - 2 * P_M, 36, 32]
+	if n == toast_label:
+		return [0, P_TEMPO_Y + P_TEMPO_H + 4.0, P_W, 60, 42]
+	if n == click_mode_label:
+		return [(P_W - P_GRID) / 2.0, P_GRID_Y + P_GRID + 2.0, P_GRID, 36, 34]
+	if n == lyric_preview:
+		return [0, P_GRID_Y + P_GRID - 70.0, P_W, 60, 46]
+	if n == zoom_value_label:
+		return [714, P_ROW_Y, 200, P_ROW_H, 46.0]
+	# the two volume sliders with their icons and numbers: right of the grid
+	if g == "" and it.x >= 1780 and it.y >= 700 and it.y < 1010:
+		var side2: float = (P_W - P_GRID) / 2.0 - P_M - 12.0
+		var sx: float = side2 / 148.0
+		var sy: float = (P_GRID - 200.0) / 306.0
+		return [P_W - P_M - side2 + (it.x - 1772.0) * sx, P_GRID_Y + (it.y - 720.0) * sy, it.w * sx, it.h * (sy if it.h > 60 else 1.3), it.ts * 1.5]
+	# (anything else has no place upright: the "Zoom:" word, ...)
+	return [0, 0, 0, 0, 0]
+
 # Grid Zoom moves the buttons above and below the grid with it
 func _layout_grid_buttons():
 	var size := 300.0 * clamp(float(ed.s.gridZoom) / 100.0, 0.5, 2.0)
@@ -899,13 +1281,21 @@ func _group_visible(g: String) -> bool:
 		"special":
 			return special_on
 		"special_nova":
-			return special_on and SSQEMap.ss(ed.s.modchartGame) == "Novastra"
+			return special_on and SSQEMap.ss(ed.s.modchartGame) == "Novastra" and _objects_shown()
 		"special_lyrics":
-			return special_on and SSQEMap.ss(ed.s.modchartGame) in ["Novastra", "Chromia"]
+			return special_on and SSQEMap.ss(ed.s.modchartGame) in ["Novastra", "Chromia"] and _objects_shown()
+		"special_chromia":
+			return special_on and SSQEMap.ss(ed.s.modchartGame) == "Chromia" and _objects_shown()
+		"svnav":
+			return special_on and special_mode == "SV" and _objects_shown()
+		"arrownav":
+			return special_on and special_mode == "Arrows" and _objects_shown()
+		"notesvnav":
+			return special_on and special_mode == "Note SV" and _objects_shown()
 		"lyric":
-			return special_on and special_mode == "Lyrics"
+			return special_on and special_mode == "Lyrics" and _objects_shown()
 		"notenav":
-			return special_on and special_mode == "Modify Notes"
+			return special_on and special_mode == "Modify Notes" and _objects_shown()
 		"lyricpreview":
 			# (also on the main screen while the map has lyrics: GRAPHICS > Lyrics)
 			return (special_on and (special_mode == "Lyrics" or special_mode == "")) or (not special_on and _has_lyrics())
@@ -914,19 +1304,38 @@ func _group_visible(g: String) -> bool:
 		"touch":
 			return true
 		"drawer_left":
+			if ed.portrait and special_on:
+				return p_objects_open
 			return left_nav != "" or special_on
+		"portrait":
+			return ed.portrait
+		"portrait_special":
+			return ed.portrait and special_on
 		"drawer_right":
 			return right_nav != ""
 	return true
 
+# (upright, the Extra Objects panel lies over the grid: it can be put away, P_*)
+func _objects_shown() -> bool:
+	return not ed.portrait or p_objects_open
+
 func _apply_visibility():
 	for it in items:
 		var vis := _group_visible(it.group)
+		if it.get("p_hide", false) and ed.portrait:
+			vis = false
 		if it.node == qx_slider or it.node == qy_slider or it.node == qx_label or it.node == qy_label:
 			vis = vis and not ed.s.oldQuantumSnap
 		if vis and _chromia_nodes.has(it.node):
 			vis = chromia_map()
+		if vis and it.group == "PATTERNS":
+			var pg: int = patterns_page if chromia_map() else 1
+			vis = (pg == 2) == _page2.has(it.node)
 		it.node.visible = vis
+
+func _patterns_page(n: int):
+	patterns_page = n
+	_apply_visibility()
 
 func _update_nav_text():
 	for k in nav_buttons:
@@ -997,6 +1406,8 @@ func update():
 	click_mode_label.text = "Click: " + ("Select" if mode == "select" else "Place")
 	click_mode_label.visible = mode != "both"
 	beat_div_label.text = "Beat Divisor: " + SSQEMap.fmt(round(map.beat_divisor * 10) / 10 + 1)
+	if p_div_label != null:
+		p_div_label.text = "1/" + SSQEMap.fmt(round(map.beat_divisor * 10) / 10 + 1)
 	snapping_label.text = "Quantum Divisor: %d" % int(round(float(s.quantumSnapping) + 3))
 	qx_label.text = "Quantum X Offset: " + SSQEMap.fmt(round((float(s.quantumXOffset) - 1) * 100) / 100)
 	qy_label.text = "Quantum Y Offset: " + SSQEMap.fmt(round((float(s.quantumYOffset) - 1) * 100) / 100)
@@ -1038,7 +1449,7 @@ func update():
 		lyric_preview.visible = lp0
 		if lp0:
 			var r0: Array = ed.lyric_preview()
-			lyric_preview.text = r0[0]
+			lyric_preview.text = "" if chromia_map() else r0[0]
 			lyric_preview.modulate.a = r0[1]
 	if special_on:
 		var lp := _group_visible("lyricpreview")
@@ -1047,7 +1458,7 @@ func update():
 			var sel: Array = map.special_objects.selected
 			lyric_create.text = "EDIT" if sel.size() == 1 else "CREATE"
 			var r: Array = ed.lyric_preview()
-			lyric_preview.text = r[0]
+			lyric_preview.text = "" if chromia_map() else r[0]
 			lyric_preview.modulate.a = r[1]
 		var sl = null
 		if map.special_objects.selected.size() == 1 and map.special_objects.selected[0].id == 15:
@@ -1057,9 +1468,54 @@ func update():
 			lyric_fade_in = sl.fade_in
 			lyric_fade_out = sl.fade_out
 		ed.last_selected_lyric = sl
+		var ssv = null
+		var sv_sel := 0
+		for o in map.special_objects.selected:
+			if o.id == 30:
+				sv_sel += 1
+				ssv = o
+		if sv_sel != 1:
+			ssv = null
+		if ssv and ssv != last_selected_sv:
+			sv_mult = ssv.mult
+			sv_dur = ssv.duration
+			sv_style = ssv.style
+			sv_dir = ssv.direction
+			refresh_values()
+		last_selected_sv = ssv
+		var sar = null
+		var ar_sel := 0
+		for o in map.special_objects.selected:
+			if o.id == SSQEMap.OBJ_ARROW:
+				ar_sel += 1
+				sar = o
+		if ar_sel != 1:
+			sar = null
+		if sar and sar != last_selected_arrow:
+			var fa: Dictionary = load("res://scripts/content/ChromiaMap.gd").full_arrow(sar.lstyle)
+			arrow_dur = int(sar.duration)
+			arrow_fade = int(fa.fade)
+			arrow_x = float(fa.x)
+			arrow_y = float(fa.y)
+			arrow_rot = float(fa.rot)
+			arrow_size = float(fa.size)
+			arrow_color = String(fa.color)
+			_show_arrow_color()
+			refresh_values()
+		last_selected_arrow = sar
+		if arrow_create:
+			arrow_create.text = ("EDIT %d SELECTED" % ar_sel) if ar_sel > 0 else "CREATE AT CURSOR"
+		if sv_create:
+			sv_create.text = ("EDIT %d SELECTED" % sv_sel) if sv_sel > 0 else "CREATE AT CURSOR"
 		var sn = null
 		if map.object_mode == SSQEMap.OBJ_NOTE and not map.notes.selected.empty():
 			sn = map.notes.selected[0]
+		if special_mode == "Note SV" and note_sv_count:
+			var ns: int = map.notes.selected.size()
+			note_sv_count.text = ("%d NOTE%s SELECTED" % [ns, "" if ns == 1 else "S"]) if ns > 0 else "SELECT NOTES ON THE GRID OR TRACK"
+			if sn and sn != ed.last_selected_note:
+				note_sv = sn.nsv
+				refresh_values()
 		if sn and sn != ed.last_selected_note:
 			easing_on = sn.enable_easing
 			easing_style = sn.style
@@ -1076,6 +1532,7 @@ func update():
 		fever_preview.visible = false
 	# background
 	background.color = Color(30 / 255.0, 30 / 255.0, 30 / 255.0, _bg_opacity(s))
+	_portrait_look()
 	# toast
 	if toast_t > 0:
 		toast_t -= ed.get_process_delta_time()
@@ -1216,18 +1673,25 @@ func _set_special(on: bool):
 func on_special_changed(on: bool):
 	special_on = on
 	special_mode = ""
+	p_objects_open = true
 	_update_nav_text()
 	if touch_layout():
 		layout()
 	else:
 		_apply_visibility()
 
-const OBJ_MODES = {"Beats": 12, "Mines": 14, "Glides": 13, "Lyrics": 15, "Fevers": 16, "Modify Notes": 1}
+const OBJ_MODES = {"Beats": 12, "Mines": 14, "Glides": 13, "Lyrics": 15, "Fevers": 16, "SV": 30, "Note SV": 1, "Arrows": 33, "Modify Notes": 1}
 func _on_special_mode(name: String):
 	special_mode = "" if special_mode == name else name
 	ed.map.object_mode = OBJ_MODES.get(special_mode, SSQEMap.OBJ_DISABLED)
 	ed.map.clear_selected()
 	_update_nav_text()
+	if ed.portrait:
+		# (upright the panel lies over the grid: it steps aside once a kind is
+		# picked, except for the two whose own boxes are in it)
+		p_objects_open = special_mode in ["", "Lyrics", "SV", "Note SV", "Arrows", "Modify Notes"]
+		layout()
+		return
 	_apply_visibility()
 
 func _cycle_game():
@@ -1250,13 +1714,139 @@ func _create_gfx_lyric():
 	var map = ed.map
 	var ms: float = ed.closest_beat(ed.current_time())
 	ms = int(clamp(ms if ms >= 0 else ed.current_time(), 0, ed.total_time()))
-	map.special_objects.add_objects("ADD LYRIC", SSQEMap.lyric(int(ms), gfx_lyric_box.text, lyric_fade_in, lyric_fade_out))
+	var gl = SSQEMap.lyric(int(ms), gfx_lyric_box.text, lyric_fade_in, lyric_fade_out)
+	gl.lstyle = new_lyric_style(ms)
+	map.special_objects.add_objects("ADD LYRIC", gl)
 	if ed.s.autoAdvance:
 		ed.advance()
 	gfx_lyric_box.text = ""
 	lyric_fade_in = false
 	lyric_fade_out = false
 	_apply_visibility()
+
+# a new lyric's style: the Lyric Style window's, once something was set there
+# for new lyrics; else the style of the lyric before it (a song keeps its look)
+func new_lyric_style(ms: float) -> Dictionary:
+	if ed.dialogs and ed.dialogs.lyric_brush_set:
+		return ed.dialogs.lyric_brush.duplicate(true)
+	var before = null
+	for o in ed.map.special_objects.items:
+		if o.ms > ms:
+			break
+		if o.id == 15:
+			before = o
+	return before.lstyle.duplicate(true) if before != null else {}
+
+func _lyric_style():
+	if ed.dialogs:
+		ed.dialogs.lyric_style()
+
+func _open_sv_window():
+	if ed.dialogs:
+		ed.dialogs.sv_editor()
+
+# Extra Objects > SV: the selected SVs get the boxes' values, or a new one at the song's position
+func _create_sv():
+	var map = ed.map
+	var sel := []
+	for o in map.special_objects.selected:
+		if o.id == 30:
+			sel.append(o)
+	if not sel.empty():
+		map.special_objects.edit("EDIT SV", sel, self, "_edit_sv", [sv_mult, sv_dur, sv_style, sv_dir])
+		return
+	var ms: float = ed.closest_beat(ed.current_time())
+	ms = int(clamp(ms if ms >= 0 else ed.current_time(), 0, ed.total_time()))
+	map.special_objects.add_objects("ADD SV", SSQEMap.sv(int(ms), sv_mult, sv_dur, sv_style, sv_dir))
+	map.clear_selected()
+	if ed.s.autoAdvance:
+		ed.advance()
+
+func _edit_sv(n, mult: float, dur: int, st: int, di: int):
+	n.mult = mult
+	n.duration = dur
+	n.style = st
+	n.direction = di
+
+# --- Extra Objects > Arrows ---
+# the boxes' arrow (ChromiaMap's arrow parts)
+func arrow_look() -> Dictionary:
+	return {"dur": arrow_dur, "fade": arrow_fade, "x": arrow_x, "y": arrow_y, "rot": arrow_rot, "size": arrow_size, "color": arrow_color}
+
+func _show_arrow_color():
+	if arrow_color_box and not arrow_color_box.has_focus():
+		var c := arrow_color
+		arrow_color_box.text = c.substr(2) if c.length() == 8 and c.begins_with("ff") else c
+
+func _on_arrow_color(_t):
+	if arrow_color_box == null:
+		return
+	var before := arrow_color
+	set_arrowColor(arrow_color_box.text)
+	_show_arrow_color()
+	if arrow_color != before:
+		_arrow_changed("arrowColor")
+
+# a box changed: that part of the selected arrows (only that part: each keeps its other parts)
+func _arrow_changed(key: String):
+	if ed.map == null:
+		return
+	var sel := []
+	for o in ed.map.special_objects.selected:
+		if o.id == SSQEMap.OBJ_ARROW:
+			sel.append(o)
+	if sel.empty():
+		return
+	var part: String = ARROW_PARTS[key]
+	ed.map.special_objects.edit("EDIT ARROW", sel, self, "_edit_arrow_parts", [{part: get_value(key)}])
+
+func _edit_arrow_parts(n, parts: Dictionary):
+	var CM = load("res://scripts/content/ChromiaMap.gd")
+	var st: Dictionary = n.lstyle.duplicate()
+	st["dur"] = n.duration
+	for k in parts:
+		st[k] = parts[k]
+	var full: Dictionary = CM.full_arrow(CM.clean_arrow(st))
+	n.duration = int(full.dur)
+	var look: Dictionary = CM.clean_arrow(st)
+	look.erase("dur")
+	n.lstyle = look
+
+# CREATE AT CURSOR: an arrow as the boxes say at the song's position; with
+# arrows selected, they all take every box's value
+func _create_arrow():
+	var map = ed.map
+	var sel := []
+	for o in map.special_objects.selected:
+		if o.id == SSQEMap.OBJ_ARROW:
+			sel.append(o)
+	if not sel.empty():
+		map.special_objects.edit("EDIT ARROW", sel, self, "_edit_arrow_parts", [arrow_look()])
+		return
+	var ms: float = ed.closest_beat(ed.current_time())
+	ms = int(clamp(ms if ms >= 0 else ed.current_time(), 0, ed.total_time()))
+	map.special_objects.add_objects("ADD ARROW", SSQEMap.arrow(int(ms), arrow_look()))
+	map.clear_selected()
+	if ed.s.autoAdvance:
+		ed.advance()
+
+# (a grid key in Arrows mode, SSQEEditor.grid_key: the boxes' arrow pointing
+# toward the key from the middle; the middle key: as Points says. kx, ky: the
+# editor's, 2 - column / 2 - row)
+func fill_arrow(o, kx: int, ky: int):
+	var st := arrow_look()
+	var dx := 1 - kx
+	var dy := ky - 1
+	if dx != 0 or dy != 0:
+		st["rot"] = stepify(rad2deg(atan2(float(dy), float(dx))), 0.001)
+	_edit_arrow_parts(o, st)
+
+# (the grid's middle key in SV mode: an SV with the boxes' values, SSQEEditor.grid_key)
+func fill_sv(o):
+	o.mult = sv_mult
+	o.duration = sv_dur
+	o.style = sv_style
+	o.direction = sv_dir
 
 func _auto_lyrics():
 	if ed.dialogs:
@@ -1288,7 +1878,9 @@ func _create_lyric():
 	else:
 		var ms: float = ed.closest_beat(ed.current_time())
 		ms = int(clamp(ms if ms >= 0 else ed.current_time(), 0, ed.total_time()))
-		map.special_objects.add_objects("ADD LYRIC", SSQEMap.lyric(int(ms), text, lyric_fade_in, lyric_fade_out))
+		var nl = SSQEMap.lyric(int(ms), text, lyric_fade_in, lyric_fade_out)
+		nl.lstyle = new_lyric_style(ms)
+		map.special_objects.add_objects("ADD LYRIC", nl)
 		if ed.s.autoAdvance:
 			ed.advance()
 	map.clear_selected()
@@ -1300,6 +1892,14 @@ func _edit_lyric(n, text: String, fi: bool, fo: bool):
 	n.text = text
 	n.fade_in = fi
 	n.fade_out = fo
+
+func _apply_note_sv():
+	ed.set_selected_note_sv(note_sv)
+
+func _reset_note_sv():
+	note_sv = 1.0
+	refresh_values()
+	ed.set_selected_note_sv(1.0)
 
 func _apply_note_mods():
 	ed.map.notes.edit("MODIFY NOTE[S]", null, self, "_mod_note", [easing_on, easing_style, easing_direction])
@@ -1314,6 +1914,13 @@ func _rotate():
 
 func _scale():
 	ed.scale_notes(float(ed.s.scaleBy))
+
+func _space_notes():
+	if ed.dialogs:
+		ed.dialogs.space_notes()
+
+func _scale_time():
+	ed.scale_notes_time(float(ed.s.scaleBy))
 
 func _clear_nodes():
 	ed.clear_nodes()

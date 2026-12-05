@@ -63,3 +63,15 @@ static func tune(fps: int, touch_delay: float, present: int = -1) -> String:
 		f.close()
 		return t if t != "" else "ok"
 	return ""
+
+# The game changed which ways the screen may turn (OS.screen_orientation: the
+# map editor lets the phone be held upright, the rest of the game is
+# sideways). An iPhone only asks the app about that when the phone is turned,
+# so it is told to ask now; `landscape`: and to turn back sideways if it is
+# upright. Needs an app installed from dec3-2026 on (helper 5, and upright in
+# its Info.plist); an older app stays sideways, as before.
+static func orient(landscape: bool) -> bool:
+	if Engine.has_meta("ios_native_fake"):
+		return true
+	return send("orient.txt", "landscape\n" if landscape else "all\n")
+

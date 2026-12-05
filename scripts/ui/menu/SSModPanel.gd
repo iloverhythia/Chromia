@@ -46,6 +46,11 @@ const TILES := [
 	["360", "360", "spin", Color(0.3, 0.85, 0.75)],
 	["360 Shuffle", "Shuffle360", "spin", Color(0.95, 0.55, 0.85)],
 	["Blox Saber", "BloxSaberMod", "bolt", Color(0.35, 0.7, 1.0)],
+	["Drunk", "DrunkMod", "swirl", Color(1.0, 0.6, 0.85)],
+	["Rotate Right", "RotateRightMod", "spinr", Color(1.0, 0.77, 0.35)],
+	["Rotate Left", "RotateLeftMod", "spinl", Color(1.0, 0.77, 0.35)],
+	["Flip Right", "FlipRightMod", "flipr", Color(0.45, 0.9, 0.67)],
+	["Flip Left", "FlipLeftMod", "flipl", Color(0.45, 0.9, 0.67)],
 	["Flashlight", "FlashlightMod", "light", Color(0.95, 0.9, 0.45)],
 	["True Flashlight", "TrueFlashlightMod", "light", Color(1.0, 0.6, 0.35)],
 ]
@@ -451,6 +456,49 @@ class Tile extends Control:
 				draw_arc(c, u * 0.9, -PI * 0.35, PI * 1.45, 32, col, lw, true)
 				var tip := c + Vector2(cos(-PI * 0.35), sin(-PI * 0.35)) * u * 0.9
 				draw_colored_polygon(PoolVector2Array([tip + Vector2(u * 0.45, 0), tip + Vector2(-u * 0.15, -u * 0.45), tip + Vector2(-u * 0.1, u * 0.4)]), col)
+			"spinr", "spinl":
+				# two arrows chasing each other round a small square (the map keeps turning); left is the mirror image
+				var sx := 1.0 if icon == "spinr" else -1.0
+				draw_rect(Rect2(c - Vector2(u, u) * 0.28, Vector2(u, u) * 0.56), col, true)
+				for k in range(2):
+					var b0 := deg2rad(200.0 + 180.0 * k)
+					var b1 := b0 + deg2rad(125.0)
+					var pts := PoolVector2Array()
+					for i in range(13):
+						var t: float = lerp(b0, b1, i / 12.0)
+						pts.append(c + Vector2(cos(t) * sx, sin(t)) * u * 0.95)
+					draw_polyline(pts, col, lw * 0.85, true)
+					var tip := c + Vector2(cos(b1) * sx, sin(b1)) * u * 0.95
+					var tg := Vector2(-sin(b1) * sx, cos(b1)).normalized()
+					var nm := Vector2(tg.y, -tg.x)
+					draw_colored_polygon(PoolVector2Array([tip + tg * u * 0.4, tip - tg * u * 0.1 + nm * u * 0.35, tip - tg * u * 0.1 - nm * u * 0.35]), col)
+			"flipr", "flipl":
+				# a tilted square (the map) under a quarter-turn arrow; Flip Left is the mirror image
+				var sx := 1.0 if icon == "flipr" else -1.0
+				var sq := PoolVector2Array()
+				for k in range(4):
+					var t := deg2rad(20.0 + 45.0 + 90.0 * k)
+					sq.append(c + Vector2(0, u * 0.3) + Vector2(cos(t) * sx, sin(t)) * u * 0.5)
+				draw_colored_polygon(sq, col)
+				var ac := c + Vector2(0, u * 0.2)
+				var a0 := PI * 1.08
+				var a1 := PI * 1.83
+				var arc := PoolVector2Array()
+				for i in range(17):
+					var t: float = lerp(a0, a1, i / 16.0)
+					arc.append(ac + Vector2(cos(t) * sx, sin(t)) * u * 1.05)
+				draw_polyline(arc, col, lw, true)
+				var tip := ac + Vector2(cos(a1) * sx, sin(a1)) * u * 1.05
+				var tg := Vector2(-sin(a1) * sx, cos(a1)).normalized()
+				var nm := Vector2(tg.y, -tg.x)
+				draw_colored_polygon(PoolVector2Array([tip + tg * u * 0.45, tip - tg * u * 0.1 + nm * u * 0.4, tip - tg * u * 0.1 - nm * u * 0.4]), col)
+			"swirl":
+				var sp := PoolVector2Array()
+				var t := 0.0
+				while t < 2.6 * TAU:
+					sp.append(c + Vector2(cos(t), sin(t)) * u * (0.08 + 0.065 * t))
+					t += 0.2
+				draw_polyline(sp, col, lw * 0.8, true)
 			"light":
 				draw_circle(c, u * 0.45, col)
 				for i in range(8):

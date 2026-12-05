@@ -39,8 +39,17 @@ var _legacy_offset := 0.0
 static func root_dir() -> String:
 	return Globals.p(ROOT)
 
+# shared maps (SSQECollab.gd): what's kept here of them (the song, this side's
+# settings), as projects "collab_<id>", out of the list of your own maps
+const COLLAB_ROOT = "user://editor_collab"
+static func collab_root() -> String:
+	return Globals.p(COLLAB_ROOT)
+
+static func base_of(project_id: String) -> String:
+	return (collab_root() if project_id.begins_with("collab_") else root_dir()).plus_file(project_id)
+
 func dir() -> String:
-	return root_dir().plus_file(pid)
+	return base_of(pid)
 
 func export_id() -> String:
 	return source_id if overwrite_source and source_id != "" else map_id
@@ -103,7 +112,10 @@ func build_map():
 func store_map(m):
 	map_text = F.write_txt(m)
 	map_ini = F.write_ini(m)
-	note_count = m.notes.items.size()
+	note_count = 0
+	for n in m.notes.items:
+		if not n.ghost:
+			note_count += 1
 	_legacy_notes = null
 
 # The game's notes ([x, y, ms], x 0 = left, sorted) from the editor's map
@@ -112,7 +124,7 @@ static func game_notes(m) -> Array:
 	var off := int(m.props.exportOffset)
 	var out := []
 	for n in m.notes.items:
-		if is_nan(n.x) or is_nan(n.y):
+		if is_nan(n.x) or is_nan(n.y) or n.ghost: # (ghost notes: Chromia's extras, ChromiaMap.extras_from_map)
 			continue
 		out.append([2.0 - n.x, 2.0 - n.y, float(max(0, n.ms + off))])
 	return out
@@ -159,7 +171,7 @@ func save() -> bool:
 	return _write_text(dir().plus_file("project.json"), to_json(to_dict()))
 
 static func load_project(project_id: String):
-	var path: String = root_dir().plus_file(project_id).plus_file("project.json")
+	var path: String = base_of(project_id).plus_file("project.json")
 	var txt := _read_text(path)
 	if txt == "":
 		return null
@@ -183,7 +195,7 @@ static func load_project(project_id: String):
 		pr.map_id = "chromia_editor_" + project_id
 	pr.modified = int(d.get("modified", 0))
 	pr.note_count = int(d.get("note_count", 0))
-	var base: String = root_dir().plus_file(project_id)
+	var base: String = base_of(project_id)
 	pr.map_text = _read_text(base.plus_file("map.txt"))
 	pr.map_ini = _read_text(base.plus_file("map.ini"))
 	if pr.map_text == "" and d.has("notes"):
@@ -281,7 +293,7 @@ static func _newest_first(a, b) -> bool:
 static func delete_project(project_id: String):
 	if project_id == "" or project_id.find("/") != -1 or project_id.find("\\") != -1 or project_id.begins_with("."):
 		return
-	var base: String = root_dir().plus_file(project_id)
+	var base: String = base_of(project_id)
 	var d = Directory.new()
 	if d.open(base) != OK:
 		return
@@ -311,11 +323,29 @@ static func audio_ext(bytes: PoolByteArray) -> String:
 	var fmt: String = Globals.audioLoader.get_format(bytes)
 	return fmt if fmt == "mp3" or fmt == "ogg" else ""
 
-# New project from song bytes (mp3 / ogg). Returns the project, or an error String.
+# A FLAC (or .m4a, AAC, Opus) song the Chromia server has already made an Ogg
+# of (AudioConvert.gd): that Ogg's bytes. Anything else comes back as it was.
+# (EditorPage.convert_song_then starts the conversion the first time.)
+static func playable(bytes: PoolByteArray) -> PoolByteArray:
+	var AudioConvert = load("res://scripts/content/AudioConvert.gd")
+	if AudioConvert.kind(bytes, true) == "":
+		return bytes
+	var f := File.new()
+	var p: String = AudioConvert.path_of(bytes)
+	if not f.file_exists(p) or f.open(p, File.READ) != OK:
+		return bytes
+	var b: PoolByteArray = f.get_buffer(f.get_len())
+	f.close()
+	return b if b.size() >= 64 and b.subarray(0, 3).get_string_from_ascii() == "OggS" else bytes
+
+# New project from song bytes (mp3 / ogg, or a converted FLAC...). Returns the project, or an error String.
 static func create_from_bytes(bytes: PoolByteArray, map_title: String, map_mapper: String):
+	bytes = playable(bytes)
 	var ext := audio_ext(bytes)
 	if ext == "":
-		return "That song isn't an .mp3 or .ogg file."
+		if load("res://scripts/content/AudioConvert.gd").kind(bytes, true) != "":
+			return "This song has to be converted by the Chromia server first, and it couldn't be. Check your connection and try again."
+		return "The editor can't read that song (it isn't a sound or video file it knows)."
 	var pr = load("res://scripts/editor/EditorProject.gd").new()
 	pr.title = map_title.strip_edges() if map_title.strip_edges() != "" else "New map"
 	pr.mapper = map_mapper.strip_edges()
@@ -382,9 +412,10 @@ static func from_song(s):
 	var buf = s.get_music_buffer()
 	if not (buf is PoolByteArray) or buf.size() == 0:
 		return "This map has no song to edit with."
+	buf = playable(buf)
 	var ext := audio_ext(buf)
 	if ext == "":
-		return "This map's song isn't an .mp3 or .ogg."
+		return "This map's song couldn't be read or converted."
 	Rhythia.lock_song_notes(s)
 	var src: Array = s.read_notes()
 	var m = SSQEMap.new()

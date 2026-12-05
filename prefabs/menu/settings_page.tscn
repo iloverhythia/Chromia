@@ -3616,6 +3616,26 @@ flat = true
 script = ExtResource( 54 )
 target = "show_sp_hud"
 
+[node name="ShowMapRank" type="CheckBox" parent="TabContainer/UI/UI/Group/H"]
+margin_top = 600.0
+margin_right = 170.0
+margin_bottom = 628.0
+rect_min_size = Vector2( 0, 28 )
+hint_tooltip = "shows where you'd be on the map's leaderboard if you passed right now (by the SP you'd get, on the device picked for leaderboards) and who's next above you, under the score. Only on ranked maps, when the play can give SP"
+theme = ExtResource( 1 )
+custom_colors/font_color_disabled = Color( 0.898039, 0.94902, 1, 1 )
+custom_colors/font_color_focus = Color( 0.898039, 0.94902, 1, 1 )
+custom_colors/font_color_hover_pressed = Color( 0.898039, 0.94902, 1, 1 )
+custom_colors/font_color = Color( 0.898039, 0.94902, 1, 1 )
+custom_colors/font_color_hover = Color( 0.898039, 0.94902, 1, 1 )
+custom_colors/font_color_pressed = Color( 0.898039, 0.94902, 1, 1 )
+custom_fonts/font = SubResource( 59 )
+action_mode = 0
+text = "Show Map Rank"
+flat = true
+script = ExtResource( 54 )
+target = "show_lb_rank"
+
 [node name="SettingsPreview" type="CheckBox" parent="TabContainer/UI/UI/Group/H"]
 margin_top = 600.0
 margin_right = 170.0

@@ -16,6 +16,8 @@ func _ready():
 		Rhythia.remove_meta("replay_coop") # (the Game view's co-op video: WebReplay)
 	if Rhythia.has_meta("board_replay"):
 		Rhythia.remove_meta("board_replay") # (a leaderboard replay: ScoreHistoryPanel)
+	if Rhythia.has_meta("keep_prev_state"):
+		Rhythia.remove_meta("keep_prev_state") # (left while it was loading again)
 	Rhythia.end_forced_replay() # Record Replays back as you set it
 	var lm = get_node_or_null("/root/LobbyManager")
 	if lm != null and lm.watch_mode:

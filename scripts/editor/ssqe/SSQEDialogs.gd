@@ -127,6 +127,13 @@ func floating(id: String, title: String, w: float, h: float, big := false) -> Di
 func close(id: String):
 	if not windows.has(id):
 		return
+	if id == "lyric_style":
+		_ls_commit() # (the live changes to the selected lyrics: one undo step)
+		_ls = {}
+	elif id == "sv_editor":
+		_sv = {}
+	elif id == "space_notes":
+		_sp = {}
 	var info: Dictionary = windows[id]
 	windows.erase(id)
 	if is_instance_valid(info.win):
@@ -429,6 +436,12 @@ func _process(_d):
 		_t_reset_list()
 	if windows.has("bookmarks") and not _b.empty() and _b.version != ed.map.version:
 		_b_reset_list()
+	if windows.has("space_notes") and not _sp.empty() and _sp_sig(_sp_notes()) != _sp.sig:
+		_sp_take_selection() # (other notes selected: they're the ones spaced)
+	if windows.has("sv_editor") and not _sv.empty():
+		if _sv.version != ed.map.version:
+			_sv_fill_tree()
+		_sv.graph.update()
 
 func _tree_selected_items(tree: Tree) -> Array:
 	var out := []
@@ -1104,7 +1117,14 @@ func export_sspm(format := "sspm"):
 	var p: Dictionary = map.props
 	var X := 12.0
 	var Y := 12.0
-	var info := floating("export_" + format, "Export " + format.to_upper(), 344, 358)
+	# A Chromia map (made as one, opened from a .chrm, or with lyrics) is saved
+	# as a .chrm whichever way the export was opened (the Export SSPM button and
+	# key, or the Export setting left on Nightly): the Chromia map box says
+	# which, and can be changed here.
+	var can_chrm: bool = format == "sspm" or format == "chrm"
+	if format == "sspm" and _is_chromia_map():
+		format = "chrm"
+	var info := floating("export_sspm" if can_chrm else "export_" + format, "Export MAP" if can_chrm else "Export " + format.to_upper(), 344, 383 if can_chrm else 358)
 	_x = {"info": info, "format": format, "cover_path": ""}
 	a_label(info, "Map ID", X, Y, 84, 20)
 	_x.id = a_box(info, X + 84, Y, 236, 20, map.sound_id)
@@ -1126,7 +1146,18 @@ func export_sspm(format := "sspm"):
 	_x.cover.editable = false
 	a_button(info, "Select", X + 265, Y + 236.5, 55, 25, "_x_select_cover")
 	_x.use_cover = a_check(info, "Use Cover", bool(p.useCover), X + 84, Y + 274, 236, 20)
-	a_button(info, "Finish", X, Y + 298, 320, 36, "_x_finish")
+	if can_chrm:
+		_x.chrm = a_check(info, "Chromia map (.chrm, keeps lyrics)", format == "chrm", X + 84, Y + 299, 236, 20)
+		a_button(info, "Finish", X, Y + 323, 320, 36, "_x_finish")
+	else:
+		a_button(info, "Finish", X, Y + 298, 320, 36, "_x_finish")
+
+# the open map is a Chromia map: made as one, opened from a .chrm, or has lyrics
+func _is_chromia_map() -> bool:
+	if ed.page != null and ed.page.get("project") != null and bool(ed.page.project.get("chromia")):
+		return true
+	var CM = load("res://scripts/content/ChromiaMap.gd")
+	return not CM.extras_from_map(ed.map).empty()
 
 func _x_select_cover():
 	Globals.file_sel.raise()
@@ -1174,6 +1205,8 @@ func _x_finish():
 	}
 	var bytes: PoolByteArray
 	var format: String = _x.format
+	if _x.has("chrm"):
+		format = "chrm" if _x.chrm.pressed else "sspm"
 	if format == "rhm":
 		meta.duration = ed.song_length * 1000.0
 		if SSQEMap.ss(meta.mapName) == "":
@@ -1189,7 +1222,7 @@ func _x_finish():
 	else:
 		bytes = F.write_sspm(map, meta, audio, cover)
 	_save_bytes(bytes, "%s.%s" % [id, format], "*.chrm ; Chromia map" if format == "chrm" else "*.%s ; %s map" % [format, format.to_upper()])
-	close("export_" + format)
+	close("export_sspm" if _x.has("chrm") else "export_" + format)
 
 # ================================================================== Export PHXM (Rewrite)
 
@@ -2238,3 +2271,969 @@ func _st_folder():
 	var dir := Globals.p("user://editor")
 	Directory.new().make_dir_recursive(dir)
 	OS.shell_open(ProjectSettings.globalize_path(dir) if dir.begins_with("user://") else dir)
+
+# ================================================================== Chromia: Lyric Style
+# GRAPHICS > LYRIC STYLE: how the lyrics look in the song (ChromiaMap.STYLE_DEFAULTS).
+# With lyrics selected it changes them, live (one undo step when the window
+# closes or other lyrics are picked); with none, it sets the style new lyrics
+# get. The grid shows the line as it will look (a sample line when no lyric
+# is showing), and PREVIEW plays its pop-in and going away.
+
+const CM_PATH := "res://scripts/content/ChromiaMap.gd"
+var lyric_brush := {} # the style new lyrics get, once set here (SSQEPanels.new_lyric_style)
+var lyric_brush_set := false
+var _ls := {}
+
+# [key, label, slider low, slider high, step] (the boxes take more: ChromiaMap.STYLE_RANGES)
+const LS_LEFT := [
+	["x", "Position X", -1.5, 1.5, 0.01], ["y", "Position Y", -1.5, 1.5, 0.01], ["z", "Depth (toward you)", -5.0, 3.0, 0.05],
+	["rot", "Rotation", -180.0, 180.0, 1.0], ["rx", "Tilt forward", -89.0, 89.0, 1.0], ["ry", "Tilt sideways", -89.0, 89.0, 1.0],
+	["size", "Size", 0.2, 4.0, 0.05], ["width", "Wrap width", 0.2, 3.0, 0.05], ["outline_size", "Outline width", 0.0, 12.0, 1.0],
+	["fin_ms", "Fade In (ms)", 0.0, 4000.0, 10.0], ["fout_ms", "Fade Out (ms)", 0.0, 4000.0, 10.0],
+]
+const LS_RIGHT := [
+	["pop_ms", "Pop-in time (ms)", 0.0, 2000.0, 10.0], ["pop_scale", "Pops in from size", 0.0, 4.0, 0.05],
+	["pop_rot", "Pops in from turn", -360.0, 360.0, 1.0], ["pop_dx", "Pops in from X", -2.0, 2.0, 0.01],
+	["pop_dy", "Pops in from Y", -2.0, 2.0, 0.01], ["pop_alpha", "Pops in from opacity", 0.0, 1.0, 0.01],
+	["dur", "Stays (ms, 0: until next)", 0.0, 20000.0, 50.0], ["out_ms", "Goes away in (ms)", 0.0, 3000.0, 10.0],
+	["out_scale", "Goes away to size", 0.0, 4.0, 0.05],
+]
+const LS_PRESETS := [
+	["Default", {}],
+	["Pop", {"pop_ms": 180, "pop_scale": 0.6, "pop_alpha": 0.0, "pop_ease": 2, "pop_dir": 1, "pop_each": true}],
+	["Bounce up", {"pop_ms": 450, "pop_dy": -0.25, "pop_alpha": 0.0, "pop_ease": 6, "pop_dir": 1, "pop_scale": 1.0, "pop_rot": 0.0}],
+	["Spin in", {"pop_ms": 500, "pop_rot": -90.0, "pop_scale": 0.3, "pop_alpha": 0.0, "pop_ease": 7, "pop_dir": 1}],
+	["Top, big", {"y": 0.78, "size": 1.3, "outline_size": 5}],
+]
+const LS_ALIGN := ["Left", "Center", "Right"]
+
+func lyric_style():
+	_ls_commit()
+	var info := floating("lyric_style", "Textbox", 620, 546)
+	_ls = {"info": info, "rows": {}, "targets": [], "before": [], "style": {}, "anim": -1, "changed": false, "busy": false}
+	_ls.target = a_label(info, "", 8, 0, 604, 22)
+	_ls.target.autowrap = true
+	for i in range(LS_PRESETS.size()):
+		a_button(info, LS_PRESETS[i][0], 8 + i * 121, 26, 116, 24, "_ls_preset", [i])
+	for col in [[LS_LEFT, 8.0, 120.0, 120.0], [LS_RIGHT, 312.0, 140.0, 104.0]]:
+		var y := 56.0
+		for f in col[0]:
+			var x: float = col[1]
+			a_label(info, f[1], x, y, col[2], 24)
+			var sl := HSlider.new()
+			sl.min_value = f[2]
+			sl.max_value = f[3]
+			sl.step = f[4]
+			sl.focus_mode = FOCUS_NONE
+			_place(info, sl, x + col[2] + 2, y + 2, col[3], 20, 0)
+			var box := a_box(info, x + col[2] + col[3] + 6, y, 50, 22)
+			sl.connect("value_changed", self, "_ls_slider", [f[0]])
+			box.connect("text_entered", self, "_ls_box_entered", [f[0]])
+			box.connect("focus_exited", self, "_ls_box_left", [f[0]])
+			_ls.rows[f[0]] = [sl, box]
+			y += 26
+	var fonts := []
+	_ls.font_ids = []
+	for f in load("res://scripts/HudFont.gd").FONTS:
+		if f[0] != "custom":
+			fonts.append(f[1])
+			_ls.font_ids.append(f[0])
+	a_label(info, "Font", 8, 346, 200, 18)
+	_ls.font = a_combo(info, fonts, "", 8, 364, 200, 24)
+	a_label(info, "Weight", 214, 346, 90, 18)
+	_ls.weight = a_combo(info, ["regular", "bold", "light", "black"], "regular", 214, 364, 90, 24)
+	a_label(info, "Align", 310, 346, 96, 18)
+	_ls.align = a_combo(info, LS_ALIGN, "Center", 310, 364, 96, 24)
+	a_label(info, "Text color", 412, 346, 96, 18)
+	_ls.color = _ls_color_button(info, 412, 364, "color")
+	a_label(info, "Outline color", 514, 346, 98, 18)
+	_ls.outline = _ls_color_button(info, 514, 364, "outline")
+	a_label(info, "Pop-in easing", 8, 394, 296, 18)
+	_ls.pop_ease = a_combo(info, SSQEMap.EASING_STYLES, "", 8, 412, 190, 24)
+	_ls.pop_dir = a_combo(info, SSQEMap.EASING_DIRECTIONS, "", 204, 412, 100, 24)
+	a_label(info, "Going away easing", 312, 394, 300, 18)
+	_ls.out_ease = a_combo(info, SSQEMap.EASING_STYLES, "", 312, 412, 196, 24)
+	_ls.out_dir = a_combo(info, SSQEMap.EASING_DIRECTIONS, "", 514, 412, 98, 24)
+	_ls.pop_each = a_check(info, "Every lyric pops in (not only a new line)", false, 8, 442, 400, 22)
+	for c in [[_ls.font, "font"], [_ls.weight, "weight"], [_ls.align, "align"], [_ls.pop_ease, "pop_ease"], [_ls.pop_dir, "pop_dir"], [_ls.out_ease, "out_ease"], [_ls.out_dir, "out_dir"]]:
+		c[0].connect("item_selected", self, "_ls_combo", [c[1]])
+	_ls.pop_each.connect("toggled", self, "_ls_check", ["pop_each"])
+	# which textbox (line of lyrics) this changes: every one, or one picked here
+	# (it's selected, and the song goes there so the grid shows it)
+	a_label(info, "Textbox", 8, 474, 64, 28)
+	_ls.pick = a_combo(info, ["Every textbox (all lyrics)"], "", 74, 474, 396, 28)
+	_ls.pick.connect("item_selected", self, "_ls_pick_line")
+	a_button(info, "< PREV", 476, 474, 66, 28, "_ls_step", [-1])
+	a_button(info, "NEXT >", 546, 474, 66, 28, "_ls_step", [1])
+	a_button(info, "PREVIEW", 8, 508, 116, 30, "_ls_preview")
+	a_button(info, "USE SELECTED", 129, 508, 116, 30, "_ls_use_selected")
+	a_button(info, "FROM HERE ON", 250, 508, 116, 30, "_ls_apply", [true])
+	a_button(info, "ALL LYRICS", 371, 508, 116, 30, "_ls_apply", [false])
+	a_button(info, "REVERT", 492, 508, 120, 30, "_ls_revert")
+	_ls_pick_targets()
+	_ls_fill()
+
+func _ls_color_button(info: Dictionary, x: float, y: float, key: String) -> ColorPickerButton:
+	var b := ColorPickerButton.new()
+	b.theme = theme_res
+	b.edit_alpha = true
+	b.focus_mode = FOCUS_NONE
+	_place(info, b, x, y, 98, 24, 0)
+	b.connect("color_changed", self, "_ls_color", [key])
+	return b
+
+func _ls_lyrics(selected_only: bool) -> Array:
+	var out := []
+	for o in (ed.map.special_objects.selected if selected_only else ed.map.special_objects.items):
+		if o.id == 15:
+			out.append(o)
+	return out
+
+# what the window changes: the selected lyrics, or (none) the style new lyrics get
+func _ls_pick_targets():
+	var CM = load(CM_PATH)
+	_ls.targets = _ls_lyrics(true)
+	_ls.before = []
+	for o in _ls.targets:
+		_ls.before.append(o.lstyle.duplicate(true))
+	_ls.changed = false
+	var picked: bool = not _ls.targets.empty()
+	_ls.all = not picked
+	if not picked:
+		# (nothing selected: every lyric, and the ones you add after)
+		_ls.targets = _ls_lyrics(false)
+		for o in _ls.targets:
+			_ls.before.append(o.lstyle.duplicate(true))
+	if not _ls.targets.empty():
+		_ls.style = CM.full_style(_ls.targets[0].lstyle)
+		if picked:
+			_ls.target.text = "Changing the %d selected lyric%s as you go. Undo takes it back in one step once this window closes." % [_ls.targets.size(), "" if _ls.targets.size() == 1 else "s"]
+		else:
+			_ls.target.text = "Changing every textbox: all %d lyric%s, and new ones. To change one, pick it in Textbox below (or select lyrics on the timeline, then USE SELECTED)." % [_ls.targets.size(), "" if _ls.targets.size() == 1 else "s"]
+	else:
+		_ls.style = CM.full_style(lyric_brush if lyric_brush_set else {})
+		_ls.target.text = "No lyrics yet: this is how the textbox will look. Add lyrics in LYRICS (CHROMIA) on the GRAPHICS page."
+	if _ls.has("pick"):
+		_ls_fill_picker()
+
+# the textboxes: each line of lyrics, [[lyric objects], ...] in time order (a
+# new one after an empty lyric, or at a lyric starting with "-")
+func _ls_lines() -> Array:
+	var lines := []
+	var cur := []
+	var after_empty := true
+	for o in _ls_lyrics(false):
+		var tx := String(o.text)
+		if tx.strip_edges() == "":
+			after_empty = true
+			continue
+		if after_empty or tx.begins_with("-"):
+			if not cur.empty():
+				lines.append(cur)
+			cur = []
+		cur.append(o)
+		after_empty = false
+	if not cur.empty():
+		lines.append(cur)
+	return lines
+
+static func _ls_time(ms: float) -> String:
+	var s: float = max(0.0, ms) / 1000.0
+	var sec: float = fmod(s, 60.0)
+	var t := "%.1f" % sec
+	if sec < 10.0:
+		t = "0" + t
+	return "%d:%s" % [int(s / 60.0), t]
+
+func _ls_fill_picker():
+	var lines := _ls_lines()
+	_ls.lines = lines
+	var p: OptionButton = _ls.pick
+	p.clear()
+	p.add_item("Every textbox (all lyrics)")
+	var at := 0
+	for i in range(lines.size()):
+		var words := []
+		for o in lines[i]:
+			words.append(String(o.text).trim_prefix("-").trim_suffix("-"))
+		var s := PoolStringArray(words).join(" ")
+		if s.length() > 42:
+			s = s.substr(0, 41) + "..."
+		p.add_item("%d.  %s   %s" % [i + 1, _ls_time(float(lines[i][0].ms)), s])
+		if not _ls.get("all", true) and _ls.targets.size() == lines[i].size() and _ls.targets.has(lines[i][0]):
+			at = i + 1
+	p.select(at)
+
+# a textbox picked (0: every one)
+func _ls_pick_line(i: int):
+	_ls_commit()
+	var lines := _ls_lines() # (the commit may have made new copies of the lyrics)
+	ed.map.clear_selected()
+	if i > 0 and i <= lines.size():
+		var line: Array = lines[i - 1]
+		ed.map.special_objects.set_selected(line)
+		ed.set_current_time(float(line[0].ms))
+		ed.seek_music(float(line[0].ms))
+	_ls_pick_targets()
+	_ls_fill()
+
+func _ls_step(d: int):
+	var n: int = _ls_lines().size()
+	if n == 0:
+		return
+	var i: int = int(_ls.pick.selected) + d
+	if i < 1:
+		i = n if d < 0 else 1
+	elif i > n:
+		i = n
+	_ls.pick.select(i)
+	_ls_pick_line(i)
+
+# the controls from the style
+func _ls_fill():
+	var st: Dictionary = _ls.style
+	_ls.busy = true
+	for k in _ls.rows:
+		_ls.rows[k][0].value = float(st[k])
+		_ls.rows[k][1].text = _ls_num(float(st[k]))
+	_ls.font.select(max(0, _ls.font_ids.find(String(st.font))))
+	_ls.weight.select(max(0, ["regular", "bold", "light", "black"].find(String(st.weight))))
+	_ls.align.select(int(clamp(int(st.align), 0, 2)))
+	_ls.color.color = load(CM_PATH).color_of(st.color, "ffffffff")
+	_ls.outline.color = load(CM_PATH).color_of(st.outline, "8c000000")
+	_ls.pop_ease.select(int(st.pop_ease))
+	_ls.pop_dir.select(int(st.pop_dir))
+	_ls.out_ease.select(int(st.out_ease))
+	_ls.out_dir.select(int(st.out_dir))
+	_ls.pop_each.pressed = bool(st.pop_each)
+	_ls.busy = false
+
+static func _ls_num(v: float) -> String:
+	return str(int(v)) if v == round(v) else str(stepify(v, 0.001))
+
+func _ls_set(key: String, v):
+	if _ls.empty() or _ls.busy:
+		return
+	_ls.style[key] = v
+	_ls_changed()
+
+func _ls_slider(v: float, key: String):
+	if _ls.empty() or _ls.busy:
+		return
+	_ls.busy = true
+	_ls.rows[key][1].text = _ls_num(v)
+	_ls.busy = false
+	_ls_set(key, v)
+
+func _ls_box_entered(_t, key: String):
+	_ls_box_left(key)
+
+func _ls_box_left(key: String):
+	if _ls.empty() or _ls.busy or not _ls.rows.has(key):
+		return
+	var box: LineEdit = _ls.rows[key][1]
+	if not box.text.strip_edges().is_valid_float():
+		box.text = _ls_num(float(_ls.style[key]))
+		return
+	var r: Array = load(CM_PATH).STYLE_RANGES[key]
+	var v: float = clamp(float(box.text), float(r[0]), float(r[1]))
+	_ls.busy = true
+	_ls.rows[key][0].value = v
+	box.text = _ls_num(v)
+	_ls.busy = false
+	_ls_set(key, v)
+
+func _ls_combo(i: int, key: String):
+	match key:
+		"font":
+			_ls_set(key, _ls.font_ids[i])
+		"weight":
+			_ls_set(key, ["regular", "bold", "light", "black"][i])
+		_:
+			_ls_set(key, i)
+
+func _ls_check(on: bool, key: String):
+	_ls_set(key, on)
+
+func _ls_color(c: Color, key: String):
+	_ls_set(key, c.to_html(true))
+
+func _ls_preset(i: int):
+	var CM = load(CM_PATH)
+	var p: Dictionary = LS_PRESETS[i][1]
+	if p.empty():
+		_ls.style = CM.full_style({})
+	else:
+		for k in p:
+			_ls.style[k] = p[k]
+	_ls_fill()
+	_ls_changed()
+	_ls_preview()
+
+# a change: into the selected lyrics as they are (the undo step comes on _ls_commit),
+# or the style new lyrics get
+func _ls_changed():
+	var clean: Dictionary = load(CM_PATH).clean_style(_ls.style)
+	lyric_brush = clean # (new lyrics look the same)
+	lyric_brush_set = true
+	if _ls.targets.empty():
+		return
+	for o in _ls.targets:
+		o.lstyle = clean.duplicate(true)
+	_ls.changed = true
+	ed.map.changed()
+	ed.dirty = true
+
+# the live changes as one undo step: put back as they were, then changed again by an edit
+func _ls_commit():
+	if _ls.empty() or not _ls.get("changed", false) or _ls.targets.empty():
+		return
+	var clean: Dictionary = load(CM_PATH).clean_style(_ls.style)
+	var objs: Array = _ls.targets
+	for i in range(objs.size()):
+		objs[i].lstyle = _ls.before[i]
+	_ls.changed = false
+	var kept := []
+	for o in objs:
+		if ed.map.special_objects.items.has(o):
+			kept.append(o)
+	if not kept.empty():
+		ed.map.special_objects.edit("TEXTBOX STYLE", kept, self, "_set_lstyle", [clean])
+	# (the edit made copies of them, and selected them: the copies are what's changed next)
+	if _ls.get("all", false):
+		ed.map.clear_selected()
+		_ls.targets = _ls_lyrics(false)
+	else:
+		_ls.targets = _ls_lyrics(true)
+	_ls.before = []
+	for o in _ls.targets:
+		_ls.before.append(o.lstyle.duplicate(true))
+
+func _set_lstyle(n, st: Dictionary):
+	n.lstyle = st.duplicate(true)
+
+func _ls_use_selected():
+	_ls_commit()
+	_ls_pick_targets()
+	_ls_fill()
+
+# FROM HERE ON: the lyrics from the song's position on; ALL LYRICS: every one
+func _ls_apply(from_here: bool):
+	_ls_commit()
+	var clean: Dictionary = load(CM_PATH).clean_style(_ls.style)
+	var objs := []
+	var t: float = ed.current_time() - 1.0
+	for o in _ls_lyrics(false):
+		if not from_here or o.ms >= t:
+			objs.append(o)
+	if objs.empty():
+		toast("NO LYRICS THERE", "warn")
+		return
+	ed.map.special_objects.edit("LYRIC STYLE", objs, self, "_set_lstyle", [clean])
+	ed.map.clear_selected()
+	toast("STYLE SET ON %d LYRIC%s" % [objs.size(), "" if objs.size() == 1 else "S"])
+	_ls_pick_targets()
+	_ls.style = load(CM_PATH).full_style(clean)
+	_ls_fill()
+
+func _ls_revert():
+	if _ls.targets.empty():
+		lyric_brush = {}
+		lyric_brush_set = false
+	else:
+		for i in range(_ls.targets.size()):
+			_ls.targets[i].lstyle = _ls.before[i].duplicate(true)
+		_ls.changed = false
+		ed.map.changed()
+	_ls_pick_targets()
+	_ls_fill()
+
+func _ls_preview():
+	if not _ls.empty():
+		_ls.anim = OS.get_ticks_msec()
+
+func toast(text: String, kind := "info"):
+	if ed and ed.has_method("toast"):
+		ed.toast(text, kind)
+
+# the grid's sample line while this window is open (SSQEGrid._draw_lyric):
+# ChromiaMap.lyric_state of it, or null. playing: PREVIEW is on (shown over a real one)
+func lyric_sample():
+	if _ls.empty() or not windows.has("lyric_style"):
+		return null
+	var CM = load(CM_PATH)
+	var st: Dictionary = _ls.style
+	var list := [[0.0, "Your textbox looks like this", false, false, CM.clean_style(st)]]
+	var ms: float = float(st.pop_ms) + 1.0
+	var playing := false
+	if int(_ls.anim) >= 0:
+		ms = float(OS.get_ticks_msec() - int(_ls.anim))
+		playing = true
+		var end_ms: float = float(st.pop_ms) + (float(st.dur) + float(st.out_ms) if float(st.dur) > 0 else 600.0) + 500.0
+		if ms > end_ms:
+			_ls.anim = -1
+	var r: Dictionary = CM.lyric_state(list, ms)
+	r["playing"] = playing
+	return r
+
+# ================================================================== Chromia: Scroll Speed (SV)
+# GRAPHICS > SCROLL SPEED (SV), or Extra Objects > SV > SV EDITOR: the speed over
+# the whole song as a graph (click or drag it to go there), every SV in a list
+# (pick one to go to it and select it), and patterns made in one go: a stutter,
+# a ramp, pulses on the beat, stop-and-go. The Speed / Ease over / Easing boxes
+# are the same as Extra Objects > SV's.
+
+var _sv := {}
+const SV_STEPS := [["2 beats", 2.0], ["1 beat", 1.0], ["1/2 beat", 0.5], ["1/3 beat", 1.0 / 3.0], ["1/4 beat", 0.25], ["1/6 beat", 1.0 / 6.0], ["1/8 beat", 0.125], ["4 beats", 4.0]]
+const SV_KINDS := ["Stutter: A, B, A, B...", "Ramp: from A to B", "Pulse: A, easing to B each step", "Stop and go: A, then 0 halfway"]
+
+class SvGraph extends Control:
+	var ed
+	var dialogs
+	func _gui_input(ev):
+		if (ev is InputEventMouseButton and ev.pressed and ev.button_index == BUTTON_LEFT) or (ev is InputEventMouseMotion and Input.is_mouse_button_pressed(BUTTON_LEFT)):
+			var ms: float = clamp(ev.position.x / max(1.0, rect_size.x), 0.0, 1.0) * ed.total_time()
+			dialogs._sv_seek(ms)
+			accept_event()
+	func _draw():
+		var w: float = rect_size.x
+		var h: float = rect_size.y
+		draw_rect(Rect2(Vector2.ZERO, rect_size), Color(0.04, 0.035, 0.07, 1.0))
+		if ed == null or ed.map == null:
+			return
+		var total: float = max(1.0, ed.total_time())
+		var svc = ed.sv_curve()
+		var top: float = max(2.0, float(ed.sv_top))
+		var f: DynamicFont = ed.font(int(max(8, h * 0.09)))
+		for v in [0.0, 1.0, top]:
+			var y: float = h - 6 - (v / top) * (h - 12)
+			var x := 0.0
+			while x < w:
+				draw_line(Vector2(x, y), Vector2(min(x + 5, w), y), Color(1, 1, 1, 0.18))
+				x += 10
+			draw_string(f, Vector2(4, y - 2), "%sx" % str(stepify(v, 0.01)), Color(1, 1, 1, 0.45))
+		var pts := PoolVector2Array()
+		var x2 := 0.0
+		while x2 <= w:
+			var sp: float = svc.speed(x2 / w * total) if svc != null else 1.0
+			pts.append(Vector2(x2, h - 6 - clamp(sp / top, 0.0, 1.0) * (h - 12)))
+			x2 += 2.0
+		draw_polyline(pts, Color(0.35, 1.0, 0.55, 0.95), 2.0, true)
+		for o in ed.map.special_objects.items:
+			if o.id != 30:
+				continue
+			var px: float = o.ms / total * w
+			var py: float = h - 6 - clamp(float(o.mult) / top, 0.0, 1.0) * (h - 12)
+			draw_circle(Vector2(px, py), 5.0 if o.selected else 3.0, Color(1, 0.85, 0.3) if o.selected else Color(0.35, 1.0, 0.55))
+		var cx: float = ed.current_time() / total * w
+		draw_line(Vector2(cx, 0), Vector2(cx, h), Color(1, 1, 1, 0.8), 1.0)
+		var now_sp: float = svc.speed(ed.current_time()) if svc != null else 1.0
+		draw_string(f, Vector2(min(cx + 4, w - 60), f.get_ascent() + 2), "%sx" % str(stepify(now_sp, 0.01)), Color(1, 1, 1, 0.9))
+
+func sv_editor():
+	var info := floating("sv_editor", "Scroll Speed (SV)", 640, 520)
+	_sv = {"info": info, "version": -1, "rows": []}
+	var g := SvGraph.new()
+	g.ed = ed
+	g.dialogs = self
+	g.mouse_filter = MOUSE_FILTER_STOP
+	_place(info, g, 8, 0, 624, 140, 0)
+	_sv.graph = g
+	_sv.tree = a_grid(info, [["Time (ms)", 90], ["Speed", 60], ["Eases over (ms)", 90], ["Easing", 120]], 8, 146, 624, 150)
+	_sv.tree.connect("multi_selected", self, "_sv_tree_picked")
+	var P = ed.panels
+	a_label(info, "Speed (x)", 8, 302, 70, 24)
+	_sv.mult = a_box(info, 80, 302, 70, 24, str(P.sv_mult) if P else "1")
+	a_label(info, "Ease over (ms)", 158, 302, 100, 24)
+	_sv.dur = a_box(info, 260, 302, 70, 24, str(P.sv_dur) if P else "0")
+	_sv.style = a_combo(info, SSQEMap.EASING_STYLES, SSQEMap.EASING_STYLES[P.sv_style] if P else "Linear", 338, 302, 160, 24)
+	_sv.dir = a_combo(info, SSQEMap.EASING_DIRECTIONS, SSQEMap.EASING_DIRECTIONS[P.sv_dir] if P else "In", 504, 302, 128, 24)
+	a_button(info, "ADD AT CURSOR", 8, 332, 152, 28, "_sv_add")
+	a_button(info, "SET SELECTED", 166, 332, 152, 28, "_sv_set_selected")
+	a_button(info, "DELETE SELECTED", 324, 332, 152, 28, "_sv_delete_selected")
+	_sv.clear = a_button(info, "DELETE ALL", 482, 332, 150, 28, "_sv_clear")
+	a_label(info, "PATTERN (between From and To; replaces the SVs there)", 8, 368, 624, 20)
+	a_label(info, "From", 8, 392, 40, 24)
+	_sv.from = a_box(info, 48, 392, 80, 24, str(int(ed.current_time())))
+	a_button(info, "here", 132, 392, 44, 24, "_sv_here", ["from"])
+	a_label(info, "To", 184, 392, 24, 24)
+	_sv.to = a_box(info, 210, 392, 80, 24, str(int(ed.current_time() + 4000)))
+	a_button(info, "here", 294, 392, 44, 24, "_sv_here", ["to"])
+	a_label(info, "Every", 346, 392, 44, 24)
+	var steps := []
+	for st in SV_STEPS:
+		steps.append(st[0])
+	_sv.step = a_combo(info, steps, "1 beat", 392, 392, 110, 24)
+	a_label(info, "After: x", 508, 392, 60, 24)
+	_sv.after = a_box(info, 570, 392, 62, 24, "1")
+	_sv.kind = a_combo(info, SV_KINDS, SV_KINDS[0], 8, 422, 300, 24)
+	a_label(info, "A: x", 316, 422, 36, 24)
+	_sv.a = a_box(info, 352, 422, 60, 24, "2")
+	a_label(info, "B: x", 420, 422, 36, 24)
+	_sv.b = a_box(info, 456, 422, 60, 24, "0.5")
+	_sv.smooth = a_check(info, "Smooth (each change eases over its step)", false, 8, 452, 400, 22)
+	a_button(info, "MAKE PATTERN", 8, 482, 300, 30, "_sv_pattern")
+	a_button(info, "PREVIEW: PLAYTEST", 316, 482, 316, 30, "_sv_playtest")
+	for c in [_sv.mult, _sv.dur]:
+		c.connect("text_changed", self, "_sv_boxes_changed")
+	_sv.style.connect("item_selected", self, "_sv_combo_changed")
+	_sv.dir.connect("item_selected", self, "_sv_combo_changed")
+	_sv_fill_tree()
+
+# the boxes here and Extra Objects > SV's are the same values
+func _sv_boxes_changed(_t = ""):
+	var P = ed.panels
+	if P == null or _sv.empty():
+		return
+	if _sv.mult.text.is_valid_float():
+		P.set_svMult(float(_sv.mult.text))
+	if _sv.dur.text.is_valid_float():
+		P.set_svDuration(float(_sv.dur.text))
+	P.refresh_values()
+
+func _sv_combo_changed(_i = 0):
+	var P = ed.panels
+	if P == null or _sv.empty():
+		return
+	P.sv_style = _sv.style.selected
+	P.sv_dir = _sv.dir.selected
+	P.refresh_values()
+
+func _sv_objects(selected_only := false) -> Array:
+	var out := []
+	for o in (ed.map.special_objects.selected if selected_only else ed.map.special_objects.items):
+		if o.id == 30:
+			out.append(o)
+	return out
+
+func _sv_fill_tree():
+	if _sv.empty():
+		return
+	_sv.version = ed.map.version
+	var t: Tree = _sv.tree
+	t.clear()
+	var root := t.create_item()
+	_sv.rows = []
+	for o in _sv_objects():
+		var it := t.create_item(root)
+		it.set_text(0, str(o.ms))
+		it.set_text(1, "%sx" % str(stepify(o.mult, 0.001)))
+		it.set_text(2, str(o.duration) if o.duration > 0 else "at once")
+		it.set_text(3, ("%s %s" % [SSQEMap.EASING_STYLES[o.style], SSQEMap.EASING_DIRECTIONS[o.direction]]) if o.duration > 0 else "")
+		if o.selected:
+			for c in range(4):
+				it.select(c)
+		_sv.rows.append(o)
+
+func _sv_tree_picked(_item, _col, _sel):
+	if _sv.empty():
+		return
+	call_deferred("_sv_tree_apply")
+
+func _sv_tree_apply():
+	if _sv.empty() or not windows.has("sv_editor"):
+		return
+	var picked := []
+	var i := 0
+	var it: TreeItem = _sv.tree.get_root().get_children() if _sv.tree.get_root() else null
+	while it:
+		if it.is_selected(0) and i < _sv.rows.size():
+			picked.append(_sv.rows[i])
+		it = it.get_next()
+		i += 1
+	ed.map.clear_selected()
+	ed.map.special_objects.set_selected(picked)
+	if picked.size() == 1:
+		_sv_seek(picked[0].ms)
+
+func _sv_seek(ms: float):
+	ms = clamp(ms, 0.0, ed.total_time())
+	ed.set_current_time(ms)
+	ed.seek_music(ms)
+
+func _sv_values() -> Array:
+	var P = ed.panels
+	_sv_boxes_changed()
+	return [P.sv_mult, P.sv_dur, P.sv_style, P.sv_dir] if P else [1.0, 0, 0, 0]
+
+func _sv_add():
+	var v := _sv_values()
+	var ms: float = ed.closest_beat(ed.current_time())
+	ms = int(clamp(ms if ms >= 0 else ed.current_time(), 0, ed.total_time()))
+	ed.map.special_objects.add_objects("ADD SV", SSQEMap.sv(int(ms), v[0], v[1], v[2], v[3]))
+
+func _sv_set_selected():
+	var sel := _sv_objects(true)
+	if sel.empty():
+		toast("SELECT SVS IN THE LIST OR ON THE TRACK", "warn")
+		return
+	var v := _sv_values()
+	ed.map.special_objects.edit("EDIT SV", sel, ed.panels, "_edit_sv", v)
+
+func _sv_delete_selected():
+	var sel := _sv_objects(true)
+	if not sel.empty():
+		ed.map.special_objects.remove_objects("DELETE SV", sel)
+
+func _sv_clear():
+	var all := _sv_objects()
+	if all.empty():
+		return
+	if _armed_sv_clear + 3000 < OS.get_ticks_msec():
+		_armed_sv_clear = OS.get_ticks_msec()
+		_sv.clear.text = "SURE? (%d)" % all.size()
+		return
+	_armed_sv_clear = 0
+	_sv.clear.text = "DELETE ALL"
+	ed.map.special_objects.remove_objects("DELETE SV", all)
+var _armed_sv_clear := 0
+
+func _sv_here(which: String):
+	_sv[which].text = str(int(ed.current_time()))
+
+# the beat's length at a time (the timing point there; 120 BPM without one)
+func _beat_ms(at: float) -> float:
+	var bpm := 0.0
+	for p in ed.map.timing_points:
+		if p.ms <= at + 1:
+			bpm = p.bpm
+	if bpm <= 0 and not ed.map.timing_points.empty():
+		bpm = ed.map.timing_points[0].bpm
+	return 60000.0 / (bpm if bpm > 0 else 120.0)
+
+static func _box_num(box: LineEdit, fallback: float) -> float:
+	return float(box.text) if box.text.strip_edges().is_valid_float() else fallback
+
+func _sv_pattern():
+	var t_from := int(_box_num(_sv.from, -1))
+	var to := int(_box_num(_sv.to, -1))
+	if t_from < 0 or to <= t_from:
+		message("Set From and To (ms), To after From. \"here\" takes the song's position.", "Scroll Speed")
+		return
+	var a: float = clamp(_box_num(_sv.a, 2.0), 0.0, 10.0)
+	var b: float = clamp(_box_num(_sv.b, 0.5), 0.0, 10.0)
+	var after: float = clamp(_box_num(_sv.after, 1.0), 0.0, 10.0)
+	var step: float = _beat_ms(t_from) * float(SV_STEPS[_sv.step.selected][1])
+	if step < 5:
+		message("The step is too short (set up the BPM in TIMING).", "Scroll Speed")
+		return
+	var n := int(ceil((to - t_from) / step))
+	if n > 2000:
+		message("That's more than 2000 steps: pick a longer step or a shorter stretch.", "Scroll Speed")
+		return
+	var v := _sv_values()
+	var smooth: bool = _sv.smooth.pressed
+	var sdur := int(step) if smooth else 0
+	var made := []
+	for k in range(n):
+		var t := int(round(t_from + k * step))
+		match _sv.kind.selected:
+			0:
+				made.append(SSQEMap.sv(t, a if k % 2 == 0 else b, sdur, v[2], v[3]))
+			1:
+				made.append(SSQEMap.sv(t, lerp(a, b, float(k) / max(1, n - 1)), sdur, v[2], v[3]))
+			2:
+				made.append(SSQEMap.sv(t, a, 0))
+				made.append(SSQEMap.sv(t + 1, b, int(max(1, step - 2)), v[2], v[3]))
+			3:
+				made.append(SSQEMap.sv(t, a, 0))
+				made.append(SSQEMap.sv(int(round(t + step / 2.0)), 0.0, sdur / 2, v[2], v[3]))
+	made.append(SSQEMap.sv(to, after, 0))
+	var gone := []
+	for o in _sv_objects():
+		if o.ms >= t_from and o.ms <= to:
+			gone.append(o)
+	ed.map.special_objects.replace("SV PATTERN", gone, made)
+	toast("%d SVS MADE" % made.size())
+
+func _sv_playtest():
+	if ed.page and ed.page.has_method("playtest"):
+		ed.page.playtest(false)
+	else:
+		toast("PLAYTEST FROM THE PLAYTEST PAGE", "warn")
+
+# ================================================================== Space Notes
+# PATTERNS > SPACE NOTES: the selected notes spread out between two times
+# (from the first selected note to the last, or times you type): evenly,
+# exponentially (the gaps growing or shrinking, as strongly as you like), or
+# along any easing curve. Notes at the same time (a chord, a stack) can stay
+# together; the new times can snap to the beat divisor. The window shows
+# where each note goes (and where it was) before APPLY; one undo takes it back.
+
+var _sp := {}
+const SP_KINDS := ["Linear (even gaps)", "Exponential", "Easing curve"]
+
+class SpacePreview extends Control:
+	var dialogs
+	func _draw():
+		var w: float = rect_size.x
+		var h: float = rect_size.y
+		draw_rect(Rect2(Vector2.ZERO, rect_size), Color(0.04, 0.035, 0.07, 1.0))
+		if dialogs == null or dialogs._sp.empty():
+			return
+		var plan: Dictionary = dialogs._sp_plan()
+		var a: float = plan.get("from", 0.0)
+		var b: float = plan.get("to", 1.0)
+		var span: float = max(1.0, b - a)
+		var top := h * 0.5
+		# the curve: how far along (up) each note is, from first (left) to last (right)
+		var n: int = plan.get("groups", []).size()
+		var pts := PoolVector2Array()
+		for i in range(41):
+			var t := float(i) / 40.0
+			pts.append(Vector2(8 + t * (w - 16), top - 6 - dialogs._sp_curve(t) * (top - 14)))
+		draw_polyline(pts, Color(0.55, 0.75, 1.0, 0.6), 1.5, true)
+		# where they were (dim, under) and where they go (bright, over the line)
+		var y_line := h * 0.78
+		draw_line(Vector2(8, y_line), Vector2(w - 8, y_line), Color(1, 1, 1, 0.25), 1.0)
+		for g in plan.get("groups", []):
+			var x_old: float = 8 + clamp((float(g.old) - a) / span, -0.05, 1.05) * (w - 16)
+			draw_line(Vector2(x_old, y_line + 4), Vector2(x_old, y_line + 14), Color(1, 1, 1, 0.3), 2.0)
+		for i in range(n):
+			var g2: Dictionary = plan.groups[i]
+			var x_new: float = 8 + clamp((float(g2.new) - a) / span, 0.0, 1.0) * (w - 16)
+			draw_line(Vector2(x_new, y_line - 12), Vector2(x_new, y_line + 2), Color(1.0, 0.6, 0.95, 1.0), 2.0)
+			var cy: float = top - 6 - dialogs._sp_curve(float(i) / max(1, n - 1)) * (top - 14)
+			draw_circle(Vector2(8 + float(i) / max(1, n - 1) * (w - 16), cy), 3.0, Color(1.0, 0.6, 0.95, 1.0))
+
+func space_notes():
+	var sel: Array = ed.map.notes.selected
+	if sel.size() < 2:
+		toast("SELECT 2 OR MORE NOTES TO SPACE OUT", "warn")
+		return
+	var info := floating("space_notes", "Space Notes", 520, 446)
+	_sp = {"info": info, "sig": ""}
+	_sp.count = a_label(info, "", 8, 0, 504, 22)
+	a_label(info, "From (ms)", 8, 28, 80, 24)
+	_sp.from = a_box(info, 90, 28, 90, 24, "")
+	a_button(info, "first note", 186, 28, 80, 24, "_sp_set", ["from", "first"])
+	a_button(info, "here", 270, 28, 50, 24, "_sp_set", ["from", "here"])
+	a_label(info, "To (ms)", 8, 58, 80, 24)
+	_sp.to = a_box(info, 90, 58, 90, 24, "")
+	a_button(info, "last note", 186, 58, 80, 24, "_sp_set", ["to", "last"])
+	a_button(info, "here", 270, 58, 50, 24, "_sp_set", ["to", "here"])
+	a_label(info, "Length (ms)", 330, 28, 88, 24)
+	_sp.len = a_box(info, 420, 28, 92, 24, "")
+	_sp.length = a_label(info, "", 330, 58, 182, 24)
+	_sp.kind = a_combo(info, SP_KINDS, SP_KINDS[0], 8, 90, 200, 24)
+	_sp.strength_label = a_label(info, "Strength", 216, 90, 70, 24)
+	_sp.strength = HSlider.new()
+	_sp.strength.min_value = -8.0
+	_sp.strength.max_value = 8.0
+	_sp.strength.step = 0.1
+	_sp.strength.value = 3.0
+	_sp.strength.focus_mode = FOCUS_NONE
+	_place(info, _sp.strength, 288, 92, 160, 20, 0)
+	_sp.strength_box = a_box(info, 454, 90, 58, 24, "3")
+	_sp.style = a_combo(info, SSQEMap.EASING_STYLES, "Sine", 216, 90, 180, 24)
+	_sp.dir = a_combo(info, SSQEMap.EASING_DIRECTIONS, "InOut", 402, 90, 110, 24)
+	_sp.help = a_label(info, "", 8, 118, 504, 36)
+	_sp.help.autowrap = true
+	_sp.together = a_check(info, "Keep notes at the same time together (chords, stacks)", true, 8, 156, 504, 22)
+	_sp.snap = a_check(info, "Snap the new times to the beat divisor", false, 8, 180, 504, 22)
+	a_label(info, "Notes at the same time go", 8, 206, 190, 24)
+	_sp.order = a_combo(info, SP_ORDERS, SP_ORDERS[0], 200, 206, 312, 24)
+	var pv := SpacePreview.new()
+	pv.dialogs = self
+	pv.mouse_filter = MOUSE_FILTER_IGNORE
+	_place(info, pv, 8, 236, 504, 160, 0)
+	_sp.preview = pv
+	a_button(info, "APPLY", 8, 404, 250, 34, "_sp_apply")
+	a_button(info, "CLOSE", 262, 404, 250, 34, "close", ["space_notes"])
+	for c in [_sp.from, _sp.to, _sp.strength_box]:
+		c.connect("text_changed", self, "_sp_changed")
+	_sp.strength.connect("value_changed", self, "_sp_strength")
+	_sp.len.connect("text_changed", self, "_sp_len_typed")
+	for c in [_sp.kind, _sp.style, _sp.dir, _sp.order]:
+		c.connect("item_selected", self, "_sp_changed")
+	for c in [_sp.together, _sp.snap]:
+		c.connect("toggled", self, "_sp_changed")
+	_sp_take_selection()
+
+const SP_ORDERS := ["in the order they are", "left to right", "right to left", "top to bottom", "bottom to top"]
+
+# the selected notes in time order; notes at the same time in the order picked
+func _sp_notes() -> Array:
+	var sel: Array = ed.map.notes.selected.duplicate()
+	SSQEMap.ObjList._stable_sort(sel)
+	var order: int = _sp.order.selected if not _sp.empty() and _sp.has("order") else 0
+	if order == 0 or sel.size() < 2:
+		return sel
+	var out := []
+	var run := []
+	for n in sel:
+		if not run.empty() and run[0].ms != n.ms:
+			run.sort_custom(self, "_sp_before")
+			out.append_array(run)
+			run = []
+		run.append(n)
+	run.sort_custom(self, "_sp_before")
+	out.append_array(run)
+	return out
+
+# (SSQE's x and y run 0..2 with 2 at the left and the top: drawn at column 2 - x)
+func _sp_before(a, b) -> bool:
+	match int(_sp.order.selected):
+		1: return a.x > b.x or (a.x == b.x and a.y > b.y)
+		2: return a.x < b.x or (a.x == b.x and a.y > b.y)
+		3: return a.y > b.y or (a.y == b.y and a.x > b.x)
+		4: return a.y < b.y or (a.y == b.y and a.x > b.x)
+	return false
+
+# the selection now: its first and last note as From and To. All at one time
+# (a stack): spread over a quarter beat a note, each its own time
+func _sp_take_selection():
+	var sel := _sp_notes()
+	_sp.sig = _sp_sig(sel)
+	if sel.size() >= 2:
+		var first: int = sel[0].ms
+		var last: int = sel[sel.size() - 1].ms
+		_sp.from.text = str(first)
+		if last == first:
+			_sp.together.pressed = false
+			last = first + int(round(_beat_ms(first) / 4.0 * (sel.size() - 1)))
+		_sp.to.text = str(last)
+	_sp_changed()
+
+# Length typed: To is From + it
+func _sp_len_typed(t: String):
+	if _sp.empty() or _sp.get("busy", false) or not t.strip_edges().is_valid_float():
+		return
+	var a: float = float(_sp.from.text) if _sp.from.text.strip_edges().is_valid_float() else 0.0
+	_sp.busy = true
+	_sp.to.text = str(int(round(a + max(0.0, float(t)))))
+	_sp.busy = false
+	_sp_changed()
+
+func _sp_sig(sel: Array) -> String:
+	if sel.empty():
+		return "0"
+	return "%d|%d|%d" % [sel.size(), sel[0].ms, sel[sel.size() - 1].ms]
+
+func _sp_set(which: String, what: String):
+	var sel := _sp_notes()
+	var v := int(ed.current_time())
+	if what == "first" and not sel.empty():
+		v = sel[0].ms
+	elif what == "last" and not sel.empty():
+		v = sel[sel.size() - 1].ms
+	_sp[which].text = str(v)
+	_sp_changed()
+
+func _sp_strength(v: float):
+	if _sp.empty():
+		return
+	_sp.strength_box.text = str(stepify(v, 0.1))
+	_sp_changed()
+
+func _sp_changed(_x = null):
+	if _sp.empty():
+		return
+	var kind: int = _sp.kind.selected
+	_sp.strength_label.visible = kind == 1
+	_sp.strength.visible = kind == 1
+	_sp.strength_box.visible = kind == 1
+	_sp.style.visible = kind == 2
+	_sp.dir.visible = kind == 2
+	if kind == 1 and _sp.strength_box.text.strip_edges().is_valid_float():
+		var sv: float = clamp(float(_sp.strength_box.text), -50.0, 50.0)
+		if abs(sv - _sp.strength.value) > 0.05 and sv >= _sp.strength.min_value and sv <= _sp.strength.max_value:
+			_sp.strength.set_block_signals(true)
+			_sp.strength.value = sv
+			_sp.strength.set_block_signals(false)
+	_sp.help.text = ["Every gap the same.",
+		"Above 0: the gaps grow (the notes slow down). Below 0: the gaps shrink (they speed up). 0 is even; further from 0 is stronger.",
+		"The notes follow the easing: In starts close together, Out ends close together, InOut both."][kind]
+	var plan := _sp_plan()
+	var sel := _sp_notes()
+	_sp.count.text = "%d notes selected, %d time%s to place" % [sel.size(), plan.groups.size(), "" if plan.groups.size() == 1 else "s"]
+	var span: float = plan.to - plan.from
+	if not _sp.len.has_focus():
+		_sp.busy = true
+		_sp.len.text = str(int(span))
+		_sp.busy = false
+	_sp.length.text = ("average gap %s ms" % str(int(span / max(1, plan.groups.size() - 1)))) if plan.groups.size() > 1 else ""
+	_sp.preview.update()
+
+# where along (0..1) the i-th of the times goes, t = i / (count - 1)
+func _sp_curve(t: float) -> float:
+	if _sp.empty():
+		return t
+	match int(_sp.kind.selected):
+		1:
+			var k: float = clamp(float(_sp.strength_box.text) if _sp.strength_box.text.strip_edges().is_valid_float() else 0.0, -50.0, 50.0)
+			if abs(k) < 0.0001:
+				return t
+			return (exp(k * t) - 1.0) / (exp(k) - 1.0)
+		2:
+			return SSQEMap.ease_value(0.0, 1.0, t, _sp.style.selected, _sp.dir.selected)
+	return t
+
+# {from, to, groups: [{notes, old, new}]}
+func _sp_plan() -> Dictionary:
+	var sel := _sp_notes()
+	var a: float = float(_sp.from.text) if _sp.from.text.strip_edges().is_valid_float() else (float(sel[0].ms) if not sel.empty() else 0.0)
+	var b: float = float(_sp.to.text) if _sp.to.text.strip_edges().is_valid_float() else (float(sel[sel.size() - 1].ms) if not sel.empty() else 0.0)
+	var groups := []
+	for n in sel:
+		if _sp.together.pressed and not groups.empty() and int(groups[groups.size() - 1].old) == n.ms:
+			groups[groups.size() - 1].notes.append(n)
+		else:
+			groups.append({"notes": [n], "old": n.ms, "new": n.ms})
+	var count := groups.size()
+	for i in range(count):
+		var t: float = float(i) / max(1, count - 1)
+		var ms: float = a + (b - a) * _sp_curve(t)
+		if _sp.snap.pressed:
+			var snapped: float = ed.closest_beat(ms)
+			if snapped >= 0:
+				ms = snapped
+		groups[i].new = int(round(clamp(ms, 0.0, ed.total_time())))
+	# (each after the one before: a strong curve, or the snapping, put several on
+	# the same millisecond or beat, and the map then sorted them its own way, out
+	# of their order. One that would be is put on the next beat (snapping) or the
+	# next millisecond)
+	for i in range(1, count):
+		var prev: int = int(groups[i - 1].new)
+		if int(groups[i].new) <= prev:
+			var nx: int = prev + 1
+			if _sp.snap.pressed:
+				var nb: int = ed.map.get_closest_beat_scroll(float(prev), false)
+				if nb > prev:
+					nx = nb
+			groups[i].new = nx
+	return {"from": a, "to": b, "groups": groups}
+
+func _sp_apply():
+	if _sp.empty():
+		return
+	var plan := _sp_plan()
+	if plan.groups.size() < 2:
+		toast("SELECT 2 OR MORE NOTES AT DIFFERENT TIMES", "warn")
+		return
+	if plan.to <= plan.from:
+		toast("TO HAS TO BE AFTER FROM", "warn")
+		return
+	var old := []
+	var made := []
+	for g in plan.groups:
+		for n in g.notes:
+			if n.ms == int(g.new):
+				continue
+			var c = n.clone()
+			c.ms = int(g.new)
+			old.append(n)
+			made.append(c)
+	if old.empty():
+		toast("THE NOTES ARE ALREADY THERE")
+		return
+	ed.map.notes.replace("SPACE NOTE[S]", old, made)
+	# (the whole set stays selected, moved or not, for another go)
+	var keep := []
+	for g in plan.groups:
+		for n in g.notes:
+			keep.append(made[old.find(n)] if old.has(n) else n)
+	ed.map.notes.set_selected(keep)
+	_sp.sig = _sp_sig(_sp_notes())
+	_sp_changed()
+	toast("SPACED %d NOTE%s (CTRL+Z UNDOES IT)" % [made.size(), "" if made.size() == 1 else "S"])

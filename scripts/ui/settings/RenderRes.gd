@@ -10,7 +10,7 @@ static func attach(after: Control) -> Node:
 	var p = after.get_parent()
 	if p == null or p.has_node("RenderRes"):
 		return null
-	if Rhythia.device("mobile") or OS.has_feature("JavaScript") or OS.has_feature("quest"):
+	if Rhythia.device("mobile") or OS.has_feature("quest"):
 		return null
 	var row = load("res://scripts/ui/settings/RenderRes.gd").new()
 	row.name = "RenderRes"
@@ -21,7 +21,7 @@ static func attach(after: Control) -> Node:
 
 func _build(like: Control):
 	add_constant_override("separation", 10)
-	hint_tooltip = "How many pixels the game draws. Fewer is faster and a little less sharp.\nAuto: on a Mac's Retina screen the pixels of a normal screen (a quarter of the work), everything else at full resolution.\nYour mouse feels the same at every choice."
+	hint_tooltip = "How many pixels the game draws. Fewer is faster and a little less sharp.\nAuto: on a Mac's Retina screen the pixels of a normal screen (a quarter of the work), everything else at full resolution (in a browser the page already draws fewer on a high-density screen).\nYour mouse feels the same at every choice."
 	var l := Label.new()
 	l.text = "Render Resolution"
 	l.theme = like.theme

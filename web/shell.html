@@ -173,6 +173,33 @@ $GODOT_HEAD_INCLUDE
 	window.CHROMIA_BACKGROUND = true;
 })();
 </script>
+<script>
+// Fewer pixels to draw: on a high-density screen (a phone at 3x, a laptop at
+// 125-200%) the engine would size its canvas to every pixel of the screen, which
+// can be 2 to 9 times the work for the same picture. It's sized to the page's
+// own pixels instead, but never fewer than 720 lines on the shorter side (so
+// text stays sharp enough on a phone), and the browser scales it up smoothly.
+// ?sharp=1 in the address keeps every pixel.
+(function () {
+	var MIN_LINES = 720;
+	if (/[?&]sharp=1\b/.test(location.search)) return;
+	// (the browser's own value, read each time: it changes when the window moves
+	// to another screen or the page is zoomed)
+	var orig = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio') || Object.getOwnPropertyDescriptor(Window.prototype, 'devicePixelRatio');
+	if (!orig || !orig.get) return;
+	function real() { return orig.get.call(window) || 1; }
+	window.CHROMIA_REAL_DPR = real;
+	try {
+		Object.defineProperty(window, 'devicePixelRatio', {
+			configurable: true,
+			get: function () {
+				var short = Math.min(window.innerWidth || 0, window.innerHeight || 0) || MIN_LINES;
+				return Math.min(real(), Math.max(1, MIN_LINES / short));
+			},
+		});
+	} catch (e) {}
+})();
+</script>
 <script src="$GODOT_URL"></script>
 <script>
 	const GODOT_CONFIG = $GODOT_CONFIG;

@@ -55,10 +55,13 @@ func _auth() -> String:
 func _map_file() -> String:
 	if _song == null:
 		return ""
-	var p := String(_song.get("initFile")) if _song.get("initFile") != null else ""
-	if p == "" or not p.to_lower().ends_with(".sspm") or not File.new().file_exists(p):
-		return ""
-	return p
+	# (filePath: where an .sspm / .chrm map is; initFile is only set for text maps,
+	# so a map the server doesn't have, like a shadow-banned one, was never sent)
+	for key in ["filePath", "initFile"]:
+		var p := String(_song.get(key)) if _song.get(key) != null else ""
+		if p != "" and (p.to_lower().ends_with(".sspm") or p.to_lower().ends_with(".chrm")) and File.new().file_exists(p):
+			return p
+	return ""
 
 func _go():
 	_busy = true
@@ -85,7 +88,7 @@ func _go():
 		return _fail(String(r.get("error", "")) if r is Dictionary else "")
 	var token := String(r.get("token", ""))
 	if r.get("need_map", false) and map_file == "":
-		return _fail("This map isn't on the server and isn't an .sspm file, so the website can't play it.")
+		return _fail("This map isn't on the server and its file couldn't be found (a .sspm or .chrm), so the website can't play it.")
 	# the page waits for the rest
 	OS.shell_open(String(r.get("url", "")))
 	var rep := _read(_replay_file)

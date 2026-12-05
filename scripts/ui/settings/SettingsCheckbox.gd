@@ -49,6 +49,7 @@ func _add_lobby_invites():
 	if parent == null or parent.has_node("AllowLobbyInvites"):
 		return
 	var cb = duplicate()
+	cb.visible = true # (copied from a box that may be hidden: the Wave Menu one is)
 	cb.name = "AllowLobbyInvites"
 	cb.target = "allow_lobby_invites"
 	cb.text = "Allow Lobby Invites"
@@ -58,6 +59,7 @@ func _add_lobby_invites():
 	# Offline Mode (Savia.gd offline_mode), above Allow Spectators
 	if not parent.has_node("OfflineMode"):
 		var om = duplicate()
+		om.visible = true # (copied from a box that may be hidden: the Wave Menu one is)
 		om.name = "OfflineMode"
 		om.target = "offline_mode"
 		om.text = "Offline Mode"
@@ -67,6 +69,7 @@ func _add_lobby_invites():
 	# (test builds only) where your passes go
 	if Online.build_channel() == "test" and not parent.has_node("PassesToMain"):
 		var pm = duplicate()
+		pm.visible = true # (copied from a box that may be hidden: the Wave Menu one is)
 		pm.name = "PassesToMain"
 		pm.target = "passes_to_main"
 		pm.text = "Send Passes to the Main Server"
@@ -80,6 +83,7 @@ func _add_legacy_mouse():
 	if parent == null or parent.has_node("LegacyMouse") or Rhythia.device("mobile"):
 		return
 	var cb = duplicate()
+	cb.visible = true # (copied from a box that may be hidden: the Wave Menu one is)
 	cb.name = "LegacyMouse"
 	cb.target = "legacy_mouse"
 	cb.text = "Legacy Mouse Movement"
@@ -94,6 +98,7 @@ func _add_map_grid():
 	if parent == null or parent.has_node("MapGrid"):
 		return
 	var cb = duplicate()
+	cb.visible = true # (copied from a box that may be hidden: the Wave Menu one is)
 	cb.name = "MapGrid"
 	cb.target = "map_grid"
 	cb.text = "Grid Map List"
@@ -107,6 +112,7 @@ func _add_stream_mode():
 	if parent == null or parent.has_node("StreamMode") or Rhythia.device("mobile") or OS.has_feature("JavaScript") or OS.has_feature("quest"):
 		return
 	var cb = duplicate()
+	cb.visible = true # (copied from a box that may be hidden: the Wave Menu one is)
 	cb.name = "StreamMode"
 	cb.target = "stream_mode"
 	cb.text = "Streaming Mode (Discord / OBS)"
@@ -125,6 +131,7 @@ func _add_frame_smoothing():
 	if parent == null or parent.has_node("FrameSmoothing"):
 		return
 	var cb = duplicate()
+	cb.visible = true # (copied from a box that may be hidden: the Wave Menu one is)
 	cb.name = "FrameSmoothing"
 	cb.target = "frame_smoothing"
 	cb.text = "Frame Smoothing"
@@ -162,6 +169,7 @@ func _add_new_settings_ui():
 	if parent == null or parent.has_node("NewSettingsUI"):
 		return
 	var cb = duplicate()
+	cb.visible = true # (copied from a box that may be hidden: the Wave Menu one is)
 	cb.name = "NewSettingsUI"
 	cb.target = "new_settings_ui"
 	cb.text = "New Settings UI"
@@ -178,6 +186,7 @@ func _add_settings_collapsible():
 	if parent == null or parent.has_node("SettingsCollapsible"):
 		return
 	var cb = duplicate()
+	cb.visible = true # (copied from a box that may be hidden: the Wave Menu one is)
 	cb.name = "SettingsCollapsible"
 	cb.target = "settings_collapsible"
 	cb.text = "Collapsible Groups"
@@ -194,6 +203,7 @@ func _add_settings_side_tabs():
 	if Rhythia.new_settings_ui and not Rhythia.sound_space_mode:
 		return # (the new page has its own list down the side)
 	var cb = duplicate()
+	cb.visible = true # (copied from a box that may be hidden: the Wave Menu one is)
 	cb.name = "SettingsSideTabs"
 	cb.target = "settings_side_tabs"
 	cb.text = "Side Tabs"
@@ -208,6 +218,7 @@ func _add_show_map_rp():
 	if parent == null or parent.has_node("ShowMapRP"):
 		return
 	var cb = duplicate()
+	cb.visible = true # (copied from a box that may be hidden: the Wave Menu one is)
 	cb.name = "ShowMapRP"
 	cb.target = "show_map_rp"
 	cb.text = "Show RP on Maps"
@@ -222,6 +233,7 @@ func _add_xp_boost_toggle():
 	if parent == null or parent.has_node("XpBoost"):
 		return
 	var cb = duplicate()
+	cb.visible = true # (copied from a box that may be hidden: the Wave Menu one is)
 	cb.name = "XpBoost"
 	cb.target = "xp_boost"
 	cb.text = "10x EXP"
@@ -236,6 +248,7 @@ func _add_new_absolute():
 	if parent == null or parent.has_node("NewAbsoluteMode"):
 		return
 	var cb = duplicate()
+	cb.visible = true # (copied from a box that may be hidden: the Wave Menu one is)
 	cb.name = "NewAbsoluteMode"
 	cb.target = "new_absolute_mode"
 	cb.text = "New Absolute Mode"
@@ -264,6 +277,7 @@ func _add_touch_toggle():
 	if parent == null or parent.has_node("TouchIndicator"):
 		return
 	var cb = duplicate()
+	cb.visible = true # (copied from a box that may be hidden: the Wave Menu one is)
 	cb.name = "TouchIndicator"
 	cb.target = "show_touch_indicator"
 	cb.text = "Touch Indicator"
@@ -290,6 +304,7 @@ func _add_touch_toggle():
 		if parent.has_node(opt[0]):
 			continue
 		var t = duplicate()
+		t.visible = true # (copied from a box that may be hidden: the Wave Menu one is)
 		t.name = opt[0]
 		t.target = opt[0]
 		t.text = opt[1]

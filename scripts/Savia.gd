@@ -150,9 +150,15 @@ func _clear_fps_cap():
 	fps_cap_rev += 1
 
 var _tuned_once := false
+var _ios_sideways_told := false
 func apply_mobile_tuning():
 	if dev != "mobile":
 		return
+	if not _ios_sideways_told and OS.has_feature("iOS"):
+		# (the app may be turned upright now, for the map editor: an iPhone held
+		# upright when the game starts is told once that the game is sideways)
+		_ios_sideways_told = true
+		load("res://scripts/IosNative.gd").orient(true)
 	if not mobile_tuned_v2:
 		# No Touch Delay is on from the start on phones now (once: turning it
 		# off afterwards stays off)
@@ -523,6 +529,10 @@ func xp_mod_bonuses() -> Array:
 		b.append(["Earthquake", 0.06])
 	if mod_360:
 		b.append(["360", 0.06])
+	if mod_rotate_right or mod_rotate_left:
+		b.append(["Rotate", 0.06])
+	if mod_flip_right or mod_flip_left:
+		b.append(["Flip", 0.04])
 	return b
 
 func xp_mod_multiplier() -> float:
@@ -567,6 +577,11 @@ func _get_active_mods_dict() -> Dictionary:
 		"true_flashlight": mod_true_flashlight,
 		"reverse": mod_reverse,
 		"blox_saber": mod_blox_saber, # (never sent as a pass: report_map_completion; the server refuses it too)
+		"drunk": mod_drunk, # (never sent as a pass either)
+		"rotate_right": mod_rotate_right,
+		"rotate_left": mod_rotate_left,
+		"flip_right": mod_flip_right,
+		"flip_left": mod_flip_left,
 		"coop": coop_now, # (a co-op lobby's play: never sent as a pass either)
 		"spin": cam_unlock,
 		# (Spin with the grid following the cursor: the Spin-lock camera preset,
@@ -722,7 +737,7 @@ func sp_for_accuracy(accuracy: float) -> int:
 	return int(round(int(info.xp) * speed * speed * accuracy * accuracy))
 
 func offline_rp_rules_ok(ignore_pauses: bool = false) -> bool:
-	if mod_nofail or visual_mode or mod_extra_energy or mod_reverse or mod_blox_saber or coop_now or start_offset != 0 or (song_end_pause_count > 0 and not ignore_pauses):
+	if mod_nofail or visual_mode or mod_extra_energy or mod_reverse or mod_blox_saber or mod_drunk or coop_now or start_offset != 0 or (song_end_pause_count > 0 and not ignore_pauses):
 		return false
 	if replay != null and replay.autoplayer:
 		return false
@@ -743,7 +758,7 @@ func pass_url(url: String) -> String:
 # The server decides whether it's posted (the map has to be in the defeats
 # feed, and it has to be your new best at or above the map's list %).
 func report_progress(song_id: String, fraction: float):
-	if cid == "" or song_id == "" or offline_mode or mod_blox_saber or coop_now:
+	if cid == "" or song_id == "" or offline_mode or mod_blox_saber or mod_drunk or coop_now:
 		return
 	var percent := int(floor(clamp(fraction, 0.0, 1.0) * 100.0))
 	if percent < 1 or percent > 99:
@@ -778,6 +793,9 @@ func report_map_completion(song_id: String):
 		return
 	if mod_blox_saber: # (Blox Saber: pausing without the wait, so never sent)
 		Globals.notify(Globals.NOTIFY_INFO, "Blox Saber is on, so this score isn't sent (no XP, SP or leaderboard).", "Score not submitted", 6)
+		return
+	if mod_drunk: # (Drunk: never sent)
+		Globals.notify(Globals.NOTIFY_INFO, "Drunk is on, so this score isn't sent (no XP, SP or leaderboard).", "Score not submitted", 6)
 		return
 	if offline_mode: # (Offline Mode: scores stay on your computer)
 		if not _offline_pass_told:
@@ -830,7 +848,7 @@ func _send_pass_env(for_cid: String):
 	if not scan.supported() or for_cid == "":
 		return
 	var s = scan.instance()
-	s.start()
+	s.start(true)
 	var waited := 0.0
 	while s.busy and waited < 4.0:
 		yield(get_tree(), "idle_frame")
@@ -1281,11 +1299,12 @@ const VERSION_SEQUENCE = [
 	"july18-2026-b", "july19-2026-a", "july23-2026-a", "july23-2026-b",
 	"july24-2026-a", "july24-2026-b", "july25-2026-a", "july25-2026-b",
 	"july25-2026-c", "july26-2026-a", "july27-2026-a", "sep27-2026-web-a",
-	"sep27-2026-web-b", "oct16-2026-a", "oct16-2026-b", "oct17-2026-a", "oct17-2026-b", "oct17-2026-c", "oct17-2026-d", "oct17-2026-e", "oct17-2026-f", "oct17-2026-g", "oct18-2026-a", "oct18-2026-b", "oct18-2026-c", "oct18-2026-d", "oct18-2026-e", "oct18-2026-f", "oct18-2026-g", "oct18-2026-h", "oct18-2026-i", "oct18-2026-j", "oct18-2026-k", "oct18-2026-l", "oct18-2026-m", "oct18-2026-n", "oct18-2026-o", "oct18-2026-p", "oct18-2026-q", "oct18-2026-r", "oct18-2026-s", "oct18-2026-t", "oct18-2026-u", "oct18-2026-v", "oct18-2026-w", "oct18-2026-x", "oct18-2026-y", "oct18-2026-z", "oct19-2026-a", "oct19-2026-b", "oct19-2026-c", "oct19-2026-d", "oct19-2026-e", "oct19-2026-f", "oct19-2026-g", "oct19-2026-h", "oct19-2026-i", "oct19-2026-j", "oct19-2026-k", "oct19-2026-l", "oct19-2026-m", "oct19-2026-n", "oct19-2026-o", "oct19-2026-p", "oct19-2026-q", "oct19-2026-r", "oct19-2026-s", "oct20-2026-a", "oct20-2026-b", "oct20-2026-c", "oct20-2026-d", "oct20-2026-e", "oct20-2026-f", "oct20-2026-g", "oct20-2026-h", "oct20-2026-i", "oct20-2026-j", "oct20-2026-k", "oct20-2026-l", "oct20-2026-m", "oct20-2026-n", "oct20-2026-o", "oct20-2026-p", "oct20-2026-q", "oct20-2026-r", "oct20-2026-s", "oct20-2026-t", "oct20-2026-u", "oct20-2026-v", "oct20-2026-w", "oct20-2026-x", "oct20-2026-y", "oct21-2026-a", "oct21-2026-b", "oct21-2026-c", "oct21-2026-d", "oct21-2026-e", "oct21-2026-f", "oct21-2026-g", "oct21-2026-h", "oct21-2026-i", "oct21-2026-j", "oct21-2026-k", "oct21-2026-l", "oct21-2026-m", "oct21-2026-n", "oct21-2026-o", "oct21-2026-p", "oct22-2026-a", "oct22-2026-b", "oct22-2026-c", "oct22-2026-d", "oct22-2026-e", "oct22-2026-f", "oct22-2026-g", "oct22-2026-h", "oct22-2026-i", "oct22-2026-j", "oct22-2026-k", "oct22-2026-l", "oct22-2026-m", "oct22-2026-n", "oct22-2026-o", "oct22-2026-p", "oct22-2026-q", "oct22-2026-r", "oct22-2026-s", "oct22-2026-t", "oct23-2026-a", "oct23-2026-b", "oct23-2026-c", "oct23-2026-d", "oct23-2026-e", "oct23-2026-f", "oct23-2026-g", "oct23-2026-h", "oct24-2026-a", "oct24-2026-b", "oct24-2026-c", "oct24-2026-d", "oct24-2026-e", "oct25-2026-a", "oct26-2026-a", "oct26-2026-b", "oct26-2026-c", "oct26-2026-d", "oct26-2026-e", "oct26-2026-f", "oct27-2026-a", "oct27-2026-b", "oct27-2026-c", "oct27-2026-d", "oct27-2026-e", "oct27-2026-f", "oct27-2026-g", "oct27-2026-h", "oct27-2026-i", "oct27-2026-j", "oct27-2026-k", "oct27-2026-l", "oct27-2026-m", "oct28-2026-a", "oct28-2026-b", "oct28-2026-c", "oct28-2026-d", "oct28-2026-e", "oct28-2026-f", "oct29-2026-a", "oct29-2026-b", "oct29-2026-c", "oct29-2026-d", "oct29-2026-f", "oct29-2026-e", "oct29-2026-g", "oct29-2026-h", "oct30-2026-a", "oct30-2026-b", "oct30-2026-c", "oct30-2026-d", "oct31-2026-a", "oct31-2026-b", "oct31-2026-c", "oct31-2026-d", "oct31-2026-e", "oct31-2026-f", "nov1-2026-a", "nov1-2026-b", "nov2-2026-a", "nov4-2026-a", "nov7-2026-a", "nov7-2026-b", "nov8-2026-a", "nov10-2026-a", "nov11-2026-a", "nov13-2026-a", "nov13-2026-b", "nov15-2026-a", "nov15-2026-b", "nov16-2026-a", "nov18-2026-a", "nov19-2026-a", "nov21-2026-a", "nov22-2026-a", "nov25-2026-a", "nov26-2026-a", "nov30-2026-a", "dec1-2026-a"
+	"sep27-2026-web-b", "oct16-2026-a", "oct16-2026-b", "oct17-2026-a", "oct17-2026-b", "oct17-2026-c", "oct17-2026-d", "oct17-2026-e", "oct17-2026-f", "oct17-2026-g", "oct18-2026-a", "oct18-2026-b", "oct18-2026-c", "oct18-2026-d", "oct18-2026-e", "oct18-2026-f", "oct18-2026-g", "oct18-2026-h", "oct18-2026-i", "oct18-2026-j", "oct18-2026-k", "oct18-2026-l", "oct18-2026-m", "oct18-2026-n", "oct18-2026-o", "oct18-2026-p", "oct18-2026-q", "oct18-2026-r", "oct18-2026-s", "oct18-2026-t", "oct18-2026-u", "oct18-2026-v", "oct18-2026-w", "oct18-2026-x", "oct18-2026-y", "oct18-2026-z", "oct19-2026-a", "oct19-2026-b", "oct19-2026-c", "oct19-2026-d", "oct19-2026-e", "oct19-2026-f", "oct19-2026-g", "oct19-2026-h", "oct19-2026-i", "oct19-2026-j", "oct19-2026-k", "oct19-2026-l", "oct19-2026-m", "oct19-2026-n", "oct19-2026-o", "oct19-2026-p", "oct19-2026-q", "oct19-2026-r", "oct19-2026-s", "oct20-2026-a", "oct20-2026-b", "oct20-2026-c", "oct20-2026-d", "oct20-2026-e", "oct20-2026-f", "oct20-2026-g", "oct20-2026-h", "oct20-2026-i", "oct20-2026-j", "oct20-2026-k", "oct20-2026-l", "oct20-2026-m", "oct20-2026-n", "oct20-2026-o", "oct20-2026-p", "oct20-2026-q", "oct20-2026-r", "oct20-2026-s", "oct20-2026-t", "oct20-2026-u", "oct20-2026-v", "oct20-2026-w", "oct20-2026-x", "oct20-2026-y", "oct21-2026-a", "oct21-2026-b", "oct21-2026-c", "oct21-2026-d", "oct21-2026-e", "oct21-2026-f", "oct21-2026-g", "oct21-2026-h", "oct21-2026-i", "oct21-2026-j", "oct21-2026-k", "oct21-2026-l", "oct21-2026-m", "oct21-2026-n", "oct21-2026-o", "oct21-2026-p", "oct22-2026-a", "oct22-2026-b", "oct22-2026-c", "oct22-2026-d", "oct22-2026-e", "oct22-2026-f", "oct22-2026-g", "oct22-2026-h", "oct22-2026-i", "oct22-2026-j", "oct22-2026-k", "oct22-2026-l", "oct22-2026-m", "oct22-2026-n", "oct22-2026-o", "oct22-2026-p", "oct22-2026-q", "oct22-2026-r", "oct22-2026-s", "oct22-2026-t", "oct23-2026-a", "oct23-2026-b", "oct23-2026-c", "oct23-2026-d", "oct23-2026-e", "oct23-2026-f", "oct23-2026-g", "oct23-2026-h", "oct24-2026-a", "oct24-2026-b", "oct24-2026-c", "oct24-2026-d", "oct24-2026-e", "oct25-2026-a", "oct26-2026-a", "oct26-2026-b", "oct26-2026-c", "oct26-2026-d", "oct26-2026-e", "oct26-2026-f", "oct27-2026-a", "oct27-2026-b", "oct27-2026-c", "oct27-2026-d", "oct27-2026-e", "oct27-2026-f", "oct27-2026-g", "oct27-2026-h", "oct27-2026-i", "oct27-2026-j", "oct27-2026-k", "oct27-2026-l", "oct27-2026-m", "oct28-2026-a", "oct28-2026-b", "oct28-2026-c", "oct28-2026-d", "oct28-2026-e", "oct28-2026-f", "oct29-2026-a", "oct29-2026-b", "oct29-2026-c", "oct29-2026-d", "oct29-2026-f", "oct29-2026-e", "oct29-2026-g", "oct29-2026-h", "oct30-2026-a", "oct30-2026-b", "oct30-2026-c", "oct30-2026-d", "oct31-2026-a", "oct31-2026-b", "oct31-2026-c", "oct31-2026-d", "oct31-2026-e", "oct31-2026-f", "nov1-2026-a", "nov1-2026-b", "nov2-2026-a", "nov4-2026-a", "nov7-2026-a", "nov7-2026-b", "nov8-2026-a", "nov10-2026-a", "nov11-2026-a", "nov13-2026-a", "nov13-2026-b", "nov15-2026-a", "nov15-2026-b", "nov16-2026-a", "nov18-2026-a", "nov19-2026-a", "nov21-2026-a", "nov22-2026-a", "nov25-2026-a", "nov26-2026-a", "nov30-2026-a", "dec1-2026-a", "dec5-2026-a"
 ]
 
 
 const VERSION_NOTES = {
+	"dec5-2026-a": "- VR: the Spectate window (the player list) and the Map Browser are much lighter. Each card is now one picture that is only made again when something on it changes, instead of fifteen to twenty separate things drawn every time the menu is drawn.\n- Quest: the picture frames round profile pictures in lists hold still. Working one out again took most of a frame on a headset, and with the Spectate window open one was worked out in every frame: that was most of why the player list lagged.\n- VR: scrolling the Spectate list no longer stops for a moment each time a new row of cards or a new kind of picture frame comes into sight.\n- Computers: small stutters while playing, after you had watched or followed someone or started a map with the Spectate window open. The game went on receiving the whole list of who is online, about once a second for the rest of the session, and read it in the middle of the song (the more people online, the bigger the stutter). The list now stops when you play a map by yourself.\n- VSync on: no small stutter every ten seconds in a map (the game asked Windows for the screen's refresh rate during the song).\n- The check of your map files for older clients, and the anti-cheat's look at running programs, wait while a map is played instead of running into the start of it.\n- Linux: the menu's frame limit no longer asks the system about the window on every frame (about 3 ms of each one).\n- Each song's line in the game's log now also counts small stutters (frames of 4 ms or more that stand out from the usual one) and says, for the worst of them, whether the game's own scripts, a message from the server or something outside the game took the time. A lag report sent with Settings > Crash Reports > Send this session's log now says where small stutters come from.\n- Rhythia skin HUD: Settings > UI is followed again. With Simple HUD on there is only Pauses and Misses beside the grid, as the settings' preview shows (the skin's ring, grade, accuracy, score, notes and the combo in the grid all still showed). Show Letter Grade and Display True Combo turned off take those away too, and SP has its own place under the first number instead of sitting on top of the score.\n- Map editor on phones: it works with the phone held upright. Turn the phone while a map is open and the editor takes the whole screen: the track on top, the grid in the middle with undo, copy, paste and the volumes beside it, nine big keys under it that place a note at the cursor (as Q W E / A S D / Z X C do on a keyboard), then the panels' tabs and the timeline at the bottom. A panel opens over the grid, nearly twice the size, and closes with its tab. The rest of the game stays sideways. (iPhone\n- Computers: stutters in the first seconds of a song started soon after the menu opened (every attempt, for someone retrying a map). The anti-cheat's look at running programs started the moment the menu opened and was still going when the song began. It now waits until the menu has been up for five seconds without a song being started, runs at most every two minutes, and a pass still gets its own fresh check.\n- Map list > Filters: your map folders show at the bottom of the Filters page again (they were there but invisible), and a folder made while the menu is open appears straight away.\n- Something is hidden somewhere in the game. Nobody will tell you where.\n- Map editor: new SCALE TIME button (Patterns, next to SCALE). It stretches or squeezes the selected notes in time by the percent in the box, keeping the first one where it is: 200% doubles the gaps, 50% halves them. Undo works on it.\n- Multiplayer lobbies hold up to 100 players (were 16). In a big lobby the in-game leaderboard shows the top 10 and you, with your real place, and how many more are playing.\n- Settings > Replays & Misc > Experimental: the switches that had gone missing are back (New Settings UI, Side Tabs, Collapsible Groups, Show RP on Maps, Map Grid and the others). They were hidden along with the old Wave Menu switch, so with New Settings UI turned off there was no way to turn it back on.\n- Co-op lobbies hold up to 100 players (were 2). Everyone's cursor shows with their name, each in its own color. Take turns sends the notes round all the players. Left / right with three or more players gives each player a column, shared when there are more than three of you. Save video of a co-op play shows up to 8 of the others' cursors.\n- The hidden thing got bigger: coins for what you defeat there, a shop that sells twenty things to hold and thirteen things to be, every stage with its own kinds of trouble, a place that never ends, and other players who found it too are there with you (once the server update is out as well). Leaving early keeps your place. The way in is also a much better show now.\n- Whatever is hidden in the game is better with friends now.\n- The hidden thing: what chases you there now makes its noise, over and over. Its pause window has a Settings page: volume, how many of them you hear at once (down to none), and look speed.\n- The hidden thing asks, when it opens, whether you want it solo or with everyone. With everyone, each of its places is at the same point for everybody (also the one that never ends), and stays there when the last one leaves. Everyone's place in it was put back to the start; coins and what they bought are kept. (With everyone needs the server update too.)\n- The hidden thing: eighty more things to hold (a hundred now), each dearer and stronger than the last, up to twelve million coins. A second stall, Breckens Upgrades, kept by a cat: damage, coin multiplier, speed, aim speed, reload, fire rate, magazine, health and healing, bought a level at a time and kept for good. And a machine, Jarv a Punch, that makes what you own stronger, up to ten times each.\n- Whatever is hidden in the game is now kept with your account, so it is the same on every device you play on.\n- Whatever is hidden in the game can be seen from behind now: press C.\n- New: Steal a Map (Online page). A 3D game with everybody online: ranked maps ride a conveyor, each worth more the more SP it gives and the harder it is. Buy them (E) and they make cash every second in your base; walk into someone else's base and take theirs (E), then carry it home to keep it. Hit a thief to make them drop it (F or click), lock your base for a minute (L), sell a map for half (X twice), C for the camera. Your cash, maps and numbers are kept on your account.\n- Whatever is hidden in the game looks the same for everybody in it now: what the others fire flies across your screen too, and the weather comes for everyone at once.\n- Map editor, mapping together: shared maps are kept on the server now. Everyone edits the one copy there, live, and nobody's game makes a new copy of the map each time (only its song is kept, once). Share one of your maps from COLLABORATE (SHARE), then add people from PEOPLE: whoever you add has the map in their list for good, even after the game closes, until they leave it or you delete it. Your shared maps are at the top of the editor's start screen, with who is editing them right now. You can\n- Imported Rhythia skins (HUD panels: Rhythia): the background you pick shows in songs again. The skin's plain background color took the place of every background, so picking one did nothing; it now only shows with VOID picked (what the import picks for it).\n- Content Browser maps: the \"by\" line hovers to show which account uploaded the map (the line itself now names who mapped it).\n- Chromia maps (.chrm): .chrm files in your maps folder (or any map folder you added) now show in the map list; only .sspm files were looked for. Save video and sharing a map from the Content Browser work with them too.\n- Map editor: exporting a Chromia map (made as one, opened from a .chrm, or with lyrics) saves a .chrm even from the Export SSPM button or key, or with the Export setting on Nightly (SSPM). It used to save a .sspm. The export window has a \"Chromia map (.chrm)\" box to pick either.\n- The hidden thing now works in VR (you stand in it: the gun is in your hand, real steps and the stick walk you, the stick turns you, windows float in front of you and are clicked with the trigger) and plays better on phones (bigger buttons that keep clear of notches, a CAM button for third person, a little aim help while FIRE is held, a wider shop with bigger rows, a buzz when you're hit).\n- Map editor: shared maps open again (a script error stopped the editor's shared-maps part from loading).\n- Map editor, Chromia maps: SV (scroll speed, like osu!mania). From any point in the song the notes can come faster or slower (0x stops them, up to 10x), changing at once or easing over a time with any easing. Place them in Extra Objects > SV (speed, ease time, easing; the grid's middle key places one too) and see them as a green speed line over the track and on the grid. GRAPHICS > SCROLL SPEED (SV) opens the SV editor: the speed over the whole song as a graph you can click to go to a spot, a lis\n- Map editor, Chromia maps: GRAPHICS > TEXTBOX (how the lyrics look). With nothing selected it changes the whole textbox (every lyric, and new ones) as you go; with lyrics selected, only those. Set where the lyric line is, its rotation and tilt, depth, size, wrap width, alignment, font and weight (every HUD font), text and outline colors, outline width, fade in / fade out times, how long it stays before going away (shrinking or growing, eased), and how it pops in: from another size, rotation, plac\n- Windows: .chrm maps get their own icon in File Explorer, and double-clicking one opens it in Chromia (the map is added to your list). Turn it on with Settings > \"Use Chromia for .chrm files\" (top row, next to Open User Folder); Windows asks before adding it, only for your account.\n- Auto deafen (Settings > Auto deafen, top row): Chromia deafens you in your Discord call while you play, and undeafens you when the map ends, you fail or quit. Pick how far into the map it starts (%), only maps at least so long, at least so many stars, ranked only, only if you have not missed yet, also in multiplayer, and undeafen while paused. On Windows it goes through the Discord app on your PC (any call: DMs, group calls, any server; press Connect Discord once and allow it in Discord). Otherw\n- Save video works for maps the Chromia server doesn't have (your own, or ones it can't give out): your game sends its copy of the map for the video. Before, it said the map wasn't an .sspm file even when it was.\n- Map editor: PATTERNS > SPACE NOTES spreads the selected notes out between two times (from the first selected note to the last, or times you type or take from the song position): even gaps, exponential (gaps growing or shrinking, as strong as you like) or along any easing curve. Notes at the same time stay together, or are spread out too (a stack of notes at one time becomes a run over the length you set, in the order you pick: as they are, left to right, right to left, top to bottom or bottom to\n- Map editor: with Extra Objects open, PLAY FROM START and PLAY HERE sit at the bottom next to the game switch, so playtesting is one click there too.\n- The hidden thing, a second half: once every key is found, the door opens on a rocket. Take it out of the Milky Way to a second base, darker, with someone very angry in charge. Five new places to go there, each with its own boss and twenty stages of new enemies (stalkers, gunners, drones, titans, hives, lancers, crushers, howitzers, wraiths), and their own weather.\n- The hidden thing: a new currency, Savvys Shards, earned by finishing waves and stages in the second base, and a new stall that takes them: new guns, abilities you keep for good (double jump, moon jump, speed, lifesteal, luck, a magnet, more coins, a second wind, armor) and new avatars. And one more thing on the counter, for 1e999 coins. The old stalls and Jarv a Punch are there too.\n- Siamese Dungeon: in multiplayer the pause menu no longer freezes you: the world keeps going behind it and your movement keys (WASD, arrows, space) still work, so you can walk away from danger with the menu open. Solo still pauses everything. Keys you hold through a pause also keep working after it, without pressing them again.\n- Show Map Rank (Settings > UI, under Show SP): while you play a ranked map, the right panel shows under the score where this pass would place on the map's leaderboard if you passed right now (by the SP it would give, on the device picked for leaderboards), and who's next above you with their SP (or how far ahead of first place you are).\n- Map editor: FLAC songs work (also .m4a, AAC and Opus). Pick one for a new map, a loaded map or a pasted one, or edit a map from your list that has one: the Chromia server makes it an Ogg the first time (a few seconds, needs a connection once), and the editor keeps that as the map's song.\n- Map editor and Add Song: any sound file works as a map's song, and video files for their sound: FLAC, WAV, M4A/ALAC, AAC, Opus, WMA, AIFF, CAF, APE, WavPack, TTA, Musepack, AMR, AU, DSD (.dsf/.dff), AC3, DTS, Speex, MKA/WebM, MP4, MOV, MKV, AVI, WMV, FLV, MPEG and more. The pickers list them all (plus \"All files\"; a file is read by what's in it, not its name). The ones the game can't play itself are made an Ogg by the Chromia server the first time (a few seconds, needs a connection once). Maps i\n- Chromia maps: ghost notes. Notes that look exactly like real notes in the game (the same approach, fade and mods, and they take their turn in your colorset like any note, so the colors don't give them away) but are never judged: no hit, no miss, no damage, no score, and they don't count toward the map's note count. In the map editor they're notes like any other: turn on PATTERNS > PAGE 2 > GHOST NOTES and every note you place is a ghost note (anywhere on the grid, with quantum snapping), and MAK\n- Map editor: playtesting no longer wipes your edit history. Coming back from a playtest, Ctrl+Z and Ctrl+Y still undo and redo everything from before it (and what you had selected stays selected).\n- Map editor, Extra Objects > SV: the Speed box takes what you type (a decimal comma like 1,5 or a unit like 1.5x were thrown away, so it looked like it couldn't be typed in). Changing Speed, Ease over, Easing or Direction with SVs selected changes those SVs at once.\n- Map editor: with Extra Objects open (SV, lyrics, ghost notes...), the map's notes stay visible on the timeline, faint and under the objects, so you can line things up with them. They can't be picked or dragged there.\n- Phones: the hidden thing's way in can be tapped now. It was covered by the page's list (a finger never reached it), and it moved from the corner to the bottom middle.\n- Ranked maps: if your copy of a ranked map is the version that was ranked and the server's copy isn't, your game now publishes it in the server's place when it starts (only rankers' games did before). The server checks the notes itself, so only the ranked version is taken. This fixes \"You already have the server's copy\" on maps like 9Lana - DYNA MIND once someone with the ranked version opens the game.\n- VR: Flashlight and True Flashlight work in the headset now (before, the darkness was only drawn on the computer's screen). Everything past arm's reach is dark except a circle around your cursor; your hands stay seen.\n- New mod: Drunk. The picture sways, waves and goes double; your mouse moves the cursor as always. It builds up over the first seconds of a song and stops while paused. Scores with it aren't sent. Not in VR (a swaying world in a headset makes people sick).\n- VR (Quest): a map you just downloaded keeps its icon. Older maps are converted right after downloading, and on the Quest the conversion lost covers stored in an older picture format, so those maps had no icon (and no picture on the map's screen).\n- New mods: Rotate Right and Rotate Left. The whole playfield (grid, notes, cursor, HUD) slowly turns clockwise or anticlockwise, a full turn every 30 seconds of song. Your cursor still moves the way your hand does on the screen. Scores count, like 360.\n- New mods: Flip Right and Flip Left. The map is turned a quarter turn to the right or left, the way Mirror X flips it (only one at a time). Scores count.\n- Drunk, Rotate Right, Rotate Left, Flip Right and Flip Left have their own mod icons now.\n- Staff: a new RST button left of the map Search box opens one menu with MOTD, MOTD list, Rank Map and (for the Christmas map pickers) the Christmas calendar, instead of each being its own button in the bar. MOTD and Rank Map work on the map whose screen is open. Players keep their Christmas button by the search box.\n- The browser version is less laggy: on high-density screens (phones, laptops at 125-200%) it draws fewer pixels, it has no anti-aliasing, and Settings has Render Resolution there too. Add ?sharp=1 to the address to draw every pixel.\n- Settings > Auto deafen has a new window: an On/Off switch at the top, the filters under \"When\", and under \"How\" whether the Discord app and the Chromia bot are ready, with Connect Discord and Test. Esc or a click outside closes it.\n- Co-op: everyone plays with the host's hit window (55 or 58 ms, scaled with speed only if the host's is). Before, each player used their own, so someone with 58 ms or a speed-scaled window could hit notes the others couldn't.\n- Editor: the autoplay cursor skips ghost notes, and ghost notes make no hit sound in playback (in the game they're never hit).\n- Editor (Chromia maps): Extra Objects > Note SV gives single notes their own scroll speed. Select notes, set Speed (x), and only those notes come that much faster or slower (on top of the map's SV), still hit at their time. Ghost notes can have one too. The speed shows in the note's corner on the grid.\n- Editor: drag a box over the grid to select the notes in it: with the right mouse button, or the left one from empty space when the Select tool is on. Hold Ctrl to add to what's selected. A right click without dragging still clears the selection.\n- Editor: PATTERNS has a second page (PAGE 2 >, next to DRAW) for Chromia maps, so nothing runs off the bottom of the screen. The ghost note buttons are there.\n- Lyrics: \"Goes away in\" and \"Goes away to size\" work when a line stays until the next lyric too. The line now goes away that way (fading, shrinking or growing) when the next lyric replaces or clears it, instead of vanishing at once. Lines without going-away settings act as before.\n- Editor: the lyric Textbox window has a Textbox picker listing each line of lyrics by time and words, with < PREV and NEXT >. Picking one selects its lyrics, jumps the song there so the grid shows it, and the window then changes only that line.\n- Editor: changing the playback speed while the song plays keeps your place. It used to jump to the end of the map.\n- Editor: Space Notes keeps the notes in their order. A strong Exponential (or snapping to the beat) could put several notes on the same time, and they then came out in another order. Each now lands after the one before (on the next beat when snapping).\n- Watching a replay from the leaderboard with their settings no longer leaves you with their hit window and hitbox after you stop watching. Switching between their settings and yours (Tab) no longer keeps the replay's mods on afterward either.\n- Meta Quest: hand tracking. Put the controllers down and play with your hands: point to aim, pinch your index finger and thumb to click, and the left hand's menu gesture (palm up, pinch) pauses. Your hands are drawn while they're tracked. Pick a controller up again to go back to it.",
 	"dec1-2026-a": "- iPhone / iPad: new Force 120 Hz setting (under 120 Hz). If your device keeps settling on 80 Hz, turn it on: every 120 Hz way of showing the picture is tried again and the first that looks right is kept, however busy the menu was. You are asked once whether the picture looks right. It never uses the plain 120 that an iPhone shows as a delayed 60.\n- iPhone / iPad: putting the game away or closing it while it was trying a refresh rate no longer counts against that rate. That could end a 120 Hz that worked and leave the device on 80; those old marks are cleared, so a device that used to hold 120 gets it back.\n- Website profile's Activity: each pass counts for the day it was where you are, midnight to midnight, whoever looks at it\n- Rhythia skin HUD with \"attach HP / timer to grid\" on: the health bar and its mod icons are under the grid again (they sat up and to the left, inside it), and the song's name, time and progress bar are back above it (they were off the top of the screen).",
 	"nov30-2026-a": "- Leaderboards: spinlock (Spin with the grid following your cursor, the Spin-lock camera preset or any negative HUD Parallax with Spin) has its own choice, under Spin on the website and in the game's leaderboard menu, and its own badge. Spin no longer counts these passes. Passes from before this update stay under Spin\n- /share settings (and the Content Browser's settings profiles) now bring your colorset, note mesh and cursor along when they're your own: adding someone's shared settings puts in their colorset and mesh, and their cursor goes on when you pick their profile in Presets\n- VR (Meta Quest): the menu does much less work every frame. The settings boxes and mod buttons rest while their page isn't open (about 90 of them were checking themselves every frame), and the map list stops resizing its buttons once they're in place. For a steadier frame rate in the headset's menu\n- Settings > Transfer > \"Transfer maps only\": send your maps to another device on the same Wi-Fi with a code, without your settings. Only the maps the other device doesn't have yet are sent, the transfer runs in the background so neither game lags, and the maps show up in the map list as they arrive (no restart)\n- Replays: the bar you scrub with has a red mark at each miss, like the website's replay viewer, so you can jump straight to them\n- Backgrounds: Contours, Lilac Orbit, Aurora and Pulse Floor are replaced by four new ones, each with colours of its own: Deep Sea (light shafts, bubbles and rippling light on the sea floor), Molten Core (a plain of glowing lava cracks under a smoky red sky, embers rising), Nebula (glowing clouds of magenta, blue and teal gas, twinkling stars and a ringed planet) and Crystal Cave (floating crystals shimmering in aqua, violet and rose, with sparkles). If you had one of the old ones picked, you get\n- The game's log no longer makes the game wait for the graphics card each time a line is written (only every few seconds, and never from background work like star ratings): when the menu was already slow, each line written about it made it slower still\n- You can now drop a Sound Space / Roblox text map (.txt, \"audio id,x|y|ms,...\") on the game with its song and it becomes a map you can play. The song is found by its name: the same name as the .txt or the audio id (like 1234567.mp3), dropped with it or in the same folder; one map dropped with one song always go together, and if no song is found the game asks you to pick it. Works from Import Content and the Import Map button too.\n- Level XP: maps with fewer than 20 notes no longer give any XP.\n- Level XP: the empty parts of a map that you can skip no longer count towards XP, whether you skip them or wait them out.\n- Level XP is boosted by the song speed (x speed squared, like ranked XP: 1.5x speed gives 2.25x) and by mods that make a map harder: Harder Rock +25%, Hard Rock +12%, Hard Mode +15%, Sudden Death +12%, No Regen +6%, Ghost +18% (Half Ghost +8%), Nearsighted +12%, True Flashlight +22% (Flashlight +12%), Chaos +12%, Earthquake +6%, 360 +6%. The XP popup shows the boost.\n- Prestige now goes up to 100,000 (your level only stops having a top at prestige 100,000 now). Every 10,000 prestiges add a gem to a halo round your badge.\n- New cards and frames: Prestige 50,000 \"Eclipse\" (a black sun in a flickering gold corona) and Prestige 100,000 \"Chromia\" (the logo's colours, little notes circling and the Chromia note on top), each with its own moving card effect.\n- Map list: Filters > Show > embossed stays on after you play a map (it turned itself off when you came back to the list)\n- Playtesting from SSQE (its Playtest button opening Chromia) no longer crashes the game after you pass the map. Playtests aren't sent to the server any more either (they showed up on your profile as unranked passes of a map called __smm)\n- Map editor: no more tiny pops in the song. The editor's volume goes up to twice full volume, which made loud songs clip; the song and hit sounds now go through a limiter (as loud, without clipping). Coming back from a playtest at another speed with Retain Pitch on also no longer leaves the song pitch-shifted in the editor\n- Content Browser > Maps: a Daily maps button lists every Map of the Day so far in order (newest or oldest first), each with its number and day, ready to download\n- Save video: the video ends 2 seconds after the map's last note instead of running on through the rest of the song (and sometimes never stopping until you held give up)\n- Menu Customizer: with button roundness at 0, the Favorite button (and other buttons while held down or switched on) is square too instead of staying round.\n- Settings on a computer: pin a setting by resting the mouse on it and pressing P (press P again to unpin) instead of a Pin button popping up next to every setting. The key can be changed or turned off in Settings > Keybinds (pin_setting). VR and phones keep the Pin button.\n- VR: the game's log now notes what each click on the menu screen landed on, to track down buttons that can't be clicked in the headset.\n- Menu Customizer: \"Contour lines\" is now called \"Waves\" and is the menu background for everyone again (pick \"Off\" in Menu Customizer > Background for the 3D background). The other pattern called Waves is now \"Ripples\".\n- Menu Customizer: new \"Void\" background: the plain black the menu had at the start of the game.\n- Settings > Replays & Misc > Experimental: the \"Wave Menu\" switch is gone (the Menu Customizer's background picks it now). \"Wave Menu: use colorset colors\" is now \"Menu background: use colorset colors\".\n- Menu Customizer: a new \"Settings menu\" part with the Settings page's own colours: background, group boxes, their borders, group titles, text, switches / sliders / the page you're on, number and text boxes, and the pages list. Without them it follows your other colours as before.\n- Menu Customizer: scroll bar colour, and the colour of tips (the text that shows when you rest on something) and their text.\n- Mesh Builder: the sliders' fill and dot follow your Menu Customizer button colours.\n- Map list: after folding away the Difficulties column (and starting the game that way), the Filters page shows all its filters and sorts again instead of only some of them (and no longer shows the old \"stars\" / \"most played\" boxes under Order).\n- VR: the Hands window opens without the long freeze the first time: the hand pictures are made one after another once it shows, instead of all at once.\n- VR: the Spectate window (everyone online) is lighter to draw: its text no longer gets the menu background's black outline (each outlined line was drawn twice), and opening it no longer puts you in the chat box with the keyboard popping up over the window. Tap the chat box to type.\n- Rankers: the Rank Map button now shows on a map's screen straight away (sometimes it only appeared after opening Settings and going back)\n- Video links, Game view: a 9:16 video of a VR play is drawn closer, with the grid and panels filling the picture (it was tiny and could sit off to a side)\n- Map leaderboards: very old passes no longer show something like \"[50, es]\" as their time\n- Rhythia Nightly not opening because of some of your maps: Chromia now repairs those map files by itself when it starts (their notes, song and cover aren't touched). Start Chromia once, then Nightly\n- Rhythia Nightly's folder (SoundSpacePlus) is cleaned up by itself, once: everything that only Chromia uses is moved out of it (kept in Chromia's folder, chromia/old_folder), including Chromia's saved map list, which Nightly mistook for its own. Your maps, replays, bests and settings stay where Nightly has them, and Chromia doesn't put its own files there any more\n- Settings profiles made in Rhythia Nightly are back where Nightly finds them (directly in SoundSpacePlus): Chromia had moved them into a folder Nightly doesn't look in\n- Phones: the cursor keeps up with your finger better. It is placed further ahead of the finger by default (Prediction 30 ms instead of 18; if you had left it at 18 it moves to 30), that lead comes in twice as fast when you start moving (it felt like a delay at the start of every swipe), and it can reach twice as far on quick flicks (it was cut short exactly then). Settings > Prediction still sets it.\n- iPhone / iPad: the game no longer drops to 80 Hz when 120 Hz works. The check now keeps 120 when it gives clearly more than 80 would (a busy menu drawing 100 frames a second counted as \"120 doesn't hold\" before), and when a 120 that held is due to be checked again (once a week) it stays at 120 meanwhile instead of 80.\n- Casino (Discord's /casino): Crash now flies live. The rocket climbs on a chart that updates as you watch, the prize doubles every 4 seconds, and you press Cash out before it crashes (or pick a point where it cashes out by itself).\n- Casino: eight more games: Towers, Wheel, Plinko, Keno, Scratch card, Horse race, Rock paper scissors and High card.\n- Casino: duels. Challenge someone to dice, high card, a coin flip, slots or rock paper scissors for a stake each; the winner takes both. They accept on Discord or in the game.\n- Casino: levels (every game gives experience, levels pay chips), 36 achievements, and badges that show next to your name on your table, your profile and the leaderboard.\n- Casino: items and a shop: lucky charms, golden tickets, streak shields, XP potions and mystery crates (crates can also hold insurance and free spins), kept in your inventory.\n- Casino: more bonuses: a weekly bonus (2,500 chips and a mystery crate) and cashback (5% of what you lost, once a day), next to the daily bonus.\n- Casino: a profile with your stats (games, wins, biggest win, best streak, duels, most played games), and anyone else's; leaderboards for highest level and most duels won.\n- Casino in the game (/casino in the chat): all of the above too. Crash has an animated rocket you cash out of live, Plinko shows the ball dropping, and there are pages for Bonuses, Duels, Profile, Achievements and Items & shop. A duel challenge shows as a notice if the casino isn't open.\n- Staff who set the Map of the Day: a new \"MOTD list\" button on the Maps page with the Maps of the Day to come. Add the map you have selected, drag them into order, sort them or remove one. Each day the first on the list becomes the Map of the Day\n- December: the menu plays a festive song instead of the usual ones, all month. Your own menu song (menu.ogg) still replaces it, and the menu music volume and switch work as always.\n- Christmas in the menu, all of December and on for everyone: the background becomes a winter night with northern lights over snowy mountains and a frozen lake that mirrors them, a moon, shooting stars and twinkling stars. In front of it stand a log cabin with firelit windows and smoke from its chimney, a lamp post, a snowman, a big decorated tree with presents, and snowy pines; Santa's sleigh flies across the sky now and then. Snow falls near and far and moves away from your pointer; the tree's l\n- The Christmas menu is light on your computer: everything that holds still is painted once and kept, so it costs about as much as the normal menu background.\n- Christmas maps: a new difficulty for December, \"Christmas\", in red and green. 25 maps picked by breck, one for each day from 1 to 25 December; each stays locked until it opens, at 10 PM Central time the evening before its date (so the first one opens at 10 PM on 30 November), and a new one opens every evening. The game shows each opening time in your own time. The Christmas button beside the search box opens a calendar of the 25 doors with how many you have done; open days' maps sit at the top o\n- Pass all 25 Christmas maps before the year ends and you get the Christmas 2026 badge, the Christmas 2026 card (lights round it and falling snow) and a Christmas wreath frame for your profile picture, in the game and on the website.\n- The Christmas menu background is dimmer, so the menu in front of it is easier to read, and sharper: clearer mountain faces, northern lights in distinct rays, more stars.\n- December's festive menu song starts as soon as it has downloaded, instead of waiting for the song that was playing to end.\n- Santa's flyby in the Christmas menu is drawn in detail: a red sleigh on gold runners, Santa with his beard and hat, a sack of presents, reindeer in pairs with Rudolph in front, a trail of gold sparks.\n- Test builds: the Christmas menu, its song and the Christmas maps follow a switch on the test server (the calendar's test bar, for the pickers): pretend it is any day of December to try everything early, or switch pretending off and nothing Christmas shows until the real date. Mark days done and start over from the same bar.\n- The Christmas menu's cabin is drawn in much more detail (a porch with a garland, lamps along the eaves, a little tree and a hearth through the windows, a stone base), and the yard has a sled, a mailbox, bushes with lamps in them and the North Pole's post.\n- December's festive menu song now comes with the game instead of being downloaded, so it plays straight away.\n- Test builds: the Christmas menu and its song follow only the test server's switch, never the computer's date. With pretending off, nothing Christmas shows.",
 	"nov26-2026-a": "- Settings > World & Cursor > Co-op Partner Cursor: how see-through your co-op partner's cursor is on your screen (0% hides it; only on your screen)\n- Meta Quest: the game is sharp again in VR. Foveated rendering on Auto had been turned up to High, which made the view very pixelated: Auto is back to Low at the normal render resolution (pick High yourself, or press \"Best frame rate\", if you want the extra frame rate)\n- Co-op: you fail together: when your shared health runs out, the round ends for both of you instead of one watching the other. Left / right now keeps each cursor on its half of the grid (the middle column is for both, and every note is fully shown), and in Take turns you only see your own notes (every other one): your partner's aren't shown\n- Co-op is harder: a hit gives back half as much health as playing alone (a miss still costs the full amount). Since a note only costs health when you both miss it, the shared health bar hardly ever ran out\n- Co-op plays are never your best score and don't go in your History: after a co-op round the map screen showed the co-op play as your best (\"New best!\")\n- Settings > Notes > Half Ghost Start: choose when Half Ghost starts fading a note out, in milliseconds before you hit it (240 ms as before; it's faded fully at a quarter of that). Spectators and replays see yours\n- Co-op videos: Save video of a co-op play (Game view) shows both of you: each player's notes in their own color (yours pink, your partner's blue) and your partner's cursor with their name, and the notes they hit count as hit in the replay\n- Map Editor: AUTO LYRICS (GRAPHICS > Lyrics, on Chromia maps) finds your song's timed lyrics online (from LRCLIB, a free lyrics library) by the map's song name and places every line at its time. Pick another match from the list if the first isn't right, use Offset if your song starts earlier or later than the original, and Ctrl+Z takes them away\n- Leaderboard replays: watching a pass with the player's settings no longer closes the replay and sends you back to the menu right after it starts\n- New setting, Performance Logger (Settings > Video & Audio, under No Delay): for lag and stutters. It times every frame and writes down each stutter with what was going on (the game's scripts, drawing and the graphics driver, or something outside the game), plus a summary every 5 seconds, in logs/performance.txt in the game's folder. After a stutter, Settings > Crash Reports > \"Send this session's log\" sends it to the developers",
@@ -2497,6 +2516,7 @@ func quit_game():
 			load("res://scripts/SettingsBackup.gd").make(Globals.p("user://settings.json"), "settings")
 	_star_quit = true
 	_thumb_quit = true
+	load("res://scripts/ProcessScan.gd").closing()
 	var deadline := OS.get_ticks_msec() + 1500
 	while OS.get_ticks_msec() < deadline and (not _star_done or _thumb_running or (not _sspm_import_done and _sspm_import_progress > 0)):
 		OS.delay_msec(10)
@@ -2530,6 +2550,7 @@ func _exit_tree():
 			Engine.remove_meta(m)
 	_star_quit = true
 	_thumb_quit = true
+	load("res://scripts/ProcessScan.gd").closing()
 	if _thumb_thread and _thumb_thread.is_active():
 		_thumb_thread.wait_to_finish()
 	if _star_thread and _star_thread.is_active():
@@ -3464,9 +3485,35 @@ func vr_bind(action: String) -> Array:
 	return out
 
 # Puts the VR controller buttons (vr_binds) into the input actions. Only the
-# events added here (any controller, device -1) are replaced; keyboard, mouse
-# and normal gamepad bindings stay.
+# events added here (any controller, device -1, or the ones in _vr_bind_events)
+# are replaced; keyboard, mouse and normal gamepad bindings stay.
+#
+# Hand tracking (Meta Quest, VRPlayer.gd): a tracked hand is a controller of its
+# own whose pinches come in as buttons (index = A / X, middle = B / Y, ring =
+# trigger, little = grip, menu gesture = menu), and as "any controller" they'd
+# recenter, pause and give up whenever a finger touched the thumb. While a hand
+# is tracked the binds go on each real controller by itself instead, and a
+# hand only clicks (index pinch) and pauses (the left hand's menu gesture).
+var _vr_bind_events := [] # [action, event] for one device, from the last apply_vr_binds
+
+func vr_hand_joys() -> Array:
+	var out := []
+	if not vr:
+		return out
+	for d in Input.get_connected_joypads():
+		var n: String = Input.get_joy_name(d)
+		if n == "Tracked Left Hand" or n == "Tracked Right Hand":
+			out.append(d)
+	return out
+
 func apply_vr_binds():
+	var hands := vr_hand_joys()
+	var devices := [-1] # any controller
+	if not hands.empty():
+		devices = []
+		for d in Input.get_connected_joypads():
+			if not hands.has(d):
+				devices.append(d)
 	for a in VR_ACTIONS:
 		var action: String = a[0]
 		if not InputMap.has_action(action):
@@ -3474,18 +3521,38 @@ func apply_vr_binds():
 		for ev in InputMap.get_action_list(action):
 			if (ev is InputEventJoypadButton or ev is InputEventJoypadMotion) and ev.device == -1:
 				InputMap.action_erase_event(action, ev)
+	# (after the "any controller" ones: erasing one device's event takes the
+	# first event that matches it, and an "any controller" one would)
+	for pair in _vr_bind_events:
+		if InputMap.has_action(pair[0]) and InputMap.action_has_event(pair[0], pair[1]):
+			InputMap.action_erase_event(pair[0], pair[1])
+	_vr_bind_events = []
+	for a in VR_ACTIONS:
+		var action: String = a[0]
 		for b in vr_bind(action):
+			for dev in devices:
+				var e := InputEventJoypadButton.new()
+				e.device = dev
+				e.button_index = b
+				_add_vr_bind(action, e)
+				# trigger and grip also as their analog axes (a half pull counts)
+				if b == JOY_VR_TRIGGER or b == JOY_VR_GRIP:
+					var m := InputEventJoypadMotion.new()
+					m.device = dev
+					m.axis = JOY_VR_ANALOG_TRIGGER if b == JOY_VR_TRIGGER else JOY_VR_ANALOG_GRIP
+					m.axis_value = 1.0
+					_add_vr_bind(action, m)
+	for d in hands:
+		for pair in [["vr_click", 7], ["pause", 3]]: # (index pinch, menu gesture)
 			var e := InputEventJoypadButton.new()
-			e.device = -1 # any controller
-			e.button_index = b
-			InputMap.action_add_event(action, e)
-			# trigger and grip also as their analog axes (a half pull counts)
-			if b == JOY_VR_TRIGGER or b == JOY_VR_GRIP:
-				var m := InputEventJoypadMotion.new()
-				m.device = -1
-				m.axis = JOY_VR_ANALOG_TRIGGER if b == JOY_VR_TRIGGER else JOY_VR_ANALOG_GRIP
-				m.axis_value = 1.0
-				InputMap.action_add_event(action, m)
+			e.device = d
+			e.button_index = pair[1]
+			_add_vr_bind(pair[0], e)
+
+func _add_vr_bind(action: String, e: InputEvent):
+	InputMap.action_add_event(action, e)
+	if e.device != -1:
+		_vr_bind_events.append([action, e])
 
 func prepare_queue():
 	record_replays = false
@@ -3787,6 +3854,11 @@ func update_rpc_song():
 	if mod_nearsighted: mods.append("Nearsight")
 	if mod_hardrock: mods.append("Hard Rock")
 	if mod_blox_saber: mods.append("Blox Saber")
+	if mod_drunk: mods.append("Drunk")
+	if mod_rotate_right: mods.append("Rotate Right")
+	if mod_rotate_left: mods.append("Rotate Left")
+	if mod_flip_right: mods.append("Flip Right")
+	if mod_flip_left: mods.append("Flip Left")
 	if mod_harderrock: mods.append("Harder Rock")
 	if mod_hard_mode: mods.append("Hard Mode")
 	if mod_flashlight: mods.append("Flashlight")
@@ -3879,6 +3951,17 @@ var mod_reverse: bool = false setget set_mod_reverse
 # NoteManager pause_cooldown). Scores aren't sent (report_map_completion) and
 # give no RP (offline_rp_rules_ok); local bests are kept apart ("m_blox").
 var mod_blox_saber: bool = false setget set_mod_blox_saber
+# Drunk: the picture sways, waves and doubles (scripts/game/Drunk.gd); the
+# mouse moves the cursor as always. Scores aren't sent, like Blox Saber.
+var mod_drunk: bool = false setget set_mod_drunk
+# Rotate Right / Rotate Left (Rotate.gd): the playfield turns slowly, one way
+# or the other (only one of the two is on at a time)
+var mod_rotate_right: bool = false setget set_mod_rotate_right
+var mod_rotate_left: bool = false setget set_mod_rotate_left
+# Flip Right / Flip Left (flip_note_xy): the map turned a quarter turn to the
+# right or left, the way Mirror X flips it (only one of the two at a time)
+var mod_flip_right: bool = false setget set_mod_flip_right
+var mod_flip_left: bool = false setget set_mod_flip_left
 # a co-op lobby's round is being played (LobbyManager game_started; not a
 # setting: off again in any song outside a lobby, songload.gd)
 var coop_now: bool = false
@@ -3990,6 +4073,33 @@ func set_mod_true_flashlight(v: bool):
 	emit_signal("mods_changed")
 func set_mod_blox_saber(v: bool):
 	mod_blox_saber = v; emit_signal("mods_changed")
+func set_mod_drunk(v: bool):
+	mod_drunk = v; emit_signal("mods_changed")
+func set_mod_rotate_right(v: bool):
+	mod_rotate_right = v
+	if v: mod_rotate_left = false
+	emit_signal("mods_changed")
+func set_mod_rotate_left(v: bool):
+	mod_rotate_left = v
+	if v: mod_rotate_right = false
+	emit_signal("mods_changed")
+func set_mod_flip_right(v: bool):
+	mod_flip_right = v
+	if v: mod_flip_left = false
+	emit_signal("mods_changed")
+func set_mod_flip_left(v: bool):
+	mod_flip_left = v
+	if v: mod_flip_right = false
+	emit_signal("mods_changed")
+# Flip Right / Flip Left: a note's place turned a quarter turn about the
+# grid's middle (1, 1), clockwise / anticlockwise on the screen, the way
+# Mirror X flips it. Map coordinates (x right, y down, 0..2); after the mirrors.
+func flip_note_xy(x: float, y: float) -> Vector2:
+	if mod_flip_right:
+		return Vector2(2.0 - y, x)
+	if mod_flip_left:
+		return Vector2(y, 2.0 - x)
+	return Vector2(x, y)
 func set_mod_reverse(v: bool):
 	mod_reverse = v; emit_signal("mods_changed")
 
@@ -4434,12 +4544,14 @@ const RENDER_RES_CHOICES := [0, 100, 75, 50]
 const RENDER_MIN_HEIGHT := 720.0
 
 func wanted_render_shrink() -> float:
-	if device("mobile") or vr or OS.has_feature("JavaScript") or OS.has_feature("quest"):
+	if device("mobile") or vr or OS.has_feature("quest"):
 		return 1.0 # (phones have their own layout: apply_mobile_layout; a headset its own picture)
 	if render_res > 0:
 		return 100.0 / clamp(float(render_res), 25.0, 100.0)
 	if OS.has_feature("OSX"):
 		return clamp(OS.get_screen_scale(), 1.0, 3.0)
+	# (the browser: Auto is every pixel of the canvas, which web/shell.html
+	# already sizes to the page's pixels on a high-density screen)
 	return 1.0
 
 var _render_size := Vector2.ZERO # the size drawn at, while it isn't the window's
@@ -4497,7 +4609,7 @@ func apply_max_fps_mode():
 			vp.msaa = Viewport.MSAA_DISABLED
 			vp.hdr = false # HDR framebuffers cost GPU time
 	elif vp:
-		vp.msaa = int(ProjectSettings.get_setting("rendering/quality/filters/msaa"))
+		vp.msaa = Viewport.MSAA_DISABLED if OS.has_feature("JavaScript") else int(ProjectSettings.get_setting("rendering/quality/filters/msaa"))
 		vp.hdr = bool(ProjectSettings.get_setting("rendering/quality/depth/hdr"))
 var cursor_scale: float = 1
 var partner_cursor_opacity: float = 0.8 # co-op: your partner's cursor on your screen (0 hides it)
@@ -4534,6 +4646,7 @@ var hide_spectators_list: bool = false # (Settings > UI: no Spectators list in t
 var settings_preview: bool = true # (Settings > UI: the "Watching Auto play" preview window on the Settings page)
 var settings_preview_rect: Array = [] # (its place and size: [x, y, w, h]; empty: the default)
 var show_sp_hud: bool = false # (Settings > UI: the SP a pass would give right now, top of the right panel)
+var show_lb_rank: bool = false # (Settings > UI: where a pass now would rank on the map's leaderboard, under the score)
 var faraway_hud: bool = true
 var rainbow_grid: bool = false
 var rainbow_hud: bool = false
@@ -5032,6 +5145,11 @@ func generate_pb_str(for_pb: bool = false):
 	if mod_true_flashlight: pts.append("m_trueflashlight")
 	if mod_reverse: pts.append("m_reverse")
 	if mod_blox_saber: pts.append("m_blox")
+	if mod_drunk: pts.append("m_drunk")
+	if mod_rotate_right: pts.append("m_rotr")
+	if mod_rotate_left: pts.append("m_rotl")
+	if mod_flip_right: pts.append("m_flipr")
+	if mod_flip_left: pts.append("m_flipl")
 	if mod_nofail: pts.append("m_nofail")
 
 	pts.sort()
@@ -5067,6 +5185,11 @@ func parse_pb_str(txt: String):
 	data.mod_true_flashlight = false
 	data.mod_reverse = false
 	data.mod_blox_saber = false
+	data.mod_drunk = false
+	data.mod_rotate_right = false
+	data.mod_rotate_left = false
+	data.mod_flip_right = false
+	data.mod_flip_left = false
 	data.mod_nofail = false
 	data.mod_strobe = false
 	data.mod_360 = false
@@ -5114,10 +5237,23 @@ func parse_pb_str(txt: String):
 				"m_trueflashlight": data.mod_true_flashlight = true
 				"m_reverse": data.mod_reverse = true
 				"m_blox": data.mod_blox_saber = true
+				"m_drunk": data.mod_drunk = true
+				"m_rotr": data.mod_rotate_right = true
+				"m_rotl": data.mod_rotate_left = true
+				"m_flipr": data.mod_flip_right = true
+				"m_flipl": data.mod_flip_left = true
 				"m_nofail": data.mod_nofail = true
 	return data
 var prev_state: Dictionary = {}
-func save_current_state(): prev_state = parse_pb_str(generate_pb_str())
+func save_current_state():
+	prev_state = parse_pb_str(generate_pb_str())
+	# someone else's settings are on (a leaderboard replay with their settings:
+	# SpectateSettings): their hit window and hitbox aren't yours, keep yours
+	if has_meta("spec_backup"):
+		var backup: Dictionary = get_meta("spec_backup")
+		for k in prev_state.keys():
+			if backup.has(k):
+				prev_state[k] = backup[k]
 func restore_prev_state(): for k in prev_state.keys(): set(k, prev_state.get(k))
 func apply_state(state: Dictionary): for k in state.keys(): set(k, state.get(k))
 
@@ -5617,6 +5753,8 @@ func load_saved_settings(saveFile: String = Globals.p("user://settings.json")):
 			settings_preview_rect = data.settings_preview_rect
 		if data.has("show_sp_hud"):
 			show_sp_hud = bool(data.show_sp_hud)
+		if data.has("show_lb_rank"):
+			show_lb_rank = bool(data.show_lb_rank)
 		if data.has("faraway_hud"):
 			faraway_hud = data.faraway_hud
 		if data.has("music_offset"):
@@ -6572,6 +6710,7 @@ func _write_settings_file(saveFile: String):
 			settings_preview = settings_preview,
 			settings_preview_rect = settings_preview_rect,
 			show_sp_hud = show_sp_hud,
+			show_lb_rank = show_lb_rank,
 			faraway_hud = faraway_hud,
 			music_offset = music_offset,
 			auto_maximize = auto_maximize,
@@ -7630,7 +7769,7 @@ func populate_map_registry_deferred(args: Array):
 		var list = txt.split("\n", false)
 		map_search_folders.append_array(list)
 
-	var smaps: Array = Globals.get_files_recursive(map_search_folders, MAP_SEARCH_DEPTH, "sspm", "", -1).files
+	var smaps: Array = Globals.get_files_recursive(map_search_folders, MAP_SEARCH_DEPTH, "sspm,chrm", "", -1).files
 	smaps.sort()
 
 	var load_start = OS.get_ticks_usec()
@@ -8066,7 +8205,7 @@ func do_init(_ud = null):
 			map_search_folders.append_array(list)
 
 		var scan_start = OS.get_ticks_usec()
-		Globals.get_files_recursive(map_search_folders, MAP_SEARCH_DEPTH, "sspm", "", 90)
+		Globals.get_files_recursive(map_search_folders, MAP_SEARCH_DEPTH, "sspm,chrm", "", 90)
 		smaps = yield(Globals, "recurse_result").files
 		smaps.sort() # (the same order every launch: a map with a taken id always gets the same new one)
 		print("Locating files took %s usec (%s files)" % [Globals.comma_sep(OS.get_ticks_usec() - scan_start), smaps.size()])
@@ -8294,6 +8433,10 @@ func do_init(_ud = null):
 	call_deferred("apply_mobile_tuning")
 	call_deferred("_vr_settings_ready") # (VR running since the start, Meta Quest: its settings go on now)
 	call_deferred("apply_render_res") # (also with no settings file yet: a Mac's Retina screen starts on Auto)
+	if OS.has_feature("JavaScript") and get_viewport():
+		# the browser: no anti-aliasing (WebGL's multisampling costs a lot there,
+		# and the canvas is already scaled up smoothly by the page)
+		get_viewport().msaa = Viewport.MSAA_DISABLED
 	if not has_meta("display_trailed"):
 		# (for reports of a slow game: what it is drawn on)
 		set_meta("display_trailed", true)

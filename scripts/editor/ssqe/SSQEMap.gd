@@ -19,6 +19,12 @@ const OBJ_GLIDE = 13
 const OBJ_MINE = 14
 const OBJ_LYRIC = 15
 const OBJ_FEVER = 16
+const OBJ_SV = 30 # Chromia: a scroll speed change (ChromiaMap.gd)
+const OBJ_GHOST = 31 # Chromia: a ghost note (looks like a note, never judged: ChromiaMap.gd)
+const OBJ_NOTE_SV = 32 # Chromia: a note's own SV, at the note (only while the map is written: ghosts_out)
+const OBJ_ARROW = 33 # Chromia: an arrow on the screen (its look in lstyle, how long it stays: duration)
+const NOTE_SV_MIN = 0.1
+const NOTE_SV_MAX = 10.0
 
 # ---------------------------------------------------------------- helpers
 
@@ -126,7 +132,7 @@ static func _ease(t: float, style: int, d: int) -> float:
 
 class Obj extends Reference:
 	# 0 note, 1 timing point, 2-11 vfx (kept raw), 12 beat, 13 glide, 14 mine,
-	# 15 lyric, 16 fever, 17 bookmark
+	# 15 lyric, 16 fever, 17 bookmark; Chromia: 30 SV (scroll speed), 31 ghost note
 	var id := 0
 	var ms := 0
 	var duration := 0
@@ -142,6 +148,12 @@ class Obj extends Reference:
 	var is_xy := false
 	# notes
 	var anchored := false
+	# Chromia: a ghost note (looks real in the game, never judged). A note
+	# like any other while the map is edited; written as a Chromia object (31)
+	var ghost := false
+	# Chromia: a note's own SV (scroll speed): it comes this much faster or
+	# slower than the others, and is still hit at its time. 1: as the map's SV
+	var nsv := 1.0
 	var enable_easing := false
 	var style := 0
 	var direction := 0 # notes: easing direction; glides: 0 up 1 right 2 down 3 left
@@ -152,6 +164,11 @@ class Obj extends Reference:
 	var fade_in := false
 	var fade_out := false
 	var end_ms := 0
+	# Chromia: a lyric's style (ChromiaMap.STYLE_DEFAULTS, only what differs)
+	var lstyle := {}
+	# Chromia: an SV's speed (duration: how long it takes to get there; style /
+	# direction: its easing)
+	var mult := 1.0
 	# raw (vfx) objects
 	var data: Array = []
 	# Chromia: whose note this is in a collab (unused) / colour override
@@ -169,7 +186,15 @@ class Obj extends Reference:
 			1: return [fmt2(bpm)]
 			13: return [str(direction)]
 			14: return [fmt2(x), fmt2(y)]
-			15: return [qs(text), "1" if fade_in else "0", "1" if fade_out else "0"]
+			15:
+				# (a style goes after, as JSON: SSQE takes it as an extra field)
+				if lstyle.empty():
+					return [qs(text), "1" if fade_in else "0", "1" if fade_out else "0"]
+				return [qs(text), "1" if fade_in else "0", "1" if fade_out else "0", qs(to_json(lstyle))]
+			30: return [str(duration), str(stepify(mult, 0.001)), str(style), str(direction)]
+			31: return [fmt2(x), fmt2(y)]
+			32: return [fmt2(x), fmt2(y), str(stepify(mult, 0.001))]
+			33: return [str(duration), qs(to_json(lstyle))]
 			16: return [str(duration)]
 		if id >= 2 and id <= 11 or id > 17:
 			var d := data.duplicate()
@@ -216,8 +241,12 @@ class Obj extends Reference:
 		o.fade_in = fade_in
 		o.fade_out = fade_out
 		o.end_ms = end_ms
+		o.lstyle = lstyle.duplicate(true)
+		o.mult = mult
 		o.data = data.duplicate()
 		o.by_color = by_color
+		o.ghost = ghost
+		o.nsv = nsv
 		# (anchored isn't copied, like Note.clone)
 		return o
 
@@ -283,6 +312,33 @@ static func mine(nx: float, ny: float, nms: int) -> Obj:
 	o.play_hitsound = false
 	return o
 
+# Chromia: a note that looks real in the game but is never judged
+static func ghost(nx: float, ny: float, nms: int) -> Obj:
+	var o := Obj.new()
+	o.id = 31
+	o.name = "Ghost Note"
+	o.x = nx
+	o.y = ny
+	o.ms = nms
+	o.is_xy = true
+	o.has_duration = false
+	o.play_hitsound = false
+	return o
+
+# Chromia: a note's own SV, kept beside the note while the map is written
+static func note_sv(nx: float, ny: float, nms: int, speed: float) -> Obj:
+	var o := Obj.new()
+	o.id = 32
+	o.name = "Note SV"
+	o.x = nx
+	o.y = ny
+	o.ms = nms
+	o.is_xy = true
+	o.has_duration = false
+	o.play_hitsound = false
+	o.mult = clamp(speed, NOTE_SV_MIN, NOTE_SV_MAX)
+	return o
+
 static func lyric(nms: int, ntext: String, fin: bool, fout: bool) -> Obj:
 	var o := Obj.new()
 	o.id = 15
@@ -292,6 +348,36 @@ static func lyric(nms: int, ntext: String, fin: bool, fout: bool) -> Obj:
 	o.fade_in = fin
 	o.fade_out = fout
 	o.has_duration = false
+	o.play_hitsound = false
+	return o
+
+# Chromia: a scroll speed change at nms to nmult (0..10), taken over ndur ms
+# with an easing (EASING_STYLES / EASING_DIRECTIONS)
+static func sv(nms: int, nmult: float, ndur := 0, nstyle := 0, ndir := 0) -> Obj:
+	var o := Obj.new()
+	o.id = 30
+	o.name = "SV"
+	o.ms = nms
+	o.mult = clamp(nmult, 0.0, 10.0)
+	o.duration = int(max(0, ndur))
+	o.style = int(clamp(nstyle, 0, EASING_STYLES.size() - 1))
+	o.direction = int(clamp(ndir, 0, EASING_DIRECTIONS.size() - 1))
+	o.has_duration = true
+	o.play_hitsound = false
+	return o
+
+# Chromia: an arrow at nms (st: ChromiaMap's arrow parts; "dur" becomes the duration)
+static func arrow(nms: int, st: Dictionary) -> Obj:
+	var CM = load("res://scripts/content/ChromiaMap.gd")
+	var o := Obj.new()
+	o.id = OBJ_ARROW
+	o.name = "Arrow"
+	o.ms = nms
+	var look: Dictionary = CM.clean_arrow(st)
+	o.duration = int(CM.full_arrow(look).dur)
+	look.erase("dur")
+	o.lstyle = look
+	o.has_duration = true
 	o.play_hitsound = false
 	return o
 
@@ -385,6 +471,39 @@ static func parse_object(nid: int, d: Array) -> Obj:
 			var fo := _i(d[index + 3]) == 1 if index + 3 < d.size() else false
 			index += 3
 			o = lyric(nms, t, fi, fo)
+			# (Chromia: its style, as JSON)
+			if index + 1 < d.size() and ss(d[index + 1]).begins_with("{"):
+				index += 1
+				var pj := JSON.parse(ss(d[index]))
+				if pj.error == OK and pj.result is Dictionary:
+					o.lstyle = load("res://scripts/content/ChromiaMap.gd").clean_style(pj.result)
+		30:
+			var du := _i(d[index + 1]) if index + 1 < d.size() else 0
+			var mu := _f(d[index + 2]) if index + 2 < d.size() else 1.0
+			var sst := _i(d[index + 3]) if index + 3 < d.size() else 0
+			var sdi := _i(d[index + 4]) if index + 4 < d.size() else 0
+			index += 4
+			o = sv(nms, mu, du, sst, sdi)
+		31:
+			if index + 2 >= d.size():
+				return null
+			o = ghost(_f(d[index + 1]), _f(d[index + 2]), nms)
+			index += 2
+		32:
+			if index + 3 >= d.size():
+				return null
+			o = note_sv(_f(d[index + 1]), _f(d[index + 2]), nms, _f(d[index + 3]))
+			index += 3
+		33:
+			var adur := _i(d[index + 1]) if index + 1 < d.size() else 2000
+			var ast := {}
+			if index + 2 < d.size() and ss(d[index + 2]).begins_with("{"):
+				var aj := JSON.parse(ss(d[index + 2]))
+				if aj.error == OK and aj.result is Dictionary:
+					ast = aj.result
+			index += 2
+			ast["dur"] = adur
+			o = arrow(nms, ast)
 		16:
 			index += 1
 			o = fever(nms, _i(d[index]) if index < d.size() else 0)
@@ -629,6 +748,107 @@ class ObjList extends Reference:
 	func remove_objects(label: String, to_remove = null):
 		var list: Array = selected if to_remove == null else (to_remove if to_remove is Array else [to_remove])
 		replace(label, list.duplicate(), [])
+
+# ---------------------------------------------------------------- ghost notes
+# While a map is edited, its ghost notes are notes (ghost = true): placed,
+# moved, snapped, scaled, rotated, flipped, copied and spaced like any note.
+# Wherever the map is written (SSQEFormats' write_*), they're Chromia objects
+# (31, ChromiaMap's "ghost") instead, so no file ever has them as real notes:
+# ghosts_out before, ghosts_in(what it gave) after. Opening a map makes the
+# objects notes again (ghosts_to_notes).
+# A note's own SV (nsv) goes out the same way: a Chromia object (32, Note SV)
+# at the note's time and place, put back on the note when the map is opened.
+
+func ghosts_out() -> Array:
+	var out := []
+	var keep := []
+	var marks := []
+	for n in notes.items:
+		if not is_equal_approx(float(n.nsv), 1.0):
+			marks.append(note_sv(n.x, n.y, n.ms, n.nsv))
+		if n.ghost:
+			out.append(n)
+		else:
+			keep.append(n)
+	if out.empty() and marks.empty():
+		return out
+	notes.items = keep
+	for n in out:
+		n.id = OBJ_GHOST
+		special_objects.items.append(n)
+	for mk in marks:
+		special_objects.items.append(mk)
+	special_objects.sort()
+	return out + marks
+
+func ghosts_in(list: Array):
+	if list.empty():
+		return
+	var set := {}
+	for n in list:
+		set[n] = true
+	var keep := []
+	for o in special_objects.items:
+		if not set.has(o):
+			keep.append(o)
+	special_objects.items = keep
+	for n in list:
+		if n.id == OBJ_NOTE_SV:
+			continue # (only kept beside the note while writing)
+		n.id = 0
+		n.ghost = true
+		notes.items.append(n)
+	notes.sort()
+
+func ghosts_to_notes():
+	var list := []
+	var marks := []
+	for o in special_objects.items:
+		if o.id == OBJ_GHOST:
+			list.append(o)
+		elif o.id == OBJ_NOTE_SV:
+			marks.append(o)
+	for o in list:
+		o.selected = false
+	special_objects.selected = []
+	ghosts_in(list)
+	if marks.empty():
+		return
+	var set := {}
+	for mk in marks:
+		set[mk] = true
+	var keep := []
+	for o in special_objects.items:
+		if not set.has(o):
+			keep.append(o)
+	special_objects.items = keep
+	# (each on the note at its time and place)
+	for mk in marks:
+		var i: int = notes.search_first(float(mk.ms))
+		while i >= 0 and i < notes.items.size() and int(notes.items[i].ms) == int(mk.ms):
+			var n = notes.items[i]
+			if abs(float(n.x) - float(mk.x)) < 0.006 and abs(float(n.y) - float(mk.y)) < 0.006:
+				n.nsv = clamp(float(mk.mult), NOTE_SV_MIN, NOTE_SV_MAX)
+				break
+			i += 1
+
+# the slowest note's own SV (1 when none is slower): how much further ahead
+# the grid looks for notes to draw. Worked out again now and then (_nsv_t)
+var _nsv_min := 1.0
+var _nsv_n := -1
+var _nsv_t := 0
+func nsv_min() -> float:
+	var now := OS.get_ticks_msec()
+	if notes.items.size() == _nsv_n and now - _nsv_t < 500:
+		return _nsv_min
+	_nsv_n = notes.items.size()
+	_nsv_t = now
+	var lo := 1.0
+	for n in notes.items:
+		if n.nsv < lo:
+			lo = n.nsv
+	_nsv_min = max(lo, NOTE_SV_MIN)
+	return _nsv_min
 
 # ---------------------------------------------------------------- undo / redo
 
@@ -980,6 +1200,10 @@ static func horizontal_flip(n):
 
 static func vertical_flip(n):
 	n.y = 2.0 - n.y
+
+# scale in time: the gap from anchor (the first selected note's ms) times s
+static func scale_note_time(n, anchor: int, s: float):
+	n.ms = int(round((n.ms - anchor) * s)) + anchor
 
 static func rotate_note(n, deg: float, clamp_sr: bool):
 	var angle := rad2deg(atan2(n.y - 1.0, n.x - 1.0))

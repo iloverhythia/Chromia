@@ -402,12 +402,52 @@ func _get_cover():
 		Rhythia.doing("reading the cover of %s" % String(id))
 		img = _decode_cover_pixels()
 		Rhythia.doing("")
+	img = _cpu_image(img)
 	if img == null:
 		return cover
 	var imgtex: ImageTexture = ImageTexture.new()
 	imgtex.create_from_image(img)
 	cover = imgtex
 	return cover
+
+# A compressed (DXT) picture, as some older maps' covers are, unpacked on the
+# CPU: the Quest and phones can't unpack them themselves.
+static func _cpu_image(img: Image) -> Image:
+	if img == null or img.is_empty():
+		return null
+	if img.is_compressed():
+		var raw: Image = img.duplicate()
+		if img.decompress() != OK or img.is_compressed():
+			img = DxtDecodeScript.decode(raw)
+	return img
+
+# The cover as it goes into a converted (.sspm v2) file. A map that has a file
+# gives its picture's own bytes (a PNG / JPG / GIF as it is), or its raw
+# pixels unpacked on the CPU. It used to be read back from the cover's
+# texture: on the Quest a compressed cover's texture can't be read back, so a
+# map downloaded there (older maps are converted right after the download)
+# lost its cover and had no icon. Covers made in memory (the editor,
+# imports) still come from the texture.
+func _cover_bytes_for_convert() -> PoolByteArray:
+	var none := PoolByteArray()
+	if not has_cover:
+		return none
+	if cover_gif.size() > 0:
+		return cover_gif
+	if not is_online and (songType == Globals.MAP_SSPM or songType == Globals.MAP_SSPM2) and String(filePath) != "":
+		var raw := _raw_cover_bytes()
+		if raw.size() > 8:
+			return raw
+		var img := _cpu_image(_decode_cover_pixels())
+		if img != null and img.get_width() + img.get_height() >= 9:
+			return img.save_png_to_buffer()
+		return none
+	var tex = self.cover
+	if tex is Texture and tex.get_width() + tex.get_height() >= 9:
+		var d: Image = _cpu_image(tex.get_data())
+		if d != null:
+			return d.save_png_to_buffer()
+	return none
 
 func is_valid_id(txt: String):
 	return not (
@@ -1853,7 +1893,8 @@ func convert_to_sspm(upgrade: bool = false):
 	var err: int
 	var markers = read_markers()
 
-	var map_has_cover = (has_cover and self.cover and (cover.get_height() + cover.get_width()) >= 9)
+	var cover_bytes: PoolByteArray = _cover_bytes_for_convert()
+	var map_has_cover: bool = cover_bytes.size() > 0
 
 	var map_has_music: bool = false
 	var music_buffer = get_music_buffer() # null for a map without music (typed, that stopped the conversion here)
@@ -2040,7 +2081,7 @@ func convert_to_sspm(upgrade: bool = false):
 	print(map_has_cover)
 	if map_has_cover:
 		start = file.get_position()
-		file.store_buffer(cover_gif if cover_gif.size() > 0 else cover.get_data().save_png_to_buffer()) # (a GIF as it is)
+		file.store_buffer(cover_bytes)
 		end = file.get_position()
 
 		file.seek(point_cb)

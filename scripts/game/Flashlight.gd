@@ -12,6 +12,13 @@ extends CanvasLayer
 # True Flashlight: the circle closes in as the combo grows, 1.2 times
 # narrower every 100 combo up to TRUE_STEPS times; a miss opens it again.
 #
+# VR: a CanvasLayer is only drawn on the flat window, never in the headset,
+# so there the darkness is a sphere around your head instead (VR_SHADER),
+# nearer than the grid but further than your hands: it is clear in a cone
+# from each eye towards the cursor, as wide as the flat circle is at FOV 70
+# and never wider than RADIUS grid units around the cursor. Everything past
+# it (grid, notes, HUD) is dark outside the cone; your hands stay seen.
+#
 # The darkness used to lift while the give up key (R) was held, so a tap of
 # it showed every note. It stays now. It still lifts while the song is
 # paused, so the pause screen can be read, but the notes are hidden then
@@ -37,8 +44,30 @@ void fragment() {
 }
 """
 
+# VR: per eye, the angle between this pixel's direction and the cursor's
+const VR_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, blend_mix;
+uniform vec3 target;
+uniform float cos_in;
+uniform float cos_out;
+varying vec3 wpos;
+void vertex() {
+	wpos = (WORLD_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	vec3 eye = CAMERA_MATRIX[3].xyz;
+	float d = dot(normalize(wpos - eye), normalize(target - eye));
+	ALBEDO = vec3(0.0);
+	ALPHA = 1.0 - smoothstep(cos_out, cos_in, d);
+}
+"""
+const VR_ANGLE := 0.2483 # rad: the flat circle's radius at FOV 70 (SCREEN_SHARE of the height)
+
 var rect: ColorRect
 var mat: ShaderMaterial
+var _vr_ball: MeshInstance
+var _vr_mat: ShaderMaterial
 var cursor: Spatial
 var spawn: Node
 var _amp := 1.0 # True Flashlight: how much narrower right now
@@ -59,6 +88,28 @@ func _ready():
 	mat.shader = sh
 	rect.material = mat
 	add_child(rect)
+	if Rhythia.vr:
+		rect.visible = false # (the sphere is seen on the flat window too)
+		_vr_ball = MeshInstance.new()
+		_vr_ball.name = "FlashlightVR"
+		var m := SphereMesh.new()
+		m.radius = 1.0
+		m.height = 2.0
+		m.radial_segments = 32
+		m.rings = 16
+		_vr_ball.mesh = m
+		var sh2 := Shader.new()
+		sh2.code = VR_SHADER
+		_vr_mat = ShaderMaterial.new()
+		_vr_mat.shader = sh2
+		_vr_mat.render_priority = 127 # (over the notes and the rest, drawn last)
+		_vr_ball.material_override = _vr_mat
+		_vr_ball.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
+		_vr_ball.extra_cull_margin = 16384.0 # (you're inside it: never culled)
+		_vr_ball.visible = false
+		# (in the 3D world, not under this CanvasLayer)
+		if spawn != null and is_instance_valid(spawn):
+			spawn.call_deferred("add_child", _vr_ball)
 
 # True Flashlight: 1.2 at 100 combo, 1.44 at 200 ... up to TRUE_STEPS steps
 static func true_amp(combo: int) -> float:
@@ -69,6 +120,8 @@ static func radius_px(grid_px: float, screen_h: float, amp: float) -> float:
 	return max(min(screen_h * SCREEN_SHARE, grid_px) / max(amp, 1.0), 8.0)
 
 func _exit_tree():
+	if _vr_ball != null and is_instance_valid(_vr_ball):
+		_vr_ball.queue_free()
 	if spawn != null and is_instance_valid(spawn) and spawn.has_method("set_notes_hidden"):
 		spawn.set_notes_hidden(false)
 
@@ -78,12 +131,17 @@ func _process(delta):
 		return
 	# (-1: paused; above 0: the countdown back in, with the darkness on)
 	var paused: bool = spawn != null and is_instance_valid(spawn) and float(spawn.get("pause_state")) == -1.0
-	rect.visible = not paused
+	rect.visible = not paused and _vr_ball == null
+	if _vr_ball != null and is_instance_valid(_vr_ball):
+		_vr_ball.visible = not paused
 	if spawn != null and is_instance_valid(spawn) and spawn.has_method("set_notes_hidden"):
 		spawn.set_notes_hidden(paused)
 	if paused:
 		return
 	var p: Vector3 = cursor.global_transform.origin
+	if _vr_ball != null:
+		_vr_step(cam, p, delta)
+		return
 	if cam.is_position_behind(p):
 		return
 	var c := cam.unproject_position(p)
@@ -101,3 +159,28 @@ func _process(delta):
 	mat.set_shader_param("size", rect.rect_size)
 	mat.set_shader_param("radius", r)
 	mat.set_shader_param("softness", r * SOFTNESS)
+
+# VR: the sphere follows your head; the cone's width is worked out from the
+# head (both eyes are a few cm from it, too little to matter for its size)
+func _vr_step(cam: Camera, p: Vector3, delta: float):
+	if not is_instance_valid(_vr_ball) or not _vr_ball.is_inside_tree():
+		return
+	var head: Vector3 = cam.global_transform.origin
+	var dist: float = head.distance_to(p)
+	if dist < 0.05:
+		return
+	# just past your hands (an arm's reach), well before the grid: only what
+	# is nearer than that (your hands, the beam's start) is outside it
+	var r_ball: float = clamp(dist * 0.25, 0.75, 1.5)
+	_vr_ball.global_transform = Transform(Basis().scaled(Vector3.ONE * r_ball), head)
+	var axis: Vector3 = spawn.global_transform.basis.x if spawn is Spatial else Vector3.RIGHT
+	var cap: float = (p - head).angle_to(p + axis * RADIUS - head)
+	var want := 1.0
+	if Rhythia.mod_true_flashlight:
+		var game = get_parent()
+		want = true_amp(int(game.get("combo")) if game != null and game.get("combo") != null else 0)
+	_amp += (want - _amp) * min(delta * GLIDE, 1.0)
+	var ang: float = max(min(VR_ANGLE, cap) / max(_amp, 1.0), 0.01)
+	_vr_mat.set_shader_param("target", p)
+	_vr_mat.set_shader_param("cos_in", cos(ang))
+	_vr_mat.set_shader_param("cos_out", cos(ang * (1.0 + SOFTNESS)))

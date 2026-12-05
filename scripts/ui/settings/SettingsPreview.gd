@@ -146,7 +146,7 @@ func _process(delta):
 func _follow_map():
 	var song = Rhythia.selected_song
 	var speed: float = Rhythia.current_speed_multiplier() if Rhythia.has_method("current_speed_multiplier") else 1.0
-	var key := "%s|%s|%s|%s" % [String(song.id) if song != null else "", speed, Rhythia.mod_mirror_x, Rhythia.mod_mirror_y]
+	var key := "%s|%s|%s|%s" % [String(song.id) if song != null else "", speed, Rhythia.mod_mirror_x, Rhythia.mod_mirror_y] + ("|%s|%s" % [Rhythia.mod_flip_right, Rhythia.mod_flip_left])
 	if key == _map_key:
 		return
 	_map_key = key
@@ -169,6 +169,9 @@ func _follow_map():
 				var y := 1.0 - float(n[1])
 				if Rhythia.mod_mirror_x: x = -x
 				if Rhythia.mod_mirror_y: y = -y
+				var rp: Vector2 = Rhythia.flip_note_xy(x + 1.0, 1.0 - y)
+				x = rp.x - 1.0
+				y = 1.0 - rp.y
 				var t := float(n[2]) / 1000.0 / sp
 				_notes.append([t, Vector2(x, y)])
 				first = min(first, t)
@@ -338,7 +341,7 @@ func _make_view():
 	add_child(_vc)
 	_vp = Viewport.new()
 	_vp.own_world = true
-	_vp.msaa = Viewport.MSAA_4X
+	_vp.msaa = Viewport.MSAA_DISABLED if OS.has_feature("JavaScript") else Viewport.MSAA_4X # (the browser: costly there)
 	_vp.render_target_update_mode = Viewport.UPDATE_WHEN_VISIBLE
 	_vp.size = Vector2(320, 240)
 	_vc.add_child(_vp)

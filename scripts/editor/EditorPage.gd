@@ -14,6 +14,12 @@ const ACCENT = Color(1, 0.756863, 0.960784)
 const TEXT = Color(0.898039, 0.94902, 1, 1)
 const DIM = Color(0.62, 0.6, 0.68, 1)
 const RETURN_META = "chromia_editor_return"
+# the song pickers: every sound file (and video files, for their sound). Ones
+# the engine can't play are converted (convert_song_then); "All files" for
+# the rest, read by what's in them
+const SONG_FILTERS := PoolStringArray([
+	"*.mp3, *.ogg, *.oga, *.wav, *.flac, *.m4a, *.aac, *.opus, *.wma, *.aif, *.aiff, *.aifc, *.caf, *.ape, *.wv, *.tta, *.mpc, *.amr, *.au, *.snd, *.dsf, *.dff, *.ac3, *.dts, *.w64, *.mka, *.webm, *.mp4, *.m4v, *.mov, *.mkv, *.avi, *.wmv, *.flv, *.mpg, *.mpeg, *.ts, *.3gp, *.spx ; Sound and video files",
+	"* ; All files"])
 # the Playtest panel's speed choices: the game's speed levels (Globals.SPEED_*)
 const PLAYTEST_SPEEDS = {"0.69x": 9, "0.74x": 1, "0.8x": 2, "0.87x": 3, "1x": 0, "1.15x": 4, "1.25x": 5, "1.35x": 6, "1.45x": 8}
 const REF_H = 720.0
@@ -131,8 +137,12 @@ func _resume_after_playtest(info: Dictionary):
 	if sidebar and sidebar.has_method("press_page"):
 		sidebar.press_page(self)
 	_ensure_built()
-	if open_project(Globals.s(info.get("pid", ""))):
+	_kept_map = info.get("map")
+	_kept_pid = Globals.s(info.get("pid", ""))
+	if open_project(_kept_pid):
 		ed.set_current_time(float(info.get("time", 0.0)))
+	_kept_map = null
+	_kept_pid = ""
 
 func _on_visibility():
 	if is_visible_in_tree():
@@ -301,7 +311,48 @@ var collab = null
 
 func _on_collaborate():
 	if collab:
-		collab.open_list()
+		collab.open_hub()
+
+# the server's list of your shared maps came (SSQECollab): the start screen's rows again
+func collab_list_changed():
+	if _built and project == null and home != null and home.visible:
+		_refresh_home()
+
+# a shared map on the start screen (they're kept on the server: SSQECollab.gd)
+func _collab_row(p: Dictionary) -> Control:
+	var row = PanelContainer.new()
+	row.add_stylebox_override("panel", _flat(Color(0.09, 0.06, 0.1, 1), 4, ACCENT.darkened(0.35), 1))
+	var h = HBoxContainer.new()
+	h.add_constant_override("separation", 10)
+	row.add_child(h)
+	var v = VBoxContainer.new()
+	v.size_flags_horizontal = SIZE_EXPAND_FILL
+	v.add_constant_override("separation", 0)
+	h.add_child(v)
+	var t1 = _label(Globals.s(p.get("title", "")), f_val, TEXT)
+	t1.clip_text = true
+	v.add_child(t1)
+	var t2 = _label("SHARED · " + collab.describe(p), f_small, ACCENT)
+	t2.clip_text = true
+	t2.hint_tooltip = t2.text
+	v.add_child(t2)
+	var ob = _btn("OPEN", "_open_shared", [Globals.s(p.get("id", ""))])
+	ob.rect_min_size = Vector2(70, 32)
+	ob.size_flags_vertical = SIZE_SHRINK_CENTER
+	h.add_child(ob)
+	var pb = _btn("PEOPLE", "_shared_people", [Globals.s(p.get("id", ""))])
+	pb.rect_min_size = Vector2(76, 32)
+	pb.size_flags_vertical = SIZE_SHRINK_CENTER
+	h.add_child(pb)
+	return row
+
+func _open_shared(id: String):
+	if collab:
+		collab.open_shared(id)
+
+func _shared_people(id: String):
+	if collab:
+		collab.open_people(id)
 
 # the editor's Settings window, from the start screen (no map needs to be open)
 var settings_host = null
@@ -330,10 +381,19 @@ func _refresh_home():
 		edit_selected_btn.disabled = true
 	for c in projects_box.get_children():
 		c.queue_free()
+	# shared maps first (kept on the server; the list comes from it)
+	var shared: Array = collab.projects if collab != null else []
+	if collab != null:
+		collab.ask_list()
+	for p in shared:
+		if p is Dictionary:
+			projects_box.add_child(_collab_row(p))
 	var list: Array = EditorProject.list_projects()
 	# (newest first: the last map you edited)
 	edit_last_btn.disabled = list.empty()
 	edit_last_btn.text = "EDIT LAST MAP" if list.empty() else "EDIT LAST: " + Globals.s(list[0].title).to_upper()
+	if list.empty() and not shared.empty():
+		return
 	if list.empty():
 		var l = _label("No maps yet. CREATE NEW MAP starts one from a song; LOAD MAP opens a map file (SSQE .txt/.qem/.qemz, .sspm, .rhm, Rewrite .phxm, Novastra .npk, osu!, Pulsus or Vulnus); EDIT SELECTED MAP opens a map from your list.", f_lbl, DIM)
 		l.autowrap = true
@@ -446,7 +506,26 @@ func _do_delete_project(pid: String):
 
 func _pick_song(method: String):
 	Globals.file_sel.raise()
-	Globals.file_sel.open_file(self, method, PoolStringArray(["*.mp3, *.ogg ; Songs (mp3, ogg)"]), false, _start_dir())
+	Globals.file_sel.open_file(self, method, SONG_FILTERS, false, _start_dir())
+
+# FLAC songs (and .m4a, AAC, Opus): Godot 3 can't play them, so the Chromia
+# server makes an Ogg of the song the first time (AudioConvert.gd, as for maps
+# in the list; kept in the cache after that, offline too), and the editor
+# keeps that Ogg as the map's song. True: it's being converted, and
+# method(pre..., the Ogg's path) is called once it is (nothing on a failure).
+func convert_song_then(bytes: PoolByteArray, method: String, pre: Array = []) -> bool:
+	var AudioConvert = load("res://scripts/content/AudioConvert.gd")
+	if not AudioConvert.needed(bytes, true):
+		return false
+	_notify("Converting the song (%s) with the Chromia server. This takes a few seconds, once per song." % AudioConvert.kind(bytes, true).to_upper().replace("_OTHER", ""), "Map Editor")
+	AudioConvert.start(bytes).connect("finished", self, "_on_song_converted", [method, pre])
+	return true
+
+func _on_song_converted(ok: bool, text: String, method: String, pre: Array):
+	if not ok:
+		_notify("Couldn't convert the song: %s" % text, "Map Editor", Globals.NOTIFY_WARN)
+		return
+	callv(method, pre + [text])
 
 # ---- CREATE NEW MAP
 # SSQE+'s create screen (SSQELegacyScreens.gd), in both looks: the game it's
@@ -461,11 +540,15 @@ func _on_new_map():
 		home.visible = false
 	legacy.show_screen("create")
 
-func _on_new_song_picked(files):
+func _on_new_song_picked(files, title := ""):
 	var path := _first(files)
 	if path == "":
 		return
-	var res = EditorProject.create(path, path.get_file().get_basename(), "")
+	if title == "":
+		title = path.get_file().get_basename()
+	if convert_song_then(_read_bytes(path), "_on_new_song_picked_ogg", [title]):
+		return
+	var res = EditorProject.create(path, title, "")
 	if res is String:
 		_notify(res, "Map Editor", Globals.NOTIFY_WARN)
 		return
@@ -483,6 +566,9 @@ func _on_new_song_picked(files):
 			ed.panels._apply_visibility()
 	_notify("Set up the BPM in TIMING > OPEN BPM SETUP (or DETECT BPM), then place notes with Q W E / A S D / Z X C or the mouse.", "New map")
 
+func _on_new_song_picked_ogg(title: String, ogg_path: String):
+	_on_new_song_picked([ogg_path], title)
+
 # ---- EDIT SELECTED MAP
 # EDIT LAST MAP (SSQE+: Settings.lastFile): the map edited most recently
 func _on_edit_last():
@@ -499,12 +585,18 @@ func edit_song(s):
 	_ensure_built()
 	if s == null:
 		return
+	var buf = s.get_music_buffer()
+	if buf is PoolByteArray and convert_song_then(buf, "_on_edit_song_converted", [s]):
+		return
 	var res = EditorProject.from_song(s)
 	if res is String:
 		_notify(res, "Can't edit this map", Globals.NOTIFY_WARN)
 		return
 	_open(res)
 	_notify("Saving makes a new copy in your map list. To find its BPM, use TIMING > DETECT BPM.", "Editing " + Globals.s(s.name))
+
+func _on_edit_song_converted(s, _ogg_path: String):
+	edit_song(s)
 
 # ---- LOAD MAP (.txt with its .ini, .sspm, .osu, .rhm, and SSQEImport's formats)
 var _pending_map = null
@@ -586,6 +678,8 @@ func _on_song_downloaded(result: int, code: int, _headers, body: PoolByteArray, 
 	_finish_import(r)
 
 func _finish_import(r: Dictionary):
+	if not r.audio.empty() and convert_song_then(r.audio, "_on_import_converted", [r]):
+		return
 	if r.audio.empty():
 		_pending_import = r
 		_notify("Now pick the song for this map.", "Load map")
@@ -602,6 +696,10 @@ func _finish_import(r: Dictionary):
 		_open(first)
 	if r.maps.size() > 1:
 		_notify("This file had %d maps. They're all in YOUR MAPS; the first one is open." % r.maps.size(), "Load map")
+
+func _on_import_converted(r: Dictionary, ogg_path: String):
+	r.audio = _read_bytes(ogg_path)
+	_finish_import(r)
 
 func _on_import_song_picked(files):
 	var path := _first(files)
@@ -635,7 +733,7 @@ static func _read_bytes(path: String) -> PoolByteArray:
 static func _find_song(folder: String, names: Array) -> String:
 	var f := File.new()
 	for n in names:
-		for ext in ["mp3", "ogg"]:
+		for ext in ["mp3", "ogg", "flac", "wav", "m4a", "aac", "opus", "wma", "aiff", "ape", "wv", "webm", "mp4"]:
 			var p := folder.plus_file("%s.%s" % [n, ext])
 			if f.file_exists(p):
 				return p
@@ -661,6 +759,8 @@ func _on_pending_song_picked(files):
 # A new project from a map, its song and cover (and Novastra's mapper icon).
 # Opens it unless open is false; returns it, or null when it couldn't be made.
 func _create_from(m, title: String, song: PoolByteArray, cover: PoolByteArray, open := true, icon := PoolByteArray()):
+	if convert_song_then(song, "_on_create_from_converted", [m, title, cover, open, icon]):
+		return null
 	var res = EditorProject.create_from_bytes(song, SSQEMap.ss(m.props.songName) if SSQEMap.ss(m.props.songName) != "" else title, SSQEMap.ss(m.props.mappers).replace("\n", ", "))
 	if res is String:
 		_notify(res, "Map Editor", Globals.NOTIFY_WARN)
@@ -720,6 +820,9 @@ func _load_rhm(path: String):
 		return
 	_create_from(m, title, files["audio"], files.get("cover", PoolByteArray()))
 
+func _on_create_from_converted(m, title: String, cover: PoolByteArray, open: bool, icon: PoolByteArray, ogg_path: String):
+	_create_from(m, title, _read_bytes(ogg_path), cover, open, icon)
+
 # A zip's files (stored or deflated) -> {name: bytes}
 static func _read_zip(bytes: PoolByteArray) -> Dictionary:
 	return load("res://scripts/content/ZipReader.gd").read(bytes)
@@ -750,11 +853,18 @@ func open_project(pid: String) -> bool:
 	_open(pr)
 	return true
 
+var _kept_map = null # (the map from before a playtest, with its undo history)
+var _kept_pid := ""
+
 func _open(pr):
 	if project != null and ed and ed.dirty:
 		_save_project_only()
 	project = pr
-	map = pr.build_map()
+	if _kept_map != null and _kept_pid == pr.pid:
+		map = _kept_map
+	else:
+		map = pr.build_map()
+	_kept_map = null
 	if ed == null:
 		ed = load("res://scripts/editor/ssqe/SSQEEditor.gd").new()
 		ed.page = self
@@ -864,9 +974,12 @@ func playtest(from_start: bool):
 	var song = save_map()
 	if song == null:
 		return
+	# ("map": the open map itself, kept alive over the playtest and opened again
+	# as it is, so its undo / redo history and selection carry on. Loaded again
+	# from its file, the history started over.)
 	get_tree().root.set_meta(RETURN_META, {
 		"pid": project.pid, "time": ed.current_time(), "prev_start_offset": Rhythia.start_offset,
-		"prev_speed": Rhythia.mod_speed_level,
+		"prev_speed": Rhythia.mod_speed_level, "map": map,
 	})
 	# the speed chosen in the Playtest panel, for this playtest only (put back after)
 	var sp := String(ed.s.get("playtestSpeed", "Selected"))

@@ -208,6 +208,10 @@ func _draw():
 				draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
 				last_box = x
 			draw_rect(Rect2(x + (2 - n.x) * cell + note_size * 0.1, cell_gap + (2 - n.y) * cell + note_size * 0.1, mark, mark), c)
+			if n.ghost:
+				# (a ghost note: dots along its bottom)
+				for k in range(3):
+					draw_circle(Vector2(x + note_size * (0.3 + 0.2 * k), cell_gap + note_size * 0.92), max(1.0, note_size * 0.05), c)
 			# the line under each note: all drawn at once below
 			var lx: float = floor(x) + 0.5
 			var lpts: PoolVector2Array = line_pts_on if (a >= 1.0 and (not any_hover or is_hovering)) else line_pts_dim
@@ -237,12 +241,17 @@ func _draw():
 		# one (they're moved and changed on the timeline in Extra Objects > Lyrics)
 		var lr: float = max(4.0, cell_gap * 0.42)
 		for o in map.special_objects.items:
-			if o.id != 15 or o.ms < min_ms:
+			if (o.id != 15 and o.id != 30) or o.ms < min_ms:
 				continue
 			if o.ms > max_ms:
 				break
 			_draw_object_icon(o, Vector2(base_x + o.ms * ms_to_px + note_size / 2, cell_gap * 0.5), lr, col(2, 0.9))
 	else:
+		# Extra Objects: the notes stay in view (faint, under the objects), to
+		# place SV, lyrics and the rest against them. Only to see: they can't
+		# be picked or dragged here
+		if map.render_mode == RM.SPECIAL:
+			_draw_notes_faint(min_ms, max_ms, base_x, ms_to_px, cell_gap, note_size, cell, mark, current_time)
 		var list = map.vfx_objects if map.render_mode == RM.VFX else map.special_objects
 		var check_id: bool = map.render_mode == RM.SPECIAL and map.object_mode != SSQEMap.OBJ_DISABLED
 		var indices := {}
@@ -299,6 +308,25 @@ func _draw():
 			if x - 8 > last_text or is_hov:
 				labels.append([x + 3, "%s %s" % [o.name, comma(indices[o.id])], comma(o.ms) + "ms", is_hov])
 				last_text = x
+
+	# Chromia's SV: the speed over the track, a green line (higher: faster; the
+	# dotted line is normal speed)
+	var svc = ed.sv_curve() if ed.has_method("sv_curve") else null
+	if svc != null:
+		var top: float = max(2.0, float(ed.sv_top))
+		var pts := PoolVector2Array()
+		var step := 3.0
+		var x := 0.0
+		while x <= W + step:
+			var ms_at: float = (x - base_x) * px_to_ms
+			pts.append(Vector2(x, _sv_y(svc.speed(ms_at), top, H)))
+			x += step
+		var one_y := _sv_y(1.0, top, H)
+		var dx := 0.0
+		while dx < W:
+			_line(Vector2(dx, one_y), Vector2(min(dx + 6, W), one_y), Color(0.35, 1.0, 0.55, 0.3))
+			dx += 12
+		draw_polyline(pts, Color(0.35, 1.0, 0.55, 0.85), 2.0, true)
 
 	# timing points and beat ticks
 	var beat_div: float = map.beat_divisor + 1.0
@@ -394,7 +422,33 @@ static func _sub_tick(j: int, sub_inc: float, reset: int, d2: int, two: bool) ->
 		count += (j - d2) / reset + 1
 	return sub_inc * j + sub_inc * count
 
+func _draw_notes_faint(min_ms: float, max_ms: float, base_x: float, ms_to_px: float, cell_gap: float, note_size: float, cell: float, mark: float, now: float):
+	var notes = ed.map.notes
+	var r: Array = notes.search_range(min_ms, max_ms)
+	var cols: Array = _note_cols()
+	var ncols: int = max(1, cols.size())
+	var box_gap: float = max(1.0, note_size * 0.35)
+	var last := -1e9
+	var last_box := -1e9
+	for i in range(r[0], r[1]):
+		var n = notes.items[i]
+		var x: float = base_x + n.ms * ms_to_px
+		if x - last < 1.0:
+			continue
+		last = x
+		var a: float = 0.14 if n.ms < now - 1 else 0.32
+		var c0: Color = cols[i % ncols] if not cols.empty() else Color(1, 1, 1)
+		if x - last_box >= box_gap:
+			draw_rect(Rect2(x, cell_gap, note_size, note_size), Color(c0.r, c0.g, c0.b, a * 0.15))
+			draw_rect(Rect2(x + 0.5, cell_gap + 0.5, note_size - 1, note_size - 1), Color(c0.r, c0.g, c0.b, a), false, 1.0)
+			last_box = x
+		draw_rect(Rect2(x + (2 - n.x) * cell + note_size * 0.1, cell_gap + (2 - n.y) * cell + note_size * 0.1, mark, mark), Color(c0.r, c0.g, c0.b, a))
+
 # the extra objects' symbols (Sprites.png in SSQE)
+# where a speed is on the track's SV line (top: the fastest it shows)
+static func _sv_y(speed: float, top: float, h: float) -> float:
+	return h * 0.96 - clamp(speed / top, 0.0, 1.0) * h * 0.86
+
 func _draw_object_icon(o, c: Vector2, r: float, color: Color):
 	match o.id:
 		12: # beat: a circle
@@ -408,9 +462,31 @@ func _draw_object_icon(o, c: Vector2, r: float, color: Color):
 			draw_line(c + d * r * 0.7, c + d * r * 0.2 - p * r * 0.45, color, 2, true)
 		14: # mine: a diamond
 			_diamond(c.x, c.y, r * 0.75, null, color, 2)
+		31: # ghost note: a note's square with dots in it
+			draw_rect(Rect2(c - Vector2(r * 0.6, r * 0.6), Vector2(r * 1.2, r * 1.2)), color, false, 2)
+			for k in [-1, 0, 1]:
+				draw_circle(c + Vector2(k * r * 0.3, 0), max(1.0, r * 0.1), color)
 		15: # lyric: "T"
 			draw_line(c + Vector2(-r * 0.6, -r * 0.6), c + Vector2(r * 0.6, -r * 0.6), color, 2, true)
 			draw_line(c + Vector2(0, -r * 0.6), c + Vector2(0, r * 0.7), color, 2, true)
+		33: # arrow: one, pointing its way
+			var ra: float = -deg2rad(float(o.lstyle.get("rot", 0.0)))
+			var ad := Vector2(cos(ra), sin(ra))
+			var ap := Vector2(-ad.y, ad.x)
+			draw_line(c - ad * r * 0.7, c + ad * r * 0.7, color, 2, true)
+			draw_line(c + ad * r * 0.7, c + ad * r * 0.2 + ap * r * 0.45, color, 2, true)
+			draw_line(c + ad * r * 0.7, c + ad * r * 0.2 - ap * r * 0.45, color, 2, true)
+		30: # SV: ">>" (faster) or "<<" (slower), "||" stopped
+			var w := r * 0.35
+			if float(o.mult) <= 0.0:
+				draw_line(c + Vector2(-w, -r * 0.6), c + Vector2(-w, r * 0.6), color, 2, true)
+				draw_line(c + Vector2(w, -r * 0.6), c + Vector2(w, r * 0.6), color, 2, true)
+			else:
+				var dirx := 1.0 if float(o.mult) >= 1.0 else -1.0
+				for ox in [-w, w * 0.6]:
+					var tip := c + Vector2(ox * dirx + w * 0.5 * dirx, 0)
+					draw_line(tip - Vector2(w * dirx, r * 0.55), tip, color, 2, true)
+					draw_line(tip + Vector2(-w * dirx, r * 0.55), tip, color, 2, true)
 		16: # fever: a flame-ish triangle
 			draw_colored_polygon(PoolVector2Array([c + Vector2(0, -r * 0.8), c + Vector2(r * 0.6, r * 0.6), c + Vector2(-r * 0.6, r * 0.6)]), Color(color.r, color.g, color.b, color.a * 0.6))
 		_:

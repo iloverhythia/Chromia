@@ -414,7 +414,7 @@ func _input(event: InputEvent):
 				viewport.input(ev)
 		elif event is InputEventJoypadButton and (event as InputEventJoypadButton):
 			var e: InputEventJoypadButton = event
-			if Rhythia.vr_bind("vr_click").has(e.button_index):
+			if e.is_action("vr_click"): # (the binds: a tracked hand's index pinch too, its other pinches not)
 				if _keyboard_press(e):
 					return # (typing: _hand_typing presses the key, for either hand)
 				if e.pressed:
@@ -576,7 +576,8 @@ func _keyboard_up() -> bool:
 func _hand_trigger(hand) -> bool:
 	if not (hand is ARVRController):
 		return false
-	for b in Rhythia.vr_bind("vr_click") + [TRIGGER]:
+	var buttons: Array = [VRPlayer.HAND_PINCH] if VRPlayer.is_tracked_hand(hand) else Rhythia.vr_bind("vr_click") + [TRIGGER]
+	for b in buttons:
 		if hand.is_button_pressed(int(b)):
 			return true
 	return false

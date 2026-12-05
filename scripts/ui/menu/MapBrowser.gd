@@ -248,6 +248,7 @@ func _on_visibility():
 			_load_page()
 		else:
 			_refresh_buttons()
+			_bake_sweep_soon()
 
 func _build():
 	font_regular = _font("res://assets/font/Lato/Lato-Regular.ttf", 15)
@@ -363,6 +364,8 @@ func _build():
 	grid.add_constant_override("vseparation", 14)
 	scroll.add_child(grid)
 	scroll.connect("resized", self, "_relayout")
+	scroll.get_v_scrollbar().connect("value_changed", self, "_bake_sweep_soon")
+	grid.connect("sort_children", self, "_bake_sweep_soon", [], CONNECT_DEFERRED)
 
 	# --- pager
 	var prow = HBoxContainer.new()
@@ -502,6 +505,7 @@ func _show_error(msg: String):
 func _show_maps(maps: Array):
 	for c in grid.get_children():
 		c.queue_free()
+	_baked = []
 	_card_queue = []
 	_buttons_by_id.clear()
 	_maps_by_id.clear()
@@ -520,6 +524,30 @@ func _show_maps(maps: Array):
 			_card_queue.append(m)
 	_relayout()
 	_cards_step()
+
+var _baked := [] # the cards' pictures (VR: see _make_card)
+
+# a tip on something in a card. (Inside a card's picture it is the picture
+# that shows it, Baked.gd: one of its own would open inside the picture, cut
+# off at the card's edge.)
+func _tip(c: Control, text: String):
+	if _baked.empty():
+		c.hint_tooltip = text
+	else:
+		c.set_meta("tip", text)
+
+var _sweep_due := false
+func _bake_sweep_soon(_v = null):
+	if _baked.empty() or _sweep_due or not is_inside_tree():
+		return
+	_sweep_due = true
+	# (a frame on: the list has moved its cards by then)
+	get_tree().connect("idle_frame", self, "_bake_sweep", [], CONNECT_ONESHOT)
+
+func _bake_sweep():
+	_sweep_due = false
+	if not _baked.empty() and is_visible_in_tree():
+		load("res://scripts/ui/Baked.gd").sweep(scroll, _baked)
 
 var _card_queue := []
 const CARDS_PER_FRAME := 6
@@ -557,7 +585,22 @@ func _make_card(m: Dictionary) -> Control:
 	card.rect_clip_content = true
 	var v = VBoxContainer.new()
 	v.add_constant_override("separation", 0)
-	card.add_child(v)
+	if Rhythia.vr:
+		# In VR a card is one picture of itself (Baked.gd), made again when
+		# something on it changes (its cover arriving, the button under the
+		# pointer, a download's progress): a card was some twenty things for
+		# the headset to draw, each time the menu screen is drawn again, and a
+		# page of them was most of what made this page stutter. Only the
+		# cards in sight keep their picture (_bake_sweep).
+		var baked = load("res://scripts/ui/Baked.gd").new()
+		baked.forward_input = true
+		baked.gap_ms = 66
+		baked.sleep()
+		card.add_child(baked)
+		baked.set_content(v)
+		_baked.append(baked)
+	else:
+		card.add_child(v)
 
 	# cover with badges and title on top
 	var cover = Control.new()
@@ -631,7 +674,7 @@ func _make_card(m: Dictionary) -> Control:
 	title.margin_top = -34
 	title.margin_bottom = -8
 	title.clip_text = true
-	title.hint_tooltip = title.text
+	_tip(title, title.text)
 	title.mouse_filter = MOUSE_FILTER_PASS
 	title.add_color_override("font_color_shadow", Color(0, 0, 0, 0.7))
 	title.add_constant_override("shadow_offset_y", 1)
@@ -670,7 +713,7 @@ func _make_card(m: Dictionary) -> Control:
 	_style_button(extra)
 	extra.text = "↓"
 	extra.rect_min_size = Vector2(34, 32)
-	extra.hint_tooltip = "You have a map with this name, maybe another version.\nDownload this one too."
+	_tip(extra, "You have a map with this name, maybe another version.\nDownload this one too.")
 	extra.visible = false
 	extra.connect("pressed", self, "_start_download", [m, dl])
 	fh.add_child(extra)
@@ -711,15 +754,15 @@ func _update_button(m: Dictionary, b: Button):
 	if _downloads.has(oid):
 		b.disabled = true
 		b.text = "Downloading..."
-		b.hint_tooltip = ""
+		_tip(b, "")
 		return
 	b.disabled = false
 	if _installed_song(m) != null:
 		b.text = "▶  Play"
-		b.hint_tooltip = "You have this map. Click to pick it in the map list."
+		_tip(b, "You have this map. Click to pick it in the map list.")
 	elif _same_name_song(m) != null and Globals.s(m.get("beatmapFile", "")) != "":
 		b.text = "▶  Play"
-		b.hint_tooltip = "You have a map with this name. Click to pick it in the map list."
+		_tip(b, "You have a map with this name. Click to pick it in the map list.")
 		if extra != null and is_instance_valid(extra):
 			extra.visible = true
 	elif Globals.s(m.get("beatmapFile", "")) == "":
@@ -727,7 +770,7 @@ func _update_button(m: Dictionary, b: Button):
 		b.disabled = true
 	else:
 		b.text = "↓  Download"
-		b.hint_tooltip = "Download this map into the game"
+		_tip(b, "Download this map into the game")
 
 func _refresh_buttons():
 	for oid in _buttons_by_id.keys():

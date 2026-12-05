@@ -26,11 +26,22 @@ func drift_cursor(rx, ry, cx, cy):
 			$Mesh2.transform.origin.y = -(ry - cy)
 		else: $Mesh2.visible = false
 
-# Co-op: each player keeps to their half of the grid (NoteManager sets
-# "coop_half": -1 the left, the first player; 1 the right). The wall is the
-# grid's middle line, so both can still reach the middle column's notes.
+# Co-op, Left / right: each player keeps to their part of the grid (NoteManager).
+# Two players: "coop_half": -1 the left, the first player; 1 the right. The wall
+# is the grid's middle line, so both can still reach the middle column's notes.
+# Three or more: "coop_column" 0, 1 or 2: walls at that column's edges (none
+# on the grid's outer edges).
 func _coop_wall(x: float) -> float:
-	if not Rhythia.coop_now or Rhythia.replaying or not Rhythia.has_meta("coop_half"):
+	if not Rhythia.coop_now or Rhythia.replaying:
+		return x
+	if Rhythia.has_meta("coop_column"):
+		var c := int(Rhythia.get_meta("coop_column"))
+		if c > 0:
+			x = max(x, c + sh.x)
+		if c < 2:
+			x = min(x, c + 1 + sh.x)
+		return x
+	if not Rhythia.has_meta("coop_half"):
 		return x
 	var mid: float = 1.5 + sh.x
 	return min(x, mid) if int(Rhythia.get_meta("coop_half")) < 0 else max(x, mid)
@@ -67,8 +78,7 @@ func move_cursor(mdel: Vector2):
 		cy = clamp(cy, (0 + sh.y + edgec), (3 + sh.y - edgec))
 
 	cx = _coop_wall(cx)
-	transform.origin.x = cx
-	transform.origin.y = -cy
+	_place(cx, cy)
 
 	drift_cursor(rx, ry, cx, cy)
 
@@ -105,13 +115,16 @@ func move_cursor_abs(mdel: Vector2):
 		cy = clamp(cy, (0 + sh.y + edgec), (3 + sh.y - edgec))
 
 	cx = _coop_wall(cx)
-	transform.origin.x = cx
-	transform.origin.y = -cy
+	_place(cx, cy)
 
 	drift_cursor(rx, ry, cx, cy)
 
 
 onready var absCamera = get_node("../../../AbsCamera")
+
+func _place(cx: float, cy: float):
+	transform.origin.x = cx
+	transform.origin.y = -cy
 
 # Touch prediction (phones, Settings > No Touch Delay; TouchPredictor.gd):
 # what's on screen is behind your finger, and touch samples don't line up with
@@ -158,7 +171,18 @@ func _move_rel_predicted(mdel: Vector2, rel_px: Vector2):
 func get_absolute_position():
 	absCamera.fov = Rhythia.get("fov")
 	var pos = absCamera.project_position(_predicted_mouse(), 3.75) * Rhythia.absolute_scale
-	return Vector2(pos.x, -pos.y) + Vector2(1, 1)
+	var p := Vector2(pos.x, -pos.y) + Vector2(1, 1)
+	if rot_angle != 0.0 and not Rhythia.spin_now():
+		p = Vector2(1, 1) + (p - Vector2(1, 1)).rotated(rot_angle)
+	return p
+
+# Rotate Right / Rotate Left (Rotate.gd): the playfield is turned by
+# rot_angle, so your input is turned with it: the cursor still goes the way
+# your hand goes on the screen. (VR needs nothing: there the cursor is where
+# the controller points at the grid.)
+var rot_angle := 0.0
+func _rin(v: Vector2) -> Vector2:
+	return v.rotated(rot_angle) if rot_angle != 0.0 else v
 
 func _input(event: InputEvent):
 	if not Rhythia.replaying and not Rhythia.vr:
@@ -179,7 +203,7 @@ func _input(event: InputEvent):
 		if move_mode == C_JOYSTICK:
 			var v_strength = (Input.get_action_strength("joy_up") + (Input.get_action_strength("joy_down") * -1)) * -1
 			var h_strength = (Input.get_action_strength("joy_right") + (Input.get_action_strength("joy_left") * -1)) * 1
-			var relative = Vector2(h_strength * 1.5, v_strength * 1.5)
+			var relative = _rin(Vector2(h_strength * 1.5, v_strength * 1.5))
 			var off = Vector2(1, 1)
 			if Rhythia.invert_mouse:
 				move_cursor_abs((relative + off) * -1)
@@ -195,12 +219,12 @@ func _input(event: InputEvent):
 					if Rhythia.absolute_mode:
 						move_cursor_abs(get_absolute_position() * -1)
 					else:
-						move_cursor((Rhythia.mouse_rel(event) * 0.018 * Rhythia.sensitivity) * -1)
+						move_cursor(_rin(Rhythia.mouse_rel(event) * 0.018 * Rhythia.sensitivity) * -1)
 				else:
 					if Rhythia.absolute_mode:
 						move_cursor_abs(get_absolute_position())
 					else:
-						move_cursor(Rhythia.mouse_rel(event) * 0.018 * Rhythia.sensitivity)
+						move_cursor(_rin(Rhythia.mouse_rel(event) * 0.018 * Rhythia.sensitivity))
 		elif not Rhythia.spin_now() and move_mode == C_MOUSE:
 			visible = true
 			if (event is InputEventMouseMotion):
@@ -208,17 +232,17 @@ func _input(event: InputEvent):
 				if _pred and Rhythia.absolute_mode:
 					_predict_input(event.position)
 				if _pred and not Rhythia.absolute_mode:
-					_move_rel_predicted(Rhythia.mouse_rel(event) * 0.018 * Rhythia.sensitivity * (-1 if Rhythia.invert_mouse else 1), Rhythia.mouse_rel(event))
+					_move_rel_predicted(_rin(Rhythia.mouse_rel(event) * 0.018 * Rhythia.sensitivity * (-1 if Rhythia.invert_mouse else 1)), Rhythia.mouse_rel(event))
 				elif Rhythia.invert_mouse:
 					if Rhythia.absolute_mode:
 						move_cursor_abs(get_absolute_position() * -1)
 					else:
-						move_cursor((Rhythia.mouse_rel(event) * 0.018 * Rhythia.sensitivity) * -1)
+						move_cursor(_rin(Rhythia.mouse_rel(event) * 0.018 * Rhythia.sensitivity) * -1)
 				else:
 					if Rhythia.absolute_mode:
 						move_cursor_abs(get_absolute_position())
 					else:
-						move_cursor(Rhythia.mouse_rel(event) * 0.018 * Rhythia.sensitivity)
+						move_cursor(_rin(Rhythia.mouse_rel(event) * 0.018 * Rhythia.sensitivity))
 
 		# (touches are shown by scripts/ui/TouchIndicator.gd now)
 
@@ -283,7 +307,7 @@ func _process(delta):
 		if Rhythia.absolute_mode:
 			move_cursor_abs(get_absolute_position() * (-1 if Rhythia.invert_mouse else 1))
 		elif _rel_has and rpos == _rel_shown:
-			var off: Vector2 = _predict_offset() * 0.018 * Rhythia.sensitivity * (-1 if Rhythia.invert_mouse else 1)
+			var off: Vector2 = _rin(_predict_offset() * 0.018 * Rhythia.sensitivity * (-1 if Rhythia.invert_mouse else 1))
 			move_cursor_abs(_rel_true + off)
 			_rel_shown = rpos
 		_pred_frame = false

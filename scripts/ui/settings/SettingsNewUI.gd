@@ -166,6 +166,7 @@ func _ready():
 	tc.tabs_visible = false
 	tc.add_stylebox_override("panel", StyleBoxEmpty.new())
 	tc.connect("tab_changed", self, "_on_page_tab")
+	load("res://scripts/siamese/Siamese.gd").add_door(self, tc) # (nothing to see here)
 	S.scroll(scroll)
 	# (the page was made 1150 wide for the old look: here it takes the room next to
 	# the categories, and only a page that is wider than that scrolls sideways)

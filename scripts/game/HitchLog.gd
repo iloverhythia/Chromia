@@ -32,6 +32,72 @@ var _hz := 0.0
 var _late := 0
 var _hz_frames := 0
 
+# Small stutters: frames well over the usual one that are still under
+# SLOW_SEC (at a thousand frames a second, a frame of 6 ms is one you feel,
+# and nothing wrote it down). Counted for the whole song, with what can be
+# told about each without costing anything: whether the game's own scripts
+# took the time (this node runs first in a frame and its End child last) or
+# it was outside them (drawing, the graphics driver, Windows, another
+# program), and whether a message from the server was read in that frame
+# (LobbyManager.last_msg). The song's line carries the count and the worst
+# few, so a report of "small stutters" says where they come from.
+const MINI_MIN_MS := 4.0
+const MINI_KEPT := 5
+var _usual := 0.0     # the usual frame (ms), slow ones left out
+var _start_us := 0
+var _end_us := 0
+var _mini := 0
+var _mini_scripts := 0
+var _mini_msg := 0
+var _mini_worst := [] # [ms, song s, scripts ms, note]
+var _spawn = null
+
+class End extends Node:
+	var top
+	func _ready():
+		pause_mode = PAUSE_MODE_PROCESS
+		process_priority = 90000
+	func _process(_d):
+		top._end_us = OS.get_ticks_usec()
+
+func _mini_frame(delta: float, script_ms: float):
+	var ms := delta * 1000.0
+	if _usual <= 0.0:
+		_usual = ms
+		return
+	if ms < max(MINI_MIN_MS, _usual * 2.5 + 2.0):
+		_usual += (ms - _usual) * 0.02
+		return
+	_mini += 1
+	var note := ""
+	if script_ms >= ms * 0.5:
+		_mini_scripts += 1
+		note = "scripts"
+	var lm = get_node_or_null("/root/LobbyManager")
+	if lm != null and lm.get("last_msg") is Array and int(lm.last_msg[3]) == Engine.get_frames_drawn() - 1:
+		_mini_msg += 1
+		note += "%sserver message %s, %.1f KB, %.1f ms" % ["; " if note != "" else "", String(lm.last_msg[0]).left(60), int(lm.last_msg[1]) / 1024.0, int(lm.last_msg[2]) / 1000.0]
+	if _mini_worst.size() >= MINI_KEPT and ms <= float(_mini_worst[_mini_worst.size() - 1][0]):
+		return
+	if _spawn == null or not is_instance_valid(_spawn):
+		_spawn = get_parent().get_node_or_null("Spawn")
+	var at: float = float(_spawn.ms) / 1000.0 if _spawn != null and "ms" in _spawn else -1.0
+	var row := [ms, at, script_ms, note]
+	var i := 0
+	while i < _mini_worst.size() and float(_mini_worst[i][0]) >= ms:
+		i += 1
+	_mini_worst.insert(i, row)
+	if _mini_worst.size() > MINI_KEPT:
+		_mini_worst.pop_back()
+
+func _mini_text() -> String:
+	if _mini == 0:
+		return "no small stutters (usual frame %.2f ms)" % _usual
+	var worst := PoolStringArray()
+	for r in _mini_worst:
+		worst.append("%.0f ms at %.0f s (scripts %.1f ms%s)" % [r[0], r[1], r[2], ("; " + String(r[3])) if String(r[3]) != "" and String(r[3]) != "scripts" else ""])
+	return "small stutters (4 ms or more and well over the usual %.2f ms): %d, the game's scripts in %d of them, a server message read in %d; worst: %s" % [_usual, _mini, _mini_scripts, _mini_msg, worst.join(", ")]
+
 func _exit_tree():
 	if _frames < 60 or _time <= 0.0:
 		return
@@ -56,16 +122,25 @@ func _exit_tree():
 	Rhythia.trail("song perf: %d frames in %d s (%.0f fps), over 20 ms: %d, over 33 ms: %d, over 50 ms: %d, worst %d ms, scripts %.1f ms a frame; %s" % [
 		_frames, int(_time), float(_frames) / _time, _over_20, _over_33, _over_50, int(_worst * 1000.0),
 		(_script_sum / _script_n) if _script_n > 0 else 0.0, what.join("; ")])
+	Rhythia.trail("song perf: " + _mini_text())
 	SteadyRate.song_done(_hz_frames if _hz > 0.0 else _frames, _late, _time, _hz)
 
 func _ready():
 	pause_mode = PAUSE_MODE_PROCESS
+	process_priority = -90000 # (first in the frame: see the small stutters above)
+	var e := End.new()
+	e.top = self
+	add_child(e)
 
 func _process(delta):
+	var now_us := OS.get_ticks_usec()
+	var script_ms: float = max(0.0, (_end_us - _start_us) / 1000.0)
+	_start_us = now_us
 	if _skip > 0:
 		_skip -= 1
 		return
 	if not get_tree().paused:
+		_mini_frame(delta, script_ms)
 		_frames += 1
 		_time += delta
 		if delta > 0.02:

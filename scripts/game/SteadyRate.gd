@@ -60,7 +60,9 @@ static func _screen_top_kept() -> float:
 	var now := OS.get_ticks_msec()
 	if Engine.has_meta("screen_top_kept"):
 		var k: Array = Engine.get_meta("screen_top_kept")
-		if now - int(k[1]) < 10000:
+		# (in a map: what was last heard, however long ago. Asking Windows
+		# takes a moment, a stutter every ten seconds with VSync on)
+		if now - int(k[1]) < 10000 or Rhythia.in_map:
 			return float(k[0])
 	var top := screen_top()
 	Engine.set_meta("screen_top_kept", [top, now])

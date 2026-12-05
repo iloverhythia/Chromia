@@ -43,6 +43,7 @@ func _ready():
 	Rhythia.connect("vr_passthrough_changed", self, "apply_passthrough_scene")
 	update_primary_ray()
 	_restore_play_lock()
+	_setup_hand_tracking()
 	set_process(true)
 	pause_mode = PAUSE_MODE_PROCESS
 
@@ -223,7 +224,7 @@ var _grip_applied = null
 func _apply_grip():
 	if _ray_base.size() != 2:
 		return
-	var key = [Rhythia.vr_grip_rot, Rhythia.vr_grip_pos]
+	var key = [Rhythia.vr_grip_rot, Rhythia.vr_grip_pos, hand_tracked.duplicate()]
 	if key == _grip_applied:
 		return
 	_grip_applied = key
@@ -235,6 +236,9 @@ func _apply_grip():
 		var rot := Vector3(deg2rad(r.x), deg2rad(-r.y if left else r.y), deg2rad(-r.z if left else r.z))
 		var off := Vector3(-p.x if left else p.x, p.y, p.z)
 		var ray: Spatial = left_ray if left else right_ray
+		if hand_tracked[i]:
+			ray.transform = base # (a tracked hand: the controller's grip doesn't apply)
+			continue
 		ray.transform = Transform(base.basis * Basis(rot), base.origin + off)
 
 func recenter_to_head():
@@ -313,6 +317,74 @@ static func transform_to_array(t: Transform) -> Array:
 
 static func array_to_transform(a: Array) -> Transform:
 	return Transform(Vector3(a[0], a[1], a[2]), Vector3(a[3], a[4], a[5]), Vector3(a[6], a[7], a[8]), Vector3(a[9], a[10], a[11]))
+
+# --- Hand tracking (Meta Quest) ------------------------------------------------
+# Put the controllers down and the game follows your hands. The OpenXR plugin
+# then drops the controllers and adds "Tracked Left Hand" / "Tracked Right
+# Hand" controllers (ids 3 and up), which point the way your hand points
+# (Meta's hand aim). LeftHand / RightHand are switched over to those, so the
+# beam, the menu pointer and the cursor in a song follow the hand, and back to
+# the controllers once they're picked up again. Index finger pinch clicks, the
+# left hand's menu gesture (palm up, pinch) pauses; the other pinches do
+# nothing (Savia.apply_vr_binds). Your hands are drawn as their joints
+# (TrackedHand.gd) in place of the hand model.
+const TRACKED_HAND_NAMES := ["Tracked Left Hand", "Tracked Right Hand"]
+const HAND_PINCH := 7 # index pinch (the plugin reports it as the A / X button)
+var hand_tracked := [false, false]
+var _tracked_hand_nodes := []
+
+static func is_tracked_hand(c) -> bool:
+	return c is ARVRController and TRACKED_HAND_NAMES.has(String(c.get_controller_name()))
+
+func _setup_hand_tracking():
+	if Rhythia.fake_vr or not (left_hand is ARVRController):
+		return
+	ARVRServer.connect("tracker_added", self, "_on_trackers_changed")
+	ARVRServer.connect("tracker_removed", self, "_on_trackers_changed")
+	var TH = load("res://vr/TrackedHand.gd")
+	for k in 2:
+		var n = TH.make(k)
+		if n != null:
+			origin.add_child(n)
+			_tracked_hand_nodes.append(n)
+	_pick_controllers()
+
+var _pick_queued := false
+func _on_trackers_changed(_name = "", _type = 0, _id = 0):
+	if not _pick_queued:
+		_pick_queued = true
+		call_deferred("_pick_controllers")
+
+func _pick_controllers():
+	_pick_queued = false
+	var have_ctrl := [false, false]
+	var hand_ids := [0, 0]
+	for i in ARVRServer.get_tracker_count():
+		var t = ARVRServer.get_tracker(i)
+		if t == null or t.get_type() != ARVRServer.TRACKER_CONTROLLER:
+			continue
+		var id: int = t.get_tracker_id()
+		var k: int = TRACKED_HAND_NAMES.find(String(t.get_name()))
+		if k >= 0:
+			hand_ids[k] = id
+		elif id == 1 or id == 2:
+			have_ctrl[id - 1] = true
+	var was: Array = hand_tracked.duplicate()
+	for k in 2:
+		var node: ARVRController = left_hand if k == 0 else right_hand
+		var want: int = k + 1
+		if not have_ctrl[k] and hand_ids[k] > 0:
+			want = hand_ids[k]
+		hand_tracked[k] = want != k + 1
+		if node.controller_id != want:
+			node.controller_id = want
+		var mi = node.get_node_or_null("Mesh")
+		if mi:
+			mi.visible = not hand_tracked[k] # (your hand is drawn instead)
+	if was != hand_tracked:
+		Rhythia.trail("VR hand tracking: left %s, right %s" % ["hand" if hand_tracked[0] else "controller", "hand" if hand_tracked[1] else "controller"])
+	# (the buttons: a hand's pinches aren't a controller's buttons)
+	Rhythia.apply_vr_binds()
 
 # --- Hands -------------------------------------------------------------------
 # Settings > VR > Hands: "default" (the box), "paw" (PawHand.gd, built in),

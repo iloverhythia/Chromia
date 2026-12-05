@@ -30,6 +30,18 @@ class Painter extends Control:
 		FD2.draw(self, c, c.x / FD2.REACH, frame)
 
 var _items := {} # key -> {vp, painter, used, drawn}
+var _spare := [] # viewports ready to be used
+const SPARE_BATCH := 8
+const SPARE_KEEP := 24
+
+# On a Quest the frames in a list hold still. Working one frame's picture out
+# again is a few thousandths of a second on a computer and several times that
+# on a headset, most of one of its frames (a 72 Hz headset has 14 thousandths
+# for everything): with the Spectate window open, one of them was worked out
+# in every frame of the game, and that, not the window's drawing, was most of
+# why the player list lagged in VR. Each is now drawn once and kept.
+static func still() -> bool:
+	return OS.has_feature("quest") or (OS.get_name() == "Android" and bool(Rhythia.get("vr")))
 
 static func instance(tree: SceneTree) -> Node:
 	if Engine.has_meta(KEY) and is_instance_valid(Engine.get_meta(KEY)):
@@ -50,13 +62,21 @@ func texture_for(fr: Dictionary) -> Texture:
 	var k := key_of(fr)
 	var it = _items.get(k)
 	if it == null:
-		var vp := Viewport.new()
-		vp.size = Vector2(SIZE, SIZE)
-		vp.transparent_bg = true
-		vp.usage = Viewport.USAGE_2D
-		vp.disable_3d = true
-		vp.render_target_v_flip = true
-		vp.render_target_clear_mode = Viewport.CLEAR_MODE_ALWAYS
+		# (making a viewport waits for the graphics thread, up to a frame of
+		# the game: a few are made at once and one let go is used again, so a
+		# list scrolled past many different frames doesn't stop at each)
+		if _spare.empty():
+			for i in SPARE_BATCH:
+				var nv := Viewport.new()
+				nv.size = Vector2(SIZE, SIZE)
+				nv.transparent_bg = true
+				nv.usage = Viewport.USAGE_2D
+				nv.disable_3d = true
+				nv.render_target_v_flip = true
+				nv.render_target_clear_mode = Viewport.CLEAR_MODE_ALWAYS
+				nv.render_target_update_mode = Viewport.UPDATE_DISABLED
+				_spare.append(nv)
+		var vp: Viewport = _spare.pop_back()
 		vp.render_target_update_mode = Viewport.UPDATE_ONCE
 		var p := Painter.new()
 		p.frame = fr
@@ -65,7 +85,7 @@ func texture_for(fr: Dictionary) -> Texture:
 		add_child(vp)
 		var tex := vp.get_texture()
 		tex.flags = Texture.FLAG_FILTER
-		it = {"vp": vp, "painter": p, "used": OS.get_ticks_msec(), "drawn": 0, "tex": tex}
+		it = {"vp": vp, "painter": p, "used": OS.get_ticks_msec(), "drawn": 0, "tex": tex, "n": 0}
 		_items[k] = it
 	it.used = OS.get_ticks_msec()
 	return it.tex
@@ -90,16 +110,25 @@ func _process(_delta):
 	# frames are showing, a frame of the game pays for one. (All of them at
 	# once, 30 times a second, was the lag this file is here to end.)
 	var left: int = 1 if slow else 2
+	var held := still()
 	var due := []
 	for k in _items.keys():
 		var it: Dictionary = _items[k]
 		var idle: int = now - int(it.used)
 		if idle > DROP_MS:
-			it.vp.queue_free()
+			it.painter.queue_free()
+			remove_child(it.vp)
+			it.vp.render_target_update_mode = Viewport.UPDATE_DISABLED
+			if _spare.size() < SPARE_KEEP:
+				_spare.append(it.vp)
+			else:
+				it.vp.free()
 			_items.erase(k)
 			continue
 		if idle > IDLE_MS:
 			continue # (nobody looking: it stays as it is)
+		if held and int(it.n) >= 2:
+			continue # (drawn, and once more to be sure it took: it stays as it is)
 		if now - int(it.drawn) >= step:
 			due.append(it)
 	while left > 0 and not due.empty():
@@ -110,6 +139,7 @@ func _process(_delta):
 		var it: Dictionary = due[oldest]
 		due.remove(oldest)
 		it.drawn = now
+		it.n = int(it.n) + 1
 		it.painter.update()
 		it.vp.render_target_update_mode = Viewport.UPDATE_ONCE
 		left -= 1

@@ -13,8 +13,17 @@ func setup(like: CheckBox):
 	template = like
 	add_constant_override("separation", like.get_parent().get_constant("separation"))
 	store = MapFolders.get_store()
-	store.connect("changed", self, "_rebuild")
+	_listen()
 	_rebuild()
+
+func _listen():
+	if store != null and not store.is_connected("changed", self, "_rebuild"):
+		store.connect("changed", self, "_rebuild")
+
+# (moved into the Filters page: it left the tree for a moment, and stopped
+# listening then. Without this a folder made afterwards never appeared)
+func _enter_tree():
+	_listen()
 
 func _rebuild():
 	for c in get_children():
@@ -23,6 +32,10 @@ func _rebuild():
 	for i in range(store.folders.size()):
 		var fd = store.folders[i]
 		var cb: CheckBox = template.duplicate(0)
+		# (the "stars" box these are copies of is hidden on the Filters page, and
+		# a copy of a hidden box is hidden: the folders were there but not shown)
+		cb.visible = true
+		cb.group = null
 		cb.text = fd.name
 		cb.clip_text = true
 		cb.hint_tooltip = "only show maps in \"%s\"" % fd.name

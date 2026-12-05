@@ -43,6 +43,7 @@ var playing := false
 var _pos := 0.0 # seconds, when paused
 var _clock = null # steady clock {pos, t, out}
 var _ended := false
+var _lost := 0 # (the song found stopped short of its end and started again: _process)
 
 # ---- input
 var mouse := Vector2(-1, -1)
@@ -111,10 +112,17 @@ func _ready():
 	move_child(dialogs, get_child_count() - 1) # windows above everything
 	_layout()
 	set_process(true)
+	if panels.touch_layout():
+		get_viewport().connect("size_changed", self, "_check_portrait")
+		_set_turnable(is_visible_in_tree())
+		call_deferred("_check_portrait")
 
 func _exit_tree():
 	if playing:
 		pause_music()
+	_set_turnable(false)
+	if get_viewport().is_connected("size_changed", self, "_check_portrait"):
+		get_viewport().disconnect("size_changed", self, "_check_portrait")
 
 func _setup_audio():
 	# (a playtest at another speed with Retain Pitch leaves its pitch shift on
@@ -203,6 +211,7 @@ func map_title() -> String:
 func open_map(m, stream: AudioStream):
 	pause_music()
 	map = m
+	map.ghosts_to_notes() # (Chromia's ghost notes: notes while editing)
 	Rhythia.clear_rpc_mapping()
 	Rhythia.update_rpc_mapping(map_title())
 	map.undo.editor_ref = weakref(self)
@@ -263,6 +272,27 @@ func update_volume():
 # counts edits, so drawings that only change with the map (the timeline's
 # ticks) are made again only after one
 var edit_count := 0
+
+# Chromia: the map's SV (scroll speed) as a SvCurve.gd, or null: none.
+# Made again after an edit. sv_top: the fastest speed in it (the track's line)
+var _svc = null
+var _svc_key := ""
+var sv_top := 2.0
+func sv_curve():
+	if map == null:
+		return null
+	var key := "%d|%d" % [map.version, map.special_objects.items.size()]
+	if key == _svc_key:
+		return _svc
+	_svc_key = key
+	var pts := []
+	sv_top = 2.0
+	for o in map.special_objects.items:
+		if o.id == 30:
+			pts.append([float(o.ms), float(o.mult), int(o.duration), int(o.style), int(o.direction)])
+			sv_top = max(sv_top, float(o.mult))
+	_svc = load("res://scripts/content/SvCurve.gd").new(pts) if not pts.empty() else null
+	return _svc
 
 func on_map_changed():
 	map.changed()
@@ -326,21 +356,95 @@ func stage_rect(x: float, y: float, w: float, h: float, stretch := "XY") -> Rect
 		ry += (rh - height) / 2
 		rh = height
 	rx = round(rx)
-	ry = round(ry)
+	ry = round(ry + oy)
 	return Rect2(rx, ry, round(rx + rw) - rx, round(ry + rh) - ry)
+
+# ------------------------------------------------------------------ a phone held upright
+# The editor in portrait: a stage of 1080 x 1920 instead of 1920 x 1080, with
+# the track on top, the grid in the middle, big keys under it that place
+# notes, and the timeline at the bottom (where things go: SSQEPanels P_*).
+# The rest of the game stays sideways: the phone may only be turned while a
+# map is open here, and the editor then covers the whole screen (the menu's
+# sidebar would take a sixth of it).
+var portrait := false
+var oy := 0.0 # where the stage's top is (under the phone's notch)
+var _turnable := false
+
+func _wants_portrait() -> bool:
+	if panels == null or not panels.touch_layout() or not is_inside_tree() or not is_visible_in_tree():
+		return false
+	var vs: Vector2 = get_viewport_rect().size
+	return vs.y > vs.x * 1.1
+
+# (top, bottom) of the screen that the notch and the home bar take, in the editor's pixels
+func _insets() -> Array:
+	var win: Vector2 = OS.window_size
+	var safe: Rect2 = OS.get_window_safe_area()
+	if win.y <= 0 or safe.size.y <= 0 or rect_size.y <= 0:
+		return [0.0, 0.0]
+	var k: float = rect_size.y / win.y
+	return [clamp(safe.position.y * k, 0.0, rect_size.y * 0.12), clamp((win.y - safe.end.y) * k, 0.0, rect_size.y * 0.08)]
+
+func _check_portrait():
+	var want := _wants_portrait()
+	if want != is_set_as_toplevel():
+		set_as_toplevel(want)
+		anchor_left = 0
+		anchor_top = 0
+		anchor_right = 1
+		anchor_bottom = 1
+		margin_left = 0
+		margin_top = 0
+		margin_right = 0
+		margin_bottom = 0
+		if want:
+			rect_position = Vector2()
+			rect_size = get_viewport_rect().size
+	elif want and rect_size != get_viewport_rect().size:
+		rect_position = Vector2()
+		rect_size = get_viewport_rect().size
+	_layout()
+
+# the phone may turn while a map is open in the editor, and not otherwise
+func _set_turnable(on: bool):
+	if on == _turnable or panels == null or not panels.touch_layout():
+		return
+	_turnable = on
+	OS.screen_orientation = OS.SCREEN_ORIENTATION_SENSOR if on else OS.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+	if OS.has_feature("iOS"):
+		# (an iPhone only looks at which ways it may turn when it is told to)
+		load("res://scripts/IosNative.gd").orient(not on)
+	if not on and is_set_as_toplevel():
+		_check_portrait()
+
+func _notification(what):
+	if what == NOTIFICATION_VISIBILITY_CHANGED and is_inside_tree():
+		_set_turnable(is_visible_in_tree())
+		call_deferred("_check_portrait")
 
 func _layout():
 	if rect_size.x <= 0 or rect_size.y <= 0:
 		return
-	wd = rect_size.x / W0
-	hd = rect_size.y / H0
-	TRACK = stage_rect(0, 0, 1920, 86)
+	portrait = panels != null and panels.touch_layout() and is_set_as_toplevel() and rect_size.y > rect_size.x * 1.1
+	oy = 0.0
 	var size := 300.0 * clamp(float(s.gridZoom) / 100.0, 0.5, 2.0)
-	if panels and panels.touch_layout():
-		# (phones: a track and a grid for fingers, SSQEPanels T_*)
-		TRACK = stage_rect(0, 0, 1920, panels.T_TRACK_H)
-		size = panels.T_GRID
-	GRID = stage_rect(960 - size / 2, 540 - size / 2, size, size, "")
+	if portrait:
+		var ins := _insets()
+		wd = rect_size.x / panels.P_W
+		hd = (rect_size.y - ins[0] - ins[1]) / panels.P_H
+		oy = ins[0]
+		TRACK = stage_rect(0, panels.P_TRACK_Y, panels.P_W, panels.P_TRACK_H)
+		size = panels.P_GRID
+		GRID = stage_rect(panels.P_W / 2 - size / 2, panels.P_GRID_Y, size, size, "")
+	else:
+		wd = rect_size.x / W0
+		hd = rect_size.y / H0
+		TRACK = stage_rect(0, 0, 1920, 86)
+		if panels and panels.touch_layout():
+			# (phones: a track and a grid for fingers, SSQEPanels T_*)
+			TRACK = stage_rect(0, 0, 1920, panels.T_TRACK_H)
+			size = panels.T_GRID
+		GRID = stage_rect(960 - size / 2, 540 - size / 2, size, size, "")
 	if panels:
 		panels.layout()
 	if track:
@@ -376,13 +480,14 @@ func music_offset() -> float:
 func tempo() -> float:
 	return map.tempo() if map else 1.0
 
+# (while playing, the song goes on at the new speed from where it is. It was
+# stopped and started again in the same frame: Godot then kept it stopped,
+# which looked like the song's end, and the editor jumped there)
 func set_tempo_slider(v: float):
 	if map == null:
 		return
-	var was := playing
-	var t := current_time()
-	if was:
-		pause_music()
+	if playing:
+		set_current_time(clamp(_media_pos() * 1000.0 + music_offset(), 0, total_time()))
 	map.tempo_slider = v
 	var tp := tempo()
 	music.pitch_scale = tp
@@ -390,9 +495,8 @@ func set_tempo_slider(v: float):
 	if ps is AudioEffectPitchShift:
 		ps.pitch_scale = 1.0 / tp
 	AudioServer.set_bus_effect_enabled(_music_bus, 0, abs(tp - 1.0) > 0.001)
-	if was:
-		set_current_time(t)
-		play_music()
+	if playing:
+		_clock = null # (the steady clock starts again at the new speed)
 
 # Where the song is. The playback position only moves when the audio thread
 # mixes the next piece, so the time since then is added. That time is worked
@@ -520,14 +624,23 @@ func _process(delta):
 	if map == null or not is_visible_in_tree():
 		return
 	if playing:
-		set_current_time(clamp(_media_pos() * 1000.0 + music_offset(), 0, total_time()))
-		if not music.playing and not _ended:
+		var at_s: float = (current_time() - music_offset()) / 1000.0 # (where it was last frame)
+		if not music.playing and not _ended and at_s < song_length - 0.5 and _lost < 5:
+			# (stopped short of the end: a stop and a start in the same frame,
+			# which Godot leaves stopped. Again from where it was, not the end)
+			_lost += 1
+			_clock = null
+			music.play(clamp(at_s, 0.0, song_length))
+		elif not music.playing and not _ended:
 			# MusicPlayer.OnEnded
 			_ended = true
 			playing = false
 			_clock = null
 			set_current_time(total_time())
 			_pos = song_length
+		else:
+			_lost = 0
+			set_current_time(clamp(_media_pos() * 1000.0 + music_offset(), 0, total_time()))
 	_update_modifiers()
 	_touch_step()
 	grid_pre_render()
@@ -579,12 +692,16 @@ func _play_sounds():
 		var items: Array = map.notes.items
 		# the last note at or before now
 		var i := last_at_or_before(items, t - sfx_offset)
+		# (ghost notes make no sound: in the game they're never hit)
+		while i >= 0 and items[i].ghost:
+			i -= 1
 		if i >= 0:
 			to_play = items[i]
 			var last_ms: float = last_played_object.ms if last_played_object else -1.0
 			var j := i
 			while j >= 0 and items[j].ms > last_ms and polyphony < 16:
-				polyphony += 1
+				if not items[j].ghost:
+					polyphony += 1
 				j -= 1
 	elif map.render_mode == RM.SPECIAL:
 		for o in map.special_objects.items:
@@ -622,6 +739,7 @@ func _input(ev):
 		mouse = get_local_mouse_position()
 		grid_mouse_move(mouse)
 		track_mouse_move(mouse)
+		grid_box_update()
 		return
 	if not (ev is InputEventKey) or not ev.pressed:
 		return
@@ -736,12 +854,19 @@ func _gui_input(ev):
 				mouse_right = true
 				map.selected_point = null
 				if not TRACK.has_point(p):
-					map.clear_selected()
+					# (a right click clears the selection; dragged, it's a box
+					# that selects the notes on the grid in it. Ctrl: adds to it)
+					if not key_ctrl:
+						map.clear_selected()
+					if render_notes():
+						grid_box_start(p)
 				else:
 					track_mouse_down_right(p)
 			else:
 				mouse_right = false
 				selecting = false
+				if typeof(grid_box_from) != TYPE_NIL:
+					grid_box_end()
 			accept_event()
 		elif ev.pressed and (ev.button_index == BUTTON_WHEEL_UP or ev.button_index == BUTTON_WHEEL_DOWN):
 			on_wheel(1 if ev.button_index == BUTTON_WHEEL_UP else -1)
@@ -883,7 +1008,7 @@ func copy_objects(objects: Array):
 	if all_notes and not objects.empty():
 		var nl := []
 		for n in objects:
-			nl.append([n.x, n.y, n.ms, 1 if n.enable_easing else 0, n.style, n.direction])
+			nl.append([n.x, n.y, n.ms, 1 if n.enable_easing else 0, n.style, n.direction, 1 if n.ghost else 0, n.nsv])
 		Directory.new().make_dir_recursive(Globals.p("user://editor"))
 		var f := File.new()
 		if f.open(Globals.p(CLIPBOARD_PATH), File.WRITE) == OK:
@@ -902,7 +1027,13 @@ func copied_objects() -> Array:
 		var out := []
 		for n in stored.notes:
 			if n is Array and n.size() >= 3:
-				out.append(SSQEMap.note(float(n[0]), float(n[1]), int(n[2]), n.size() > 3 and int(n[3]) == 1, int(n[4]) if n.size() > 4 else 0, int(n[5]) if n.size() > 5 else 0))
+				var pn = SSQEMap.note(float(n[0]), float(n[1]), int(n[2]), n.size() > 3 and int(n[3]) == 1, int(n[4]) if n.size() > 4 else 0, int(n[5]) if n.size() > 5 else 0)
+				if n.size() > 6 and int(n[6]) == 1:
+					pn.ghost = true
+					pn.play_hitsound = false
+				if n.size() > 7 and (n[7] is float or n[7] is int):
+					pn.nsv = clamp(float(n[7]), SSQEMap.NOTE_SV_MIN, SSQEMap.NOTE_SV_MAX)
+				out.append(pn)
 		return out
 	var res := []
 	if typeof(_clipboard) == TYPE_DICTIONARY:
@@ -980,6 +1111,22 @@ func rotate_notes(deg: float):
 
 func scale_notes(scale: float):
 	map.notes.edit("SCALE %s%%" % SSQEMap.fmt(scale), null, SSQEMap, "scale_note", [scale, bool(s.clampSR)])
+
+# the selected notes stretched (over 100%) or squeezed (under) in time; the
+# first of them stays where it is
+func scale_notes_time(scale: float):
+	var sel: Array = map.notes.selected
+	if sel.size() < 2:
+		toast("SELECT 2 OR MORE NOTES TO SCALE IN TIME")
+		return
+	if scale <= 0:
+		toast("SCALE IN TIME NEEDS A PERCENT OVER 0")
+		return
+	var anchor: int = sel[0].ms
+	for n in sel:
+		if n.ms < anchor:
+			anchor = n.ms
+	map.notes.edit("SCALE TIME %s%%" % SSQEMap.fmt(scale), null, SSQEMap, "scale_note_time", [anchor, scale / 100.0])
 
 func store_nodes():
 	var nodes: Array = map.notes.selected.duplicate()
@@ -1066,7 +1213,7 @@ func grid_mouse_move(m: Vector2):
 	if placing and not playing:
 		if typeof(last_placed_pos) == TYPE_NIL or hover != last_placed_pos:
 			var ms := closest_beat(current_time())
-			map.notes.add_objects("ADD NOTE", SSQEMap.note(hover.x, hover.y, ms if ms >= 0 else int(current_time())))
+			map.notes.add_objects("ADD NOTE", new_note(hover.x, hover.y, ms if ms >= 0 else int(current_time())))
 			if s.autoAdvance:
 				advance()
 			last_placed_pos = hover
@@ -1100,11 +1247,16 @@ func grid_mouse_down_left_global(_p: Vector2):
 		if not render_notes() or typeof(hovering_cell) == TYPE_NIL:
 			return
 		var ms := closest_beat(current_time())
-		map.notes.add_objects("ADD NOTE", SSQEMap.note(hovering_cell.x, hovering_cell.y, ms if ms >= 0 else int(current_time())))
+		map.notes.add_objects("ADD NOTE", new_note(hovering_cell.x, hovering_cell.y, ms if ms >= 0 else int(current_time())))
 		if s.autoAdvance and not playing:
 			advance()
 		last_placed_pos = hovering_cell
 		placing = true
+	elif hovering_xy == null and mode == "select" and render_notes():
+		# (the Select tool on empty space: a box, as with the right button)
+		if not key_ctrl:
+			map.clear_selected()
+		grid_box_start(_p)
 	elif hovering_xy != null:
 		var hovering = hovering_xy
 		var selected := []
@@ -1135,6 +1287,8 @@ func grid_mouse_down_left_global(_p: Vector2):
 func grid_mouse_up_left_global(_p: Vector2):
 	placing = false
 	last_placed_pos = null
+	if typeof(grid_box_from) != TYPE_NIL:
+		grid_box_end()
 	if not dragging_xy.empty():
 		var dx: float = dragging_xy[0].x - drag_cell_start.x
 		var dy: float = dragging_xy[0].y - drag_cell_start.y
@@ -1146,6 +1300,34 @@ func grid_mouse_up_left_global(_p: Vector2):
 			list.edit("MOVE NOTE[S]" if list == map.notes else "MOVE OBJECT[S]", null, self, "_move_xy", [dx, dy])
 		dragging_xy = []
 
+# A box dragged over the grid (the right button, or the left with the Select
+# tool from empty space) selects the notes drawn on the grid inside it, as you
+# drag. With Ctrl held when it starts, they're added to what was selected.
+var grid_box_from = null # (where it started, in this control; null: none)
+var _grid_box_keep := []
+
+func grid_box_start(p: Vector2):
+	grid_box_from = p
+	_grid_box_keep = map.notes.selected.duplicate() if key_ctrl else []
+
+func grid_box_update():
+	if typeof(grid_box_from) == TYPE_NIL or grid == null or map == null:
+		return
+	if grid_box_from.distance_to(mouse) < 4:
+		return # (a click, not a drag)
+	var off: Vector2 = grid.rect_position
+	var box := Rect2(grid_box_from - off, Vector2()).expand(mouse - off)
+	var sel: Array = _grid_box_keep.duplicate()
+	for pr in grid.pick_rects:
+		if box.intersects(pr[1]) and not pr[0] in sel:
+			sel.append(pr[0])
+	map.notes.set_selected(sel)
+
+func grid_box_end():
+	grid_box_update()
+	grid_box_from = null
+	_grid_box_keep = []
+
 func _move_xy(n, dx: float, dy: float):
 	if n.is_xy:
 		n.x += dx
@@ -1155,6 +1337,47 @@ func _set_xy(n, x: float, y: float):
 	n.x = x
 	n.y = y
 
+# A note placed now: a ghost note while PATTERNS > GHOST NOTES is on (Chromia)
+var ghost_placing := false
+func new_note(x: float, y: float, ms: int):
+	var n = SSQEMap.note(x, y, ms)
+	if ghost_placing:
+		n.ghost = true
+		n.play_hitsound = false
+	return n
+
+# PATTERNS > MAKE GHOST / REAL: the selected notes all become ghost notes, or
+# (when they all are already) real notes again
+func toggle_selected_ghost():
+	var sel: Array = map.notes.selected
+	if sel.empty():
+		toast("SELECT NOTES FIRST", "warn")
+		return
+	var all_ghost := true
+	for n in sel:
+		if not n.ghost:
+			all_ghost = false
+			break
+	map.notes.edit("GHOST NOTE[S]" if not all_ghost else "REAL NOTE[S]", null, self, "_set_ghost", [not all_ghost])
+	toast(("%d GHOST NOTE%s" if not all_ghost else "%d REAL NOTE%s") % [sel.size(), "" if sel.size() == 1 else "S"])
+
+# Extra Objects > Note SV: the selected notes' own SV (1: as the map's)
+func set_selected_note_sv(speed: float):
+	var sel: Array = map.notes.selected
+	if sel.empty():
+		toast("SELECT NOTES FIRST", "warn")
+		return
+	speed = clamp(stepify(speed, 0.001), SSQEMap.NOTE_SV_MIN, SSQEMap.NOTE_SV_MAX)
+	map.notes.edit("NOTE SV", null, self, "_set_note_sv", [speed])
+	toast("%d NOTE%s AT %sx" % [sel.size(), "" if sel.size() == 1 else "S", str(speed)])
+
+func _set_note_sv(n, speed: float):
+	n.nsv = speed
+
+func _set_ghost(n, on: bool):
+	n.ghost = on
+	n.play_hitsound = not on
+
 # GuiGrid.KeybindUsed
 func grid_key(x: int, y: int):
 	var ms: int = min(closest_beat(current_time()), int(total_time()))
@@ -1162,7 +1385,7 @@ func grid_key(x: int, y: int):
 		ms = int(current_time())
 	if render_notes():
 		if not s.moveOnGridKey or map.notes.selected.empty():
-			map.notes.add_objects("ADD NOTE", SSQEMap.note(x, y, ms))
+			map.notes.add_objects("ADD NOTE", new_note(x, y, ms))
 			if s.moveOnGridKey:
 				map.notes.clear_selected()
 		else:
@@ -1172,6 +1395,10 @@ func grid_key(x: int, y: int):
 		var o = object_for_key(map.object_mode, x, y)
 		if o == null:
 			return
+		if o.id == SSQEMap.OBJ_SV and panels:
+			panels.fill_sv(o)
+		elif o.id == SSQEMap.OBJ_ARROW and panels:
+			panels.fill_arrow(o, x, y)
 		o.ms = ms
 		map.special_objects.add_objects("ADD " + o.name.to_upper(), o)
 	else:
@@ -1187,6 +1414,8 @@ static func object_for_key(mode: int, x: int, y: int):
 				return SSQEMap.beat(0)
 		SSQEMap.OBJ_MINE:
 			return SSQEMap.mine(x, y, 0)
+		SSQEMap.OBJ_GHOST:
+			return null # (ghost notes are notes: PATTERNS > GHOST NOTES)
 		SSQEMap.OBJ_GLIDE:
 			if x == 1 and y == 2:
 				return SSQEMap.glide(0, 0)
@@ -1199,6 +1428,11 @@ static func object_for_key(mode: int, x: int, y: int):
 		SSQEMap.OBJ_FEVER:
 			if x == 1 and y == 1:
 				return SSQEMap.fever(0, 0)
+		SSQEMap.OBJ_SV:
+			if x == 1 and y == 1:
+				return SSQEMap.sv(0, 1.0)
+		SSQEMap.OBJ_ARROW:
+			return SSQEMap.arrow(0, {}) # (every key: SSQEPanels.fill_arrow points it)
 	return null
 
 static func object_key_exists(mode: int, x: int, y: int) -> bool:
@@ -1217,7 +1451,7 @@ func grid_pre_render():
 					break
 			if not exists:
 				var p := mouse_to_grid(mouse)
-				map.notes.add_objects("ADD NOTE", SSQEMap.note(p.x, p.y, ms))
+				map.notes.add_objects("ADD NOTE", new_note(p.x, p.y, ms))
 
 # ================================================================== track (GuiTrack.cs)
 

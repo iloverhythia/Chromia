@@ -52,6 +52,9 @@ signal presence_support_changed(supported)
 signal watchers_changed(count, names)
 # map editor collab (scripts/editor/ssqe/SSQECollab.gd): every collab_* message from the server
 signal collab_event(msg)
+signal vdeafen_event(msg) # auto deafen's answers (game/AutoDeafen.gd, the server's voicedeafen.js)
+signal dungeon_event(msg) # (the secret's other players: scripts/siamese/SdNet.gd)
+signal steal_event(msg) # (Steal a Map: scripts/stealmap/SmGame.gd)
 # banned from chat (the server says so on connect and when it changes): chat boxes go grey (ChatBan.gd)
 signal chat_ban_changed(banned)
 var chat_banned := false
@@ -84,6 +87,7 @@ var lobby_active: bool = false
 var lobby_code: String = ""
 var player_name: String = "Player"
 var collab_supported := false # the server can relay the map editor's collab (server_hello)
+var collab_maps_supported := false # the server keeps shared maps (collabmaps.js; server_hello)
 var replay_vr_supported := false # the server takes replays with VR head / hands (server_hello)
 var replay_vr_hand_supported := false # ... and which hands they had (Replay.gd "CVRH")
 var local_peer_id: int = -1
@@ -112,6 +116,7 @@ var _admin_key: String = ""
 # "announce", ... The admin tools show when there's any; the server checks
 # each action again. (The old admin key isn't used any more.)
 var my_perms: Array = []
+var game_admin := false # (Siamese Dungeon's cheats without being staff: the server's players.js gameAdmin)
 func has_perm(p: String) -> bool:
 	return my_perms.has(p)
 
@@ -230,6 +235,8 @@ func _process(_delta):
 		if _announcement_fade_timer <= 0:
 			_announcement_canvas.visible = false
 
+	if Rhythia.in_map and not _was_in_map and _online_subscribed and _solo_song():
+		_drop_online_list()
 	if _was_in_map and not Rhythia.in_map and not _pending_announcement.empty():
 		_show_announcement_banner(_pending_announcement.text, _pending_announcement.from_name)
 		_pending_announcement = {}
@@ -385,10 +392,26 @@ func send_chat_message(text: String):
 
 # the map editor's collab: to the server (collab_invite / collab_reply / collab_send / collab_leave)
 func collab_send(payload: Dictionary):
-	if String(payload.get("type", "")) == "collab_invite" and _offline_says("Collab"):
+	if String(payload.get("type", "")) in ["collab_invite", "cmap_invite", "cmap_open", "cmap_new"] and _offline_says("Collab"):
 		return
 	payload["client_id"] = Rhythia.cid
 	_ensure_connected_then_send(payload)
+
+# auto deafen (game/AutoDeafen.gd): vdeafen_config / vdeafen_token / vdeafen_bot
+func vdeafen_send(payload: Dictionary):
+	payload["client_id"] = Rhythia.cid
+	_ensure_connected_then_send(payload)
+
+# Siamese Dungeon's other players (SdNet.gd). first: the message that walks
+# you in, which may have to make the connection; the rest only go out on one.
+func dungeon_send(payload: Dictionary, first: bool = false):
+	if Rhythia.offline_mode:
+		return
+	if first:
+		payload["client_id"] = Rhythia.cid
+		_ensure_connected_then_send(payload)
+	elif _connected():
+		_send(payload)
 
 func send_global_chat_message(text: String):
 	text = text.strip_edges()
@@ -831,11 +854,25 @@ func _on_conn_error():
 	if was_joining:
 		emit_signal("lobby_state_changed") # the lobby panel kept saying "Connecting..."
 
+# what the server's messages cost in the frame they came in: [types, bytes,
+# microseconds, the frame]. A song's stutter line says so when a slow frame
+# had one (HitchLog.gd).
+var last_msg := ["", 0, 0, -1]
+
 func _on_data():
 	var pkt = _client.get_peer(1).get_packet()
+	var t0 := OS.get_ticks_usec()
 	var parsed = JSON.parse(pkt.get_string_from_utf8())
 	if parsed.error == OK and parsed.result is Dictionary:
 		_handle_message(parsed.result)
+		var frame := Engine.get_frames_drawn()
+		var kind: String = Globals.s(parsed.result.get("type", "?"))
+		if last_msg[3] == frame:
+			last_msg[0] = String(last_msg[0]) + "+" + kind
+			last_msg[1] = int(last_msg[1]) + pkt.size()
+			last_msg[2] = int(last_msg[2]) + int(OS.get_ticks_usec() - t0)
+		else:
+			last_msg = [kind, pkt.size(), int(OS.get_ticks_usec() - t0), frame]
 
 func _send(payload: Dictionary) -> int:
 	if not payload.has("version"):
@@ -866,12 +903,20 @@ func _collect_current_mods() -> Dictionary:
 		"true_flashlight": Rhythia.mod_true_flashlight,
 		"reverse": Rhythia.mod_reverse,
 		"blox_saber": Rhythia.mod_blox_saber,
+		"drunk": Rhythia.mod_drunk,
+		"rotate_right": Rhythia.mod_rotate_right,
+		"rotate_left": Rhythia.mod_rotate_left,
+		"flip_right": Rhythia.mod_flip_right,
+		"flip_left": Rhythia.mod_flip_left,
 		"mod_360": Rhythia.mod_360,
 		"mod_360_speed": Rhythia.mod_360_speed,
 		"mod_360_shuffle": Rhythia.mod_360 and Rhythia.mod_360_shuffle,
 		"strobe": Rhythia.mod_strobe,
 		"start_offset": Rhythia.start_offset,
 		"spin": bool(Rhythia.cam_unlock), # (a setting, not a mod: only spectators use it, see _apply_watch_spin)
+		# (the host's hit window: co-op plays with it, coop_hitwindow. Never applied as a setting)
+		"hitwindow_ms": float(Rhythia.hitwindow_ms),
+		"speed_hitwindow": bool(Rhythia.speed_hitwindow),
 	}
 
 func set_lobby_mods(mods: Dictionary):
@@ -924,6 +969,11 @@ func _apply_mods_locally(mods: Dictionary, force: bool = false):
 	Rhythia.mod_true_flashlight = mods.get("true_flashlight", Rhythia.mod_true_flashlight if not mods.has("flashlight") else false)
 	Rhythia.mod_reverse = mods.get("reverse", Rhythia.mod_reverse)
 	Rhythia.mod_blox_saber = mods.get("blox_saber", false)
+	Rhythia.mod_drunk = mods.get("drunk", false)
+	Rhythia.mod_rotate_right = mods.get("rotate_right", false)
+	Rhythia.mod_rotate_left = mods.get("rotate_left", false)
+	Rhythia.mod_flip_right = mods.get("flip_right", false)
+	Rhythia.mod_flip_left = mods.get("flip_left", false)
 	Rhythia.mod_360 = mods.get("mod_360", Rhythia.mod_360)
 	Rhythia.mod_360_speed = mods.get("mod_360_speed", Rhythia.mod_360_speed)
 	Rhythia.mod_360_shuffle = mods.get("mod_360_shuffle", false) and Rhythia.mod_360 # (after mod_360)
@@ -1974,9 +2024,10 @@ func publish_map_to_server(song_id: String):
 # was ranked (ranked again after its notes changed, or the server already had
 # another copy). Everyone then gets that file, passes on it don't count, and
 # "Get the ranked version" downloads the same wrong file. The server keeps a
-# list of those (a game that finds one tells it: report_ranked_file_mismatch);
-# a ranker's game asks for the list when it starts and after ranking, and
-# publishes its own copy of each one whose notes are the ranked ones.
+# list of those (it reads its files' notes itself, and a game that finds one
+# tells it: report_ranked_file_mismatch). Every game asks for the list when it
+# starts (a ranker's after ranking too) and publishes its own copy of each one
+# whose notes are the ranked ones; the server checks the notes before taking it.
 var _stale_only_asked := false
 var _stale_asked_once := false
 
@@ -2261,8 +2312,17 @@ func _apply_discord_name(dn: String):
 	Rhythia.emit_signal("discord_login_changed")
 
 func _handle_message(msg: Dictionary):
-	if Globals.s(msg.get("type", "")).begins_with("collab_"):
+	if Globals.s(msg.get("type", "")).begins_with("collab_") or Globals.s(msg.get("type", "")).begins_with("cmap_"):
 		emit_signal("collab_event", msg) # (the map editor's collab handles these)
+		return
+	if Globals.s(msg.get("type", "")).begins_with("sd_"):
+		emit_signal("dungeon_event", msg)
+		return
+	if Globals.s(msg.get("type", "")).begins_with("vdeafen_"):
+		emit_signal("vdeafen_event", msg)
+		return
+	if Globals.s(msg.get("type", "")).begins_with("sm_"):
+		emit_signal("steal_event", msg)
 		return
 	match Globals.s(msg.get("type", "")):
 		"auth_ok", "display_name_changed":
@@ -2273,6 +2333,8 @@ func _handle_message(msg: Dictionary):
 				Rhythia.set_site_tester(bool(msg.get("tester"))) # (a tester on the website: test builds)
 			if msg.has("perms"):
 				_set_perms(msg.get("perms"))
+			if msg.has("game_admin"):
+				game_admin = bool(msg.get("game_admin"))
 			if msg.get("player_number") != null:
 				my_player_number = int(msg.get("player_number")) # (the Profile page falls back to it)
 			_apply_server_name(msg)
@@ -2468,6 +2530,7 @@ func _handle_message(msg: Dictionary):
 			var feats = msg.get("features", [])
 			_set_presence_supported(1 if (feats is Array and feats.has("presence")) else 0)
 			collab_supported = feats is Array and feats.has("collab")
+			collab_maps_supported = feats is Array and feats.has("collab_maps")
 			replay_vr_supported = feats is Array and feats.has("replay_vr")
 			replay_vr_hand_supported = feats is Array and feats.has("replay_vr_hand")
 			translate_supported = feats is Array and feats.has("translate")
@@ -2488,6 +2551,8 @@ func _handle_message(msg: Dictionary):
 		"online_players":
 			var lst = msg.get("players", [])
 			online_players = lst if lst is Array else []
+			if _solo_song():
+				_drop_online_list() # (see there)
 			# (a list without "you" doesn't make you nobody: the number is kept)
 			if msg.get("you") != null and int(msg.get("you")) > 0:
 				my_player_number = int(msg.get("you"))
@@ -2668,6 +2733,8 @@ func _handle_message(msg: Dictionary):
 				Globals.notify(Globals.NOTIFY_SUCCEED, "Invited %s to your lobby." % Globals.s(msg.get("name", "them")), "Lobby invite")
 			else:
 				Globals.notify(Globals.NOTIFY_WARN, Globals.s(msg.get("reason", "Couldn't invite them.")), "Lobby invite")
+		"game_admin":
+			game_admin = bool(msg.get("on", false)) # (an owner gave or took it: at once)
 		"ranker_status":
 			if msg.has("staff"):
 				i_am_staff = bool(msg.get("staff"))
@@ -2676,8 +2743,11 @@ func _handle_message(msg: Dictionary):
 				Rhythia.set_site_tester(bool(msg.get("tester")))
 			if msg.has("perms"):
 				_set_perms(msg.get("perms"))
+			if msg.has("game_admin"):
+				game_admin = bool(msg.get("game_admin"))
 			emit_signal("ranker_status_received", bool(msg.get("is_ranker", false)))
-			if bool(msg.get("is_ranker", false)) and not _stale_asked_once:
+			# (every game, not just a ranker's: whoever has the ranked version fixes it)
+			if not _stale_asked_once:
 				_stale_asked_once = true
 				ask_stale_ranked()
 		"map_rank_info":
@@ -2833,17 +2903,58 @@ const COOP_MODE_NAMES := {"any": "Any note", "alternate": "Take turns", "sides":
 func coop_on() -> bool:
 	return lobby_active and bool(lobby_state.get("coop", false))
 
+# Co-op: everyone plays with the host's hit window (55 or 58 ms; anything else
+# or none from an older host: 55), scaled with speed if the host's is.
+# -> [ms, scaled with speed]. NoteManager uses it for the round; your own
+# setting isn't changed.
+func coop_hitwindow() -> Array:
+	var m = lobby_state.get("mods", {})
+	var hw := 55.0
+	var with_speed := true
+	if m is Dictionary:
+		var v = m.get("hitwindow_ms", 55.0)
+		if (v is float or v is int) and is_equal_approx(float(v), 58.0):
+			hw = 58.0
+		with_speed = bool(m.get("speed_hitwindow", true))
+	return [hw, with_speed]
+
 func coop_mode() -> String:
 	var m := String(lobby_state.get("coop_mode", "any"))
 	return m if m in COOP_MODES else "any"
 
-# 0 for the first player (the lower peer id), 1 for the other
-func coop_slot() -> int:
+# the players' peer ids in order: a player's slot is their place in it (0 first)
+func _coop_peers() -> Array:
+	var ids := []
 	for p in players:
 		var pid := int(p.get("peer_id", -1))
-		if pid != local_peer_id and pid >= 0 and pid < local_peer_id:
-			return 1
-	return 0
+		if pid >= 0:
+			ids.append(pid)
+	ids.sort()
+	return ids
+
+func coop_slot() -> int:
+	return coop_slot_of(local_peer_id)
+
+func coop_slot_of(peer_id: int) -> int:
+	var i: int = _coop_peers().find(peer_id)
+	return i if i >= 0 else 0
+
+func coop_count() -> int:
+	return _coop_peers().size()
+
+func coop_peer_name(peer_id: int) -> String:
+	for p in players:
+		if int(p.get("peer_id", -1)) == peer_id:
+			return Globals.s(p.get("name", "Player"))
+	return "Player"
+
+# how often the others' cursors come in a co-op round (the server's
+# lobbies.js coopGapMs): every update up to 4 players, then less often
+func coop_gap_ms() -> int:
+	var n := coop_count()
+	if n <= 4:
+		return 0
+	return int(min(500.0, round(33.0 * n / 4.0)))
 
 func coop_partner_name() -> String:
 	for p in players:
@@ -3105,6 +3216,25 @@ func _check_follow(list: Array):
 		Globals.notify(Globals.NOTIFY_INFO, "%s is playing again: watching." % Globals.s(p.get("name", "They")), "Spectating")
 		spectate_player(follow_number)
 		return
+
+# Playing a map by yourself: the list of who's online isn't wanted, and it is
+# the server's biggest message (every player online, their card, frame and
+# song: tens of kilobytes on a busy evening, about once a second), read and
+# taken apart in the middle of the song's frames: a small stutter each time.
+# It kept coming for the rest of the session after you had watched or followed
+# someone, or started a song with the Spectate window open (nothing told the
+# server to stop). It is stopped when a song starts and whenever one arrives
+# in a song; the Spectate window asks for it again when it is opened.
+func _solo_song() -> bool:
+	return Rhythia.in_map and not lobby_active and not watch_mode and OS.get_ticks_msec() - _follow_ended_at > 8000
+
+func _drop_online_list():
+	if not _online_subscribed and not _connected():
+		return
+	_online_subscribed = false
+	follow_number = -1 # (you're playing yourself)
+	if _connected():
+		_send({"type": "unsubscribe_online"})
 
 func subscribe_online():
 	_online_subscribed = true

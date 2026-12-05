@@ -31,6 +31,8 @@ func _ready():
 		Rhythia.coop_now = false # (co-op only in a co-op lobby's round)
 	if Rhythia.has_meta("coop_half"):
 		Rhythia.remove_meta("coop_half") # (NoteManager sets it again in a co-op round)
+	if Rhythia.has_meta("coop_column"):
+		Rhythia.remove_meta("coop_column")
 	var spec = load("res://scripts/SpectateSettings.gd")
 	if spec.active() and (lm == null or not lm.spectate_load_pending()) and not (Rhythia.replaying and Rhythia.has_meta("board_replay")):
 		spec.restore()
@@ -171,7 +173,13 @@ func finish():
 		Rhythia.replay = Replay.new()
 
 	if Rhythia.replaying:
-		Rhythia.save_current_state()
+		# (a leaderboard replay switched to / from their settings with Tab starts
+		# again: the mods kept from before the first start stay the ones put back,
+		# not the replay's own: HUD.toggle_board_replay_view)
+		if Rhythia.has_meta("keep_prev_state"):
+			Rhythia.remove_meta("keep_prev_state")
+		else:
+			Rhythia.save_current_state()
 		Rhythia.replay.connect("progress", self, "progress")
 		Rhythia.replay.read_data(Rhythia.replay_path)
 		# a short replay (< 70 signals) finishes reading without yielding, so
