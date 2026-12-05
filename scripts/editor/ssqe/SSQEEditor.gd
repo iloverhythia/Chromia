@@ -729,6 +729,7 @@ func _input(ev):
 		mouse = get_local_mouse_position()
 		grid_mouse_move(mouse)
 		track_mouse_move(mouse)
+		grid_box_update()
 		return
 	if not (ev is InputEventKey) or not ev.pressed:
 		return
@@ -843,12 +844,19 @@ func _gui_input(ev):
 				mouse_right = true
 				map.selected_point = null
 				if not TRACK.has_point(p):
-					map.clear_selected()
+					# (a right click clears the selection; dragged, it's a box
+					# that selects the notes on the grid in it. Ctrl: adds to it)
+					if not key_ctrl:
+						map.clear_selected()
+					if render_notes():
+						grid_box_start(p)
 				else:
 					track_mouse_down_right(p)
 			else:
 				mouse_right = false
 				selecting = false
+				if typeof(grid_box_from) != TYPE_NIL:
+					grid_box_end()
 			accept_event()
 		elif ev.pressed and (ev.button_index == BUTTON_WHEEL_UP or ev.button_index == BUTTON_WHEEL_DOWN):
 			on_wheel(1 if ev.button_index == BUTTON_WHEEL_UP else -1)
@@ -1234,6 +1242,11 @@ func grid_mouse_down_left_global(_p: Vector2):
 			advance()
 		last_placed_pos = hovering_cell
 		placing = true
+	elif hovering_xy == null and mode == "select" and render_notes():
+		# (the Select tool on empty space: a box, as with the right button)
+		if not key_ctrl:
+			map.clear_selected()
+		grid_box_start(_p)
 	elif hovering_xy != null:
 		var hovering = hovering_xy
 		var selected := []
@@ -1264,6 +1277,8 @@ func grid_mouse_down_left_global(_p: Vector2):
 func grid_mouse_up_left_global(_p: Vector2):
 	placing = false
 	last_placed_pos = null
+	if typeof(grid_box_from) != TYPE_NIL:
+		grid_box_end()
 	if not dragging_xy.empty():
 		var dx: float = dragging_xy[0].x - drag_cell_start.x
 		var dy: float = dragging_xy[0].y - drag_cell_start.y
@@ -1274,6 +1289,34 @@ func grid_mouse_up_left_global(_p: Vector2):
 			var list = map.active_list()
 			list.edit("MOVE NOTE[S]" if list == map.notes else "MOVE OBJECT[S]", null, self, "_move_xy", [dx, dy])
 		dragging_xy = []
+
+# A box dragged over the grid (the right button, or the left with the Select
+# tool from empty space) selects the notes drawn on the grid inside it, as you
+# drag. With Ctrl held when it starts, they're added to what was selected.
+var grid_box_from = null # (where it started, in this control; null: none)
+var _grid_box_keep := []
+
+func grid_box_start(p: Vector2):
+	grid_box_from = p
+	_grid_box_keep = map.notes.selected.duplicate() if key_ctrl else []
+
+func grid_box_update():
+	if typeof(grid_box_from) == TYPE_NIL or grid == null or map == null:
+		return
+	if grid_box_from.distance_to(mouse) < 4:
+		return # (a click, not a drag)
+	var off: Vector2 = grid.rect_position
+	var box := Rect2(grid_box_from - off, Vector2()).expand(mouse - off)
+	var sel: Array = _grid_box_keep.duplicate()
+	for pr in grid.pick_rects:
+		if box.intersects(pr[1]) and not pr[0] in sel:
+			sel.append(pr[0])
+	map.notes.set_selected(sel)
+
+func grid_box_end():
+	grid_box_update()
+	grid_box_from = null
+	_grid_box_keep = []
 
 func _move_xy(n, dx: float, dy: float):
 	if n.is_xy:

@@ -12,6 +12,9 @@ const SSQESettings = preload("res://scripts/editor/ssqe/SSQESettings.gd")
 const RM = SSQEMap.RenderMode
 
 var ed
+# the notes drawn on the grid this frame and where: [[note, Rect2]] (the
+# editor's box selection picks from them: SSQEEditor.grid_box_update)
+var pick_rects := []
 var _bez_key := ""
 var _bez_pts := []
 var _sb := StyleBoxFlat.new()
@@ -192,6 +195,11 @@ func _draw():
 		drawn.append([n, i, x, y, size, progress])
 	if mode3d:
 		drawn.sort_custom(self, "_smaller_first")
+	pick_rects = []
+	if show_notes:
+		for d in drawn:
+			if d[5] > 0.0:
+				pick_rects.append([d[0], Rect2(d[2], d[3], d[4], d[4])])
 	for d in drawn:
 		var c = d[0].by_color if d[0].by_color != null else d[1]
 		var lw := max(1.0, 2.0 * d[4] / note_size) if mode3d else 2.0
@@ -267,6 +275,12 @@ func _draw():
 
 	# a Chromia map's lyrics, with their style, as the game shows them
 	_draw_lyric(G, t)
+
+	# the selection box being dragged (SSQEEditor.grid_box_start)
+	if typeof(ed.grid_box_from) != TYPE_NIL and ed.grid_box_from.distance_to(ed.mouse) >= 4:
+		var box := Rect2(ed.grid_box_from - rect_position, Vector2()).expand(ed.mouse - rect_position)
+		draw_rect(box, col(6, 0.15))
+		draw_rect(box, col(6, 0.9), false, 2)
 
 # ---- Chromia's lyrics on the grid (ChromiaMap.lyric_state, the game's Lyrics.gd)
 # Where the line is, its turn (tilts squash it), size, font, colors, outline,

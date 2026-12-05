@@ -67,3 +67,4 @@ in scripts/Savia.gd and empties this list.
 - Co-op: everyone plays with the host's hit window (55 or 58 ms, scaled with speed only if the host's is). Before, each player used their own, so someone with 58 ms or a speed-scaled window could hit notes the others couldn't.
 - Editor: the autoplay cursor skips ghost notes, and ghost notes make no hit sound in playback (in the game they're never hit).
 - Editor (Chromia maps): Extra Objects > Note SV gives single notes their own scroll speed. Select notes, set Speed (x), and only those notes come that much faster or slower (on top of the map's SV), still hit at their time. Ghost notes can have one too. The speed shows in the note's corner on the grid.
+- Editor: drag a box over the grid to select the notes in it: with the right mouse button, or the left one from empty space when the Select tool is on. Hold Ctrl to add to what's selected. A right click without dragging still clears the selection.
