@@ -65,3 +65,4 @@ in scripts/Savia.gd and empties this list.
 - The browser version is less laggy: on high-density screens (phones, laptops at 125-200%) it draws fewer pixels, it has no anti-aliasing, and Settings has Render Resolution there too. Add ?sharp=1 to the address to draw every pixel.
 - Settings > Auto deafen has a new window: an On/Off switch at the top, the filters under "When", and under "How" whether the Discord app and the Chromia bot are ready, with Connect Discord and Test. Esc or a click outside closes it.
 - Co-op: everyone plays with the host's hit window (55 or 58 ms, scaled with speed only if the host's is). Before, each player used their own, so someone with 58 ms or a speed-scaled window could hit notes the others couldn't.
+- Editor: the autoplay cursor skips ghost notes, and ghost notes make no hit sound in playback (in the game they're never hit).

@@ -682,12 +682,16 @@ func _play_sounds():
 		var items: Array = map.notes.items
 		# the last note at or before now
 		var i := last_at_or_before(items, t - sfx_offset)
+		# (ghost notes make no sound: in the game they're never hit)
+		while i >= 0 and items[i].ghost:
+			i -= 1
 		if i >= 0:
 			to_play = items[i]
 			var last_ms: float = last_played_object.ms if last_played_object else -1.0
 			var j := i
 			while j >= 0 and items[j].ms > last_ms and polyphony < 16:
-				polyphony += 1
+				if not items[j].ghost:
+					polyphony += 1
 				j -= 1
 	elif map.render_mode == RM.SPECIAL:
 		for o in map.special_objects.items:

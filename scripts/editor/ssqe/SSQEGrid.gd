@@ -455,9 +455,24 @@ func _draw_special(t: float, max_ms: float, ar: float, G: Rect2, cell: float, m:
 					tri.append(ctr + Vector2(cos(a) * rr, oy + sin(a) * rr).rotated(ang))
 				draw_polyline(tri, cc2, 8, true)
 
-# the autoplay cursor
+# the autoplay cursor (real notes only: a ghost note is never hit, so the
+# cursor doesn't go to it. low: the first note in view, in map.notes.items)
 func _draw_autoplay(low: int, t: float, G: Rect2, cell: float):
-	var notes: Array = ed.map.notes.items
+	var all: Array = ed.map.notes.items
+	# (the two real notes before low and three from it, in time order)
+	var before := []
+	var k := low - 1
+	while k >= 0 and before.size() < 2:
+		if not all[k].ghost:
+			before.push_front(all[k])
+		k -= 1
+	var notes: Array = before.duplicate()
+	k = low
+	while k < all.size() and notes.size() < before.size() + 3:
+		if not all[k].ghost:
+			notes.append(all[k])
+		k += 1
+	low = before.size()
 	var def := Vector3(1, 1, 0) # x, y, ms
 	var index := int(max(0, low - 1))
 	var last_far := _xyms(notes[index - 1]) if index > 0 and index < notes.size() else def
