@@ -568,9 +568,9 @@ func build():
 	# Chromia's ghost notes: notes that look real in the game but are never
 	# judged or counted. Placed like notes while this is on; the selected
 	# notes made ghosts (or real again)
-	ghost_button = _btn(X + 220, Y + 560, 155, 40, "GHOST NOTES: OFF", 24, "_toggle_ghost_placing", [], g)
+	ghost_button = _btn(X + 220, Y + 622, 140, 36, "GHOST NOTES: OFF", 19, "_toggle_ghost_placing", [], g)
 	_chromia_nodes.append(items[-1].node)
-	_btn(X + 385, Y + 560, 155, 40, "MAKE GHOST / REAL", 22, "_toggle_selected_ghost", [], g)
+	_btn(X + 220, Y + 664, 140, 36, "MAKE GHOST / REAL", 19, "_toggle_selected_ghost", [], g)
 	_chromia_nodes.append(items[-1].node)
 	_label(X + 0, Y + 80, 175, 30, "Rotate by Degrees:", 30, g, false)
 	_label(X + 0, Y + 160, 100, 30, "Scale by Percent:", 30, g, false)
