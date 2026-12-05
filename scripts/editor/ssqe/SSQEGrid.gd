@@ -311,7 +311,7 @@ var _arr := [] # [[ms, every part, the object]]
 var _arr_shapes := []
 
 func _arrows_now() -> Array:
-	var key := "%d|%d" % [ed.map.version, ed.map.special_objects.items.size()]
+	var key := "%d|%d|%s" % [ed.map.version, ed.map.special_objects.items.size(), ed.drag_key()]
 	if key != _arr_key:
 		_arr_key = key
 		_arr = []

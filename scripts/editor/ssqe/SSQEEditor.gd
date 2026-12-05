@@ -281,7 +281,7 @@ var sv_top := 2.0
 func sv_curve():
 	if map == null:
 		return null
-	var key := "%d|%d" % [map.version, map.special_objects.items.size()]
+	var key := "%d|%d|%s" % [map.version, map.special_objects.items.size(), drag_key()]
 	if key == _svc_key:
 		return _svc
 	_svc_key = key
@@ -293,6 +293,16 @@ func sv_curve():
 			sv_top = max(sv_top, float(o.mult))
 	_svc = load("res://scripts/content/SvCurve.gd").new(pts) if not pts.empty() else null
 	return _svc
+
+# what is being dragged on the track right now (an object's duration, or
+# objects moved), "" for nothing: the SV's speed line and the grid follow the
+# drag at once instead of only when it's let go (an edit is made then)
+func drag_key() -> String:
+	if dragging_duration != null:
+		return "d%d:%d" % [dragging_duration.ms, dragging_duration.duration]
+	if not dragging_objects.empty() and dragging_objects[0].id != 1:
+		return "m%d" % (dragging_objects[0].ms - dragging_objects[0].drag_start_ms)
+	return ""
 
 func on_map_changed():
 	map.changed()
