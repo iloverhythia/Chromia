@@ -24,6 +24,7 @@ var _shown := ""
 var _fonts := {} # "font|weight|outline" -> DynamicFont
 var _font_key := ""
 var _look := "" # (what was last set from the style: set again only when it changes)
+var _leave: Label3D = null # (a line going away while the next comes: lyric_state's leaving)
 
 # added by the note spawner when the song's map has lyrics
 static func attach(spawn_node: Spatial):
@@ -86,36 +87,52 @@ func _font_for(k: String) -> DynamicFont:
 
 # what stays the same while the style does: font, size, wrap width, alignment
 func _apply_style(st: Dictionary):
-	var k := _key_of(st)
-	if k != _font_key:
-		_font_key = k
-		font = _font_for(k)
-	pixel_size = PIXEL * float(st.size)
-	width = GRID * float(st.width) / pixel_size
-	horizontal_alignment = [ALIGN_LEFT, ALIGN_CENTER, ALIGN_RIGHT][int(clamp(int(st.align), 0, 2))]
+	_style_node(self, st)
+
+func _style_node(n: Label3D, st: Dictionary):
+	n.font = _font_for(_key_of(st))
+	n.pixel_size = PIXEL * float(st.size)
+	n.width = GRID * float(st.width) / n.pixel_size
+	n.horizontal_alignment = [ALIGN_LEFT, ALIGN_CENTER, ALIGN_RIGHT][int(clamp(int(st.align), 0, 2))]
 
 func _process(_delta):
 	if spawn == null or not is_instance_valid(spawn):
 		return
 	var ms: float = float(spawn.get("ms"))
 	var r: Dictionary = CM.lyric_state(lyrics, ms)
+	_show_on(self, r)
+	var lv = r.get("leaving", {})
+	if lv is Dictionary and not lv.empty():
+		if _leave == null or not is_instance_valid(_leave):
+			_leave = Label3D.new()
+			_leave.name = "LyricsLeaving"
+			_leave.vertical_alignment = VALIGN_CENTER
+			_leave.autowrap = true
+			get_parent().add_child(_leave)
+		_leave.visible = true
+		_show_on(_leave, lv)
+	elif _leave != null and is_instance_valid(_leave):
+		_leave.visible = false
+
+# a line's state (ChromiaMap.lyric_state) on a label: this one, or the one going away
+func _show_on(n: Label3D, r: Dictionary):
 	var st: Dictionary = r.style
 	var t: String = r.text
-	var a: float = r.alpha if t.strip_edges() != "" else 0.0
+	var a: float = float(r.alpha) if t.strip_edges() != "" else 0.0
 	var look := "%s|%s|%s|%s" % [_key_of(st), st.size, st.width, st.align]
-	if look != _look:
-		_look = look
-		_apply_style(st)
-	if t != _shown:
-		_shown = t
-		text = t
+	var had: String = String(n.get_meta("look")) if n.has_meta("look") else ""
+	if look != had:
+		n.set_meta("look", look)
+		_style_node(n, st)
+	if n.text != t:
+		n.text = t
 	# (the middle of the grid is (1, -1) in the spawner's space)
 	var off: Vector2 = r.offset
-	translation = Vector3(1.0 + (float(st.x) + off.x) * GRID / 2.0, -1.0 + (float(st.y) + off.y) * GRID / 2.0, float(st.z))
-	rotation_degrees = Vector3(float(st.rx), float(st.ry), float(st.rot) + float(r.rot))
+	n.translation = Vector3(1.0 + (float(st.x) + off.x) * GRID / 2.0, -1.0 + (float(st.y) + off.y) * GRID / 2.0, float(st.z))
+	n.rotation_degrees = Vector3(float(st.rx), float(st.ry), float(st.rot) + float(r.rot))
 	var s: float = max(0.001, float(r.scale))
-	scale = Vector3(s, s, s)
+	n.scale = Vector3(s, s, s)
 	var c: Color = CM.color_of(st.color, "ffffffff")
 	var oc: Color = CM.color_of(st.outline, "8c000000")
-	modulate = Color(c.r, c.g, c.b, c.a * a)
-	outline_modulate = Color(oc.r, oc.g, oc.b, oc.a * a)
+	n.modulate = Color(c.r, c.g, c.b, c.a * a)
+	n.outline_modulate = Color(oc.r, oc.g, oc.b, oc.a * a)

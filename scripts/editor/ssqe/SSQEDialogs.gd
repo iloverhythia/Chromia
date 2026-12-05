@@ -2309,7 +2309,7 @@ const LS_ALIGN := ["Left", "Center", "Right"]
 
 func lyric_style():
 	_ls_commit()
-	var info := floating("lyric_style", "Textbox", 620, 512)
+	var info := floating("lyric_style", "Textbox", 620, 546)
 	_ls = {"info": info, "rows": {}, "targets": [], "before": [], "style": {}, "anim": -1, "changed": false, "busy": false}
 	_ls.target = a_label(info, "", 8, 0, 604, 22)
 	_ls.target.autowrap = true
@@ -2358,11 +2358,18 @@ func lyric_style():
 	for c in [[_ls.font, "font"], [_ls.weight, "weight"], [_ls.align, "align"], [_ls.pop_ease, "pop_ease"], [_ls.pop_dir, "pop_dir"], [_ls.out_ease, "out_ease"], [_ls.out_dir, "out_dir"]]:
 		c[0].connect("item_selected", self, "_ls_combo", [c[1]])
 	_ls.pop_each.connect("toggled", self, "_ls_check", ["pop_each"])
-	a_button(info, "PREVIEW", 8, 474, 116, 30, "_ls_preview")
-	a_button(info, "USE SELECTED", 129, 474, 116, 30, "_ls_use_selected")
-	a_button(info, "FROM HERE ON", 250, 474, 116, 30, "_ls_apply", [true])
-	a_button(info, "ALL LYRICS", 371, 474, 116, 30, "_ls_apply", [false])
-	a_button(info, "REVERT", 492, 474, 120, 30, "_ls_revert")
+	# which textbox (line of lyrics) this changes: every one, or one picked here
+	# (it's selected, and the song goes there so the grid shows it)
+	a_label(info, "Textbox", 8, 474, 64, 28)
+	_ls.pick = a_combo(info, ["Every textbox (all lyrics)"], "", 74, 474, 396, 28)
+	_ls.pick.connect("item_selected", self, "_ls_pick_line")
+	a_button(info, "< PREV", 476, 474, 66, 28, "_ls_step", [-1])
+	a_button(info, "NEXT >", 546, 474, 66, 28, "_ls_step", [1])
+	a_button(info, "PREVIEW", 8, 508, 116, 30, "_ls_preview")
+	a_button(info, "USE SELECTED", 129, 508, 116, 30, "_ls_use_selected")
+	a_button(info, "FROM HERE ON", 250, 508, 116, 30, "_ls_apply", [true])
+	a_button(info, "ALL LYRICS", 371, 508, 116, 30, "_ls_apply", [false])
+	a_button(info, "REVERT", 492, 508, 120, 30, "_ls_revert")
 	_ls_pick_targets()
 	_ls_fill()
 
@@ -2402,10 +2409,85 @@ func _ls_pick_targets():
 		if picked:
 			_ls.target.text = "Changing the %d selected lyric%s as you go. Undo takes it back in one step once this window closes." % [_ls.targets.size(), "" if _ls.targets.size() == 1 else "s"]
 		else:
-			_ls.target.text = "Changing the whole textbox: all %d lyric%s, and new ones. To change only some, select them on the timeline, then USE SELECTED." % [_ls.targets.size(), "" if _ls.targets.size() == 1 else "s"]
+			_ls.target.text = "Changing every textbox: all %d lyric%s, and new ones. To change one, pick it in Textbox below (or select lyrics on the timeline, then USE SELECTED)." % [_ls.targets.size(), "" if _ls.targets.size() == 1 else "s"]
 	else:
 		_ls.style = CM.full_style(lyric_brush if lyric_brush_set else {})
 		_ls.target.text = "No lyrics yet: this is how the textbox will look. Add lyrics in LYRICS (CHROMIA) on the GRAPHICS page."
+	if _ls.has("pick"):
+		_ls_fill_picker()
+
+# the textboxes: each line of lyrics, [[lyric objects], ...] in time order (a
+# new one after an empty lyric, or at a lyric starting with "-")
+func _ls_lines() -> Array:
+	var lines := []
+	var cur := []
+	var after_empty := true
+	for o in _ls_lyrics(false):
+		var tx := String(o.text)
+		if tx.strip_edges() == "":
+			after_empty = true
+			continue
+		if after_empty or tx.begins_with("-"):
+			if not cur.empty():
+				lines.append(cur)
+			cur = []
+		cur.append(o)
+		after_empty = false
+	if not cur.empty():
+		lines.append(cur)
+	return lines
+
+static func _ls_time(ms: float) -> String:
+	var s: float = max(0.0, ms) / 1000.0
+	var sec: float = fmod(s, 60.0)
+	var t := "%.1f" % sec
+	if sec < 10.0:
+		t = "0" + t
+	return "%d:%s" % [int(s / 60.0), t]
+
+func _ls_fill_picker():
+	var lines := _ls_lines()
+	_ls.lines = lines
+	var p: OptionButton = _ls.pick
+	p.clear()
+	p.add_item("Every textbox (all lyrics)")
+	var at := 0
+	for i in range(lines.size()):
+		var words := []
+		for o in lines[i]:
+			words.append(String(o.text).trim_prefix("-").trim_suffix("-"))
+		var s := PoolStringArray(words).join(" ")
+		if s.length() > 42:
+			s = s.substr(0, 41) + "..."
+		p.add_item("%d.  %s   %s" % [i + 1, _ls_time(float(lines[i][0].ms)), s])
+		if not _ls.get("all", true) and _ls.targets.size() == lines[i].size() and _ls.targets.has(lines[i][0]):
+			at = i + 1
+	p.select(at)
+
+# a textbox picked (0: every one)
+func _ls_pick_line(i: int):
+	_ls_commit()
+	var lines := _ls_lines() # (the commit may have made new copies of the lyrics)
+	ed.map.clear_selected()
+	if i > 0 and i <= lines.size():
+		var line: Array = lines[i - 1]
+		ed.map.special_objects.set_selected(line)
+		ed.set_current_time(float(line[0].ms))
+		ed.seek_music(float(line[0].ms))
+	_ls_pick_targets()
+	_ls_fill()
+
+func _ls_step(d: int):
+	var n: int = _ls_lines().size()
+	if n == 0:
+		return
+	var i: int = int(_ls.pick.selected) + d
+	if i < 1:
+		i = n if d < 0 else 1
+	elif i > n:
+		i = n
+	_ls.pick.select(i)
+	_ls_pick_line(i)
 
 # the controls from the style
 func _ls_fill():

@@ -348,6 +348,14 @@ func _draw_lyric(G: Rect2, t: float):
 	var sample = ed.dialogs.lyric_sample() if styling else null
 	if sample != null and (bool(sample.playing) or String(r.text).strip_edges() == ""):
 		r = sample
+	# (a line going away while the next comes: lyric_state's leaving)
+	var lv = r.get("leaving", {})
+	if lv is Dictionary and not lv.empty():
+		_draw_lyric_state(G, lv)
+	_draw_lyric_state(G, r)
+
+func _draw_lyric_state(G: Rect2, r: Dictionary):
+	var CM = load(CM_PATH)
 	var text := String(r.text)
 	if text.strip_edges() == "" or float(r.alpha) <= 0.003:
 		return

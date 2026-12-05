@@ -64,7 +64,10 @@ const SSQEMapScript = preload("res://scripts/editor/ssqe/SSQEMap.gd") # (its eas
 #   color, outline: html colors (aarrggbb); outline_size: 0 none .. 12
 #   fin_ms / fout_ms: how long Fade In / Fade Out take
 #   dur: the line goes away this long after the lyric (0: stays until the next)
-#   out_ms, out_scale, out_ease, out_dir: how it goes away then (shrinks or grows, fades)
+#   out_ms, out_scale, out_ease, out_dir: how it goes away then (shrinks or grows,
+#     fades). With a going-away of its own (out_ms or out_scale set), a line
+#     the next lyric replaces or clears goes away like that too, as the new
+#     one comes (lyric_state's leaving), instead of vanishing at once
 #   pop_ms: how long it takes to pop in; from pop_scale (size), pop_rot (turn),
 #     pop_dx / pop_dy (moved) and pop_alpha (see-through) to how it is, with
 #     pop_ease / pop_dir; pop_each: every lyric pops (else only a new line)
@@ -352,9 +355,10 @@ static func lyric_at(lyrics: Array, ms: float) -> Array:
 
 # the line at a time, with its style and how far it has popped in or gone away:
 # {text, alpha, style (every part), scale, rot (added turn), offset (Vector2,
-# grid units), index (the newest lyric in it, -1: none)}
+# grid units), index (the newest lyric in it, -1: none), leaving (the line
+# before it while it goes away: {text, alpha, style, scale, rot, offset}, or {})}
 static func lyric_state(lyrics: Array, ms: float) -> Dictionary:
-	var out := {"text": "", "alpha": 0.0, "style": STYLE_DEFAULTS, "scale": 1.0, "rot": 0.0, "offset": Vector2.ZERO, "index": -1}
+	var out := {"text": "", "alpha": 0.0, "style": STYLE_DEFAULTS, "scale": 1.0, "rot": 0.0, "offset": Vector2.ZERO, "index": -1, "leaving": {}}
 	if lyrics.empty() or ms < float(lyrics[0][0]):
 		return out
 	var prev = null
@@ -364,10 +368,13 @@ static func lyric_state(lyrics: Array, ms: float) -> Dictionary:
 	var fading_in := false
 	var line_at := 0.0
 	var idx := -1
+	var leave := {} # (the last line replaced or cleared: {text, src (its newest lyric), at, alpha})
 	for i in range(lyrics.size()):
 		var l: Array = lyrics[i]
 		if float(l[0]) > ms:
 			break
+		var text_was := text
+		var alpha_was := alpha
 		prev = cur
 		cur = l
 		idx = i
@@ -403,6 +410,11 @@ static func lyric_state(lyrics: Array, ms: float) -> Dictionary:
 				line_at = float(l[0])
 		elif not fo:
 			text = ct
+		# (a line the lyric ended: replaced by a new one, or cleared)
+		if prev != null and text_was.strip_edges() != "" and (ct.begins_with("-") or (ct.strip_edges() == "" and not fo)):
+			leave = {"text": text_was.trim_suffix("-"), "src": prev, "at": float(l[0]), "alpha": alpha_was}
+	if not leave.empty():
+		out.leaving = _leaving(leave, ms)
 	if text.ends_with("-"):
 		text = text.substr(0, text.length() - 1)
 	var style := full_style(cur[4] if cur != null and cur.size() > 4 else {})
@@ -438,3 +450,24 @@ static func lyric_state(lyrics: Array, ms: float) -> Dictionary:
 	out.rot = rot
 	out.offset = offset
 	return out
+
+# a replaced or cleared line going away (lyric_state), or {}: it has no
+# going-away of its own, it went already (its time up: dur), or it's over
+static func _leaving(lv: Dictionary, ms: float) -> Dictionary:
+	var src: Array = lv.src
+	var raw: Dictionary = src[4] if src.size() > 4 and src[4] is Dictionary else {}
+	if not (raw.has("out_ms") or raw.has("out_scale")):
+		return {} # (as before: gone at once)
+	var st := full_style(raw)
+	var from: float = float(lv.at)
+	var dur := float(st.dur)
+	if dur > 0:
+		var due: float = float(src[0]) + dur
+		if due <= from:
+			return {} # (gone already)
+	var q: float = (ms - from) / max(1.0, float(st.out_ms))
+	if q < 0.0 or q >= 1.0:
+		return {}
+	var e := ease01(q, int(st.out_ease), int(st.out_dir))
+	return {"text": String(lv.text), "alpha": clamp(float(lv.alpha) * (1.0 - q), 0.0, 1.0), "style": st,
+		"scale": max(0.0, lerp(1.0, float(st.out_scale), e)), "rot": 0.0, "offset": Vector2.ZERO}
