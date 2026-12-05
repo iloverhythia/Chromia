@@ -4497,12 +4497,14 @@ const RENDER_RES_CHOICES := [0, 100, 75, 50]
 const RENDER_MIN_HEIGHT := 720.0
 
 func wanted_render_shrink() -> float:
-	if device("mobile") or vr or OS.has_feature("JavaScript") or OS.has_feature("quest"):
+	if device("mobile") or vr or OS.has_feature("quest"):
 		return 1.0 # (phones have their own layout: apply_mobile_layout; a headset its own picture)
 	if render_res > 0:
 		return 100.0 / clamp(float(render_res), 25.0, 100.0)
 	if OS.has_feature("OSX"):
 		return clamp(OS.get_screen_scale(), 1.0, 3.0)
+	# (the browser: Auto is every pixel of the canvas, which web/shell.html
+	# already sizes to the page's pixels on a high-density screen)
 	return 1.0
 
 var _render_size := Vector2.ZERO # the size drawn at, while it isn't the window's
@@ -4560,7 +4562,7 @@ func apply_max_fps_mode():
 			vp.msaa = Viewport.MSAA_DISABLED
 			vp.hdr = false # HDR framebuffers cost GPU time
 	elif vp:
-		vp.msaa = int(ProjectSettings.get_setting("rendering/quality/filters/msaa"))
+		vp.msaa = Viewport.MSAA_DISABLED if OS.has_feature("JavaScript") else int(ProjectSettings.get_setting("rendering/quality/filters/msaa"))
 		vp.hdr = bool(ProjectSettings.get_setting("rendering/quality/depth/hdr"))
 var cursor_scale: float = 1
 var partner_cursor_opacity: float = 0.8 # co-op: your partner's cursor on your screen (0 hides it)
@@ -8376,6 +8378,10 @@ func do_init(_ud = null):
 	call_deferred("apply_mobile_tuning")
 	call_deferred("_vr_settings_ready") # (VR running since the start, Meta Quest: its settings go on now)
 	call_deferred("apply_render_res") # (also with no settings file yet: a Mac's Retina screen starts on Auto)
+	if OS.has_feature("JavaScript") and get_viewport():
+		# the browser: no anti-aliasing (WebGL's multisampling costs a lot there,
+		# and the canvas is already scaled up smoothly by the page)
+		get_viewport().msaa = Viewport.MSAA_DISABLED
 	if not has_meta("display_trailed"):
 		# (for reports of a slow game: what it is drawn on)
 		set_meta("display_trailed", true)

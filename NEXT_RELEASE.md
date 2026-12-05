@@ -62,3 +62,4 @@ in scripts/Savia.gd and empties this list.
 - New mods: Flip Right and Flip Left. The map is turned a quarter turn to the right or left, the way Mirror X flips it (only one at a time). Scores count.
 - Drunk, Rotate Right, Rotate Left, Flip Right and Flip Left have their own mod icons now.
 - Staff: a new RST button left of the map Search box opens one menu with MOTD, MOTD list, Rank Map and (for the Christmas map pickers) the Christmas calendar, instead of each being its own button in the bar. MOTD and Rank Map work on the map whose screen is open. Players keep their Christmas button by the search box.
+- The browser version is less laggy: on high-density screens (phones, laptops at 125-200%) it draws fewer pixels, it has no anti-aliasing, and Settings has Render Resolution there too. Add ?sharp=1 to the address to draw every pixel.

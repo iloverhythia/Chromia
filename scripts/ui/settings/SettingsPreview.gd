@@ -341,7 +341,7 @@ func _make_view():
 	add_child(_vc)
 	_vp = Viewport.new()
 	_vp.own_world = true
-	_vp.msaa = Viewport.MSAA_4X
+	_vp.msaa = Viewport.MSAA_DISABLED if OS.has_feature("JavaScript") else Viewport.MSAA_4X # (the browser: costly there)
 	_vp.render_target_update_mode = Viewport.UPDATE_WHEN_VISIBLE
 	_vp.size = Vector2(320, 240)
 	_vc.add_child(_vp)
