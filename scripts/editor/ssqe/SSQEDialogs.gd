@@ -3189,6 +3189,19 @@ func _sp_plan() -> Dictionary:
 			if snapped >= 0:
 				ms = snapped
 		groups[i].new = int(round(clamp(ms, 0.0, ed.total_time())))
+	# (each after the one before: a strong curve, or the snapping, put several on
+	# the same millisecond or beat, and the map then sorted them its own way, out
+	# of their order. One that would be is put on the next beat (snapping) or the
+	# next millisecond)
+	for i in range(1, count):
+		var prev: int = int(groups[i - 1].new)
+		if int(groups[i].new) <= prev:
+			var nx: int = prev + 1
+			if _sp.snap.pressed:
+				var nb: int = ed.map.get_closest_beat_scroll(float(prev), false)
+				if nb > prev:
+					nx = nb
+			groups[i].new = nx
 	return {"from": a, "to": b, "groups": groups}
 
 func _sp_apply():
