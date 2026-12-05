@@ -1369,8 +1369,16 @@ func _ready():
 	else:
 		grid_pushback = pushback_defaults.never
 
-	if Rhythia.speed_hitwindow:
-		hit_window = Rhythia.get("hitwindow_ms") * speed_multi
+	# (co-op: the host's hit window for everyone, LobbyManager.coop_hitwindow.
+	# Each player's own let one with a wider window, or one scaled with speed,
+	# hit notes the others couldn't)
+	var hw_base: float = Rhythia.get("hitwindow_ms")
+	var hw_speed: bool = Rhythia.speed_hitwindow
+	if lobby_manager != null and lobby_manager.has_method("coop_hitwindow") and lobby_manager.coop_on() and not Rhythia.replaying and not (Grid != null and Grid.spectating):
+		var hw: Array = lobby_manager.coop_hitwindow()
+		hw_base = float(hw[0])
+		hw_speed = bool(hw[1])
+	hit_window = hw_base * (speed_multi if hw_speed else 1.0)
 
 	if Rhythia.mod_harderrock:
 		hit_window = hit_window * 0.7

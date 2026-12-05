@@ -914,6 +914,9 @@ func _collect_current_mods() -> Dictionary:
 		"strobe": Rhythia.mod_strobe,
 		"start_offset": Rhythia.start_offset,
 		"spin": bool(Rhythia.cam_unlock), # (a setting, not a mod: only spectators use it, see _apply_watch_spin)
+		# (the host's hit window: co-op plays with it, coop_hitwindow. Never applied as a setting)
+		"hitwindow_ms": float(Rhythia.hitwindow_ms),
+		"speed_hitwindow": bool(Rhythia.speed_hitwindow),
 	}
 
 func set_lobby_mods(mods: Dictionary):
@@ -2899,6 +2902,21 @@ const COOP_MODE_NAMES := {"any": "Any note", "alternate": "Take turns", "sides":
 
 func coop_on() -> bool:
 	return lobby_active and bool(lobby_state.get("coop", false))
+
+# Co-op: everyone plays with the host's hit window (55 or 58 ms; anything else
+# or none from an older host: 55), scaled with speed if the host's is.
+# -> [ms, scaled with speed]. NoteManager uses it for the round; your own
+# setting isn't changed.
+func coop_hitwindow() -> Array:
+	var m = lobby_state.get("mods", {})
+	var hw := 55.0
+	var with_speed := true
+	if m is Dictionary:
+		var v = m.get("hitwindow_ms", 55.0)
+		if (v is float or v is int) and is_equal_approx(float(v), 58.0):
+			hw = 58.0
+		with_speed = bool(m.get("speed_hitwindow", true))
+	return [hw, with_speed]
 
 func coop_mode() -> String:
 	var m := String(lobby_state.get("coop_mode", "any"))
