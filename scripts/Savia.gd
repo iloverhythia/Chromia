@@ -4302,9 +4302,19 @@ func _set_wave_menu(v: bool):
 	emit_signal("wave_menu_changed", v)
 # Wave Menu option: colour the waves with the selected colorset.
 # Seasonal themes (scripts/ui/menu/Seasonal.gd): Halloween on 31 October, Christmas all of December
-var seasonal_themes: bool = true setget _set_seasonal_themes
+# VR has its own switch, off unless turned on there: the Christmas scenery
+# costs the headset a lot (Settings shows and sets the one for where you are).
+var seasonal_themes: bool = true setget _set_seasonal_themes, _get_seasonal_themes
+var seasonal_themes_vr: bool = false
+func _vr_menu() -> bool:
+	return vr or OS.has_feature("quest")
+func _get_seasonal_themes() -> bool:
+	return seasonal_themes_vr if _vr_menu() else seasonal_themes
 func _set_seasonal_themes(v: bool):
-	seasonal_themes = v
+	if _vr_menu():
+		seasonal_themes_vr = v
+	else:
+		seasonal_themes = v
 	emit_signal("wave_menu_changed", wave_menu) # (the menu redoes its colours)
 
 signal wave_menu_colorset_changed
@@ -5780,7 +5790,10 @@ func load_saved_settings(saveFile: String = Globals.p("user://settings.json")):
 			# (December 2026: the Christmas menu starts on for everyone, also for those who had
 			# Seasonal Themes off; turning it off after that is kept, "seasonal_dec26" marks it)
 			var december_first: bool = int(OS.get_date().month) == 12 and not data.has("seasonal_dec26")
-			self.seasonal_themes = true if december_first else bool(data.seasonal_themes)
+			seasonal_themes = true if december_first else bool(data.seasonal_themes)
+		if data.has("seasonal_themes_vr"):
+			seasonal_themes_vr = bool(data.seasonal_themes_vr)
+		emit_signal("wave_menu_changed", wave_menu)
 		if data.has("cursor_glow"):
 			cursor_glow = bool(data.cursor_glow)
 		if data.has("cursor_glow_size"):
@@ -6620,6 +6633,7 @@ func _write_settings_file(saveFile: String):
 			cursor_face_velocity = cursor_face_velocity,
 			cursor_glow = cursor_glow,
 			seasonal_themes = seasonal_themes,
+			seasonal_themes_vr = seasonal_themes_vr,
 			seasonal_dec26 = true,
 			cursor_glow_size = cursor_glow_size,
 			cursor_glow_strength = cursor_glow_strength,

@@ -118,6 +118,7 @@ func _lowres_size():
 	sz = Vector2(max(sz.x, 16), max(sz.y, 16))
 	_lr_vp.size = sz
 	_lr_rect.rect_size = sz
+	_lr_vp.render_target_update_mode = Viewport.UPDATE_ONCE # (drawn again at the new size, also a still Void)
 
 # the material for the picked pattern
 func _use_pattern():
@@ -165,6 +166,8 @@ func _apply_colors(_v = null):
 	if _pattern == "void":
 		for k in ["c_bg", "c_line", "c_accent"]:
 			mat.set_shader_param(k, VOID_COLOR)
+		if _lr_vp != null:
+			_lr_vp.render_target_update_mode = Viewport.UPDATE_ONCE
 		return
 	if _pattern != "contour":
 		var pc := _pattern_colors()
@@ -227,7 +230,8 @@ func _update_cycle():
 	mat.set_shader_param("minor_color", minor)
 
 func _process(delta):
-	if _lr_vp != null and visible and not _winter:
+	if _lr_vp != null and visible and not _winter and _pattern != "void":
+		# (Void is one plain colour: drawn once, in _apply_colors, not over and over)
 		_lr_frame += 1
 		if _lr_frame % 2 == 0:
 			_lr_vp.render_target_update_mode = Viewport.UPDATE_ONCE

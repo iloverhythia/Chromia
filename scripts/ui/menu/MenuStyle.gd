@@ -163,8 +163,13 @@ static func set_value(key: String, v):
 		d.style[key] = int(v)
 	save(d)
 
+# (not picked: Waves, and in VR Void, the original black: the moving patterns
+# cost the headset a lot, and Void is the smooth menu everyone gets first)
 static func bg_pattern() -> String:
-	return String(data().bg.get("pattern", "contour"))
+	var bg: Dictionary = data().bg
+	if bg.has("pattern"):
+		return String(bg.pattern)
+	return "void" if (Rhythia.vr or OS.has_feature("quest")) else "contour"
 
 # the pattern's colours: yours, or [] when you haven't picked (the pattern's own)
 static func bg_colors() -> Array:
