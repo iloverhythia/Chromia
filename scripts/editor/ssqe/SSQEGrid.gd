@@ -87,6 +87,10 @@ func _draw():
 	var sv_now: float = svc.pos(t) if svc != null else 0.0
 	if svc != null:
 		max_ms = svc.time_at(sv_now + 1000.0 / ar, t, t + 30000.0)
+	# (notes with their own SV, slower than the rest, come from further: looked for further ahead)
+	var nsv_lo: float = ed.map.nsv_min() if ed.map != null and ed.map.has_method("nsv_min") else 1.0
+	if nsv_lo < 1.0:
+		max_ms = svc.time_at(sv_now + 1000.0 / ar / nsv_lo, t, t + 120000.0) if svc != null else t + 1000.0 / ar / nsv_lo
 	var m: Vector2 = ed.mouse - rect_position
 	var text_scale := G.size.x / 300.0
 	var mode3d: bool = s.mode3D
@@ -168,7 +172,9 @@ func _draw():
 		var x: float = G.position.x + (2 - n.x) * cell + note_gap
 		var y: float = G.position.y + (2 - n.y) * cell + note_gap
 		var size := note_size
-		var progress: float = 1.0 - min(1.0, ((svc.pos(n.ms) - sv_now) if svc != null else (n.ms - t)) * ar / 750.0)
+		var progress: float = 1.0 - min(1.0, ((svc.pos(n.ms) - sv_now) if svc != null else (n.ms - t)) * n.nsv * ar / 750.0)
+		if n.nsv < 1.0 and progress <= 0.0:
+			continue # (its own SV: too far to see yet)
 		if is_special and n.enable_easing:
 			progress = SSQEMap.ease_value(0, 1, progress, n.style, n.direction)
 		else:
@@ -208,6 +214,11 @@ func _draw():
 				_squircle(Rect2(d[2] - 4, d[3] - 4, d[4] + 8, d[4] + 8), null, col(6, d[5]), 2)
 			if ed.hovering_xy == d[0]:
 				_squircle(Rect2(d[2] - 4, d[3] - 4, d[4] + 8, d[4] + 8), null, col(5, 0.25), 2)
+	# (a note's own SV: its speed in its corner)
+	for d in drawn:
+		if not is_equal_approx(float(d[0].nsv), 1.0) and d[5] > 0.05:
+			var f3: DynamicFont = ed.font(int(max(10, round(18 * text_scale * d[4] / note_size * 0.78))))
+			draw_string(f3, Vector2(d[2] + 3, d[3] + 2 + f3.get_ascent()), "%sx" % str(stepify(float(d[0].nsv), 0.01)), Color(0.55, 1.0, 0.6, clamp(d[5], 0, 1)))
 	if s.gridNumbers:
 		for d in drawn:
 			var f2: DynamicFont = ed.font(int(round(28 * text_scale * d[4] / note_size * 0.78)))

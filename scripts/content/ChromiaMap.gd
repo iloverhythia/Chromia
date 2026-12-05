@@ -9,7 +9,8 @@ extends Reference
 #   {"version": 2,
 #    "lyrics": [[ms, "text", fade_in, fade_out, {style}], ...],
 #    "sv": [[ms, speed, transition_ms, easing_style, easing_direction], ...],
-#    "ghost": [[ms, x, y], ...]}
+#    "ghost": [[ms, x, y, speed?], ...],
+#    "note_sv": [[ms, x, y, speed], ...]}
 #
 # (version 1 had only the lyrics, without a style.) Other SSPM readers skip a
 # custom data field they don't know, so a .chrm renamed to .sspm still plays
@@ -32,6 +33,10 @@ extends Reference
 # no damage, no score, and not part of the map's notes (its note count, length,
 # hash and leaderboard are the real notes only). x, y as the notes' (0..2).
 # NoteManager draws them on a layer of their own.
+#
+# A note's own SV (note_sv; a ghost note's: its 4th number): that one note
+# comes this much faster or slower than the map's SV has the others, and is
+# still hit at its time. The note is the one at that time and place.
 #
 # SV (scroll velocity, as in osu!mania): how fast the notes come at you from
 # a time on. 1 is normal, 2 twice as fast, 0.5 half, 0 stops them where they
@@ -104,15 +109,19 @@ static func extras_from_map(m) -> Dictionary:
 			sv.append([int(o.ms + off), sv_value(o.get("mult")), int(max(0, o.duration)), int(o.style), int(o.direction)])
 		elif o.id == 31:
 			# (the editor's x, y run 2..0 left to right; the map's 0..2)
-			ghost.append([int(max(0, o.ms + off)), stepify(2.0 - float(o.x), 0.0001), stepify(2.0 - float(o.y), 0.0001)])
+			ghost.append(_with_nsv([int(max(0, o.ms + off)), stepify(2.0 - float(o.x), 0.0001), stepify(2.0 - float(o.y), 0.0001)], o))
 	# (while the map is edited its ghost notes are notes: SSQEMap.ghosts_out)
+	var note_sv := []
 	for n in m.notes.items:
 		if bool(n.get("ghost")):
-			ghost.append([int(max(0, n.ms + off)), stepify(2.0 - float(n.x), 0.0001), stepify(2.0 - float(n.y), 0.0001)])
+			ghost.append(_with_nsv([int(max(0, n.ms + off)), stepify(2.0 - float(n.x), 0.0001), stepify(2.0 - float(n.y), 0.0001)], n))
+		elif n.get("nsv") != null and not is_equal_approx(float(n.nsv), 1.0):
+			note_sv.append([int(max(0, n.ms + off)), stepify(2.0 - float(n.x), 0.0001), stepify(2.0 - float(n.y), 0.0001), note_sv_value(n.nsv)])
 	lyrics.sort_custom(_ByMs, "less")
 	sv.sort_custom(_ByMs, "less")
 	ghost.sort_custom(_ByMs, "less")
-	if lyrics.empty() and sv.empty() and ghost.empty():
+	note_sv.sort_custom(_ByMs, "less")
+	if lyrics.empty() and sv.empty() and ghost.empty() and note_sv.empty():
 		return {}
 	var out := {"version": VERSION}
 	if not lyrics.empty():
@@ -121,7 +130,15 @@ static func extras_from_map(m) -> Dictionary:
 		out["sv"] = sv
 	if not ghost.empty():
 		out["ghost"] = ghost
+	if not note_sv.empty():
+		out["note_sv"] = note_sv
 	return out
+
+# a ghost note's entry, with its own SV when it has one
+static func _with_nsv(g: Array, o) -> Array:
+	if o.get("nsv") != null and not is_equal_approx(float(o.nsv), 1.0):
+		g.append(note_sv_value(o.nsv))
+	return g
 
 static func add_to_map(m, extras: Dictionary):
 	var SSQEMap = load(SSQE_MAP)
@@ -134,7 +151,12 @@ static func add_to_map(m, extras: Dictionary):
 	for p in sv_of(extras):
 		m.special_objects.add(SSQEMap.sv(int(p[0]) - off, float(p[1]), int(p[2]), int(p[3]), int(p[4])))
 	for g in ghosts_of(extras):
-		m.special_objects.add(SSQEMap.ghost(2.0 - float(g[1]), 2.0 - float(g[2]), int(g[0]) - off))
+		var go = SSQEMap.ghost(2.0 - float(g[1]), 2.0 - float(g[2]), int(g[0]) - off)
+		go.nsv = float(g[3])
+		m.special_objects.add(go)
+	# (put on their notes when the map is opened: SSQEMap.ghosts_to_notes)
+	for p in note_svs_of(extras):
+		m.special_objects.add(SSQEMap.note_sv(2.0 - float(p[1]), 2.0 - float(p[2]), int(p[0]) - off, float(p[3])))
 	m.special_objects.sort()
 
 class _ByMs:
@@ -174,18 +196,37 @@ static func sv_of(extras) -> Array:
 	out.sort_custom(_ByMs, "less")
 	return out
 
-# [[ms, x, y], ...] from the extras (checked), in time order
+# [[ms, x, y, speed], ...] from the extras (checked), in time order (speed:
+# its own SV, 1 when it has none)
 static func ghosts_of(extras) -> Array:
 	var out := []
 	if not (extras is Dictionary) or not (extras.get("ghost") is Array):
 		return out
 	for g in extras.ghost:
 		if g is Array and g.size() >= 3 and (g[0] is float or g[0] is int) and (g[1] is float or g[1] is int) and (g[2] is float or g[2] is int):
-			out.append([float(g[0]), clamp(float(g[1]), -10.0, 12.0), clamp(float(g[2]), -10.0, 12.0)])
+			out.append([float(g[0]), clamp(float(g[1]), -10.0, 12.0), clamp(float(g[2]), -10.0, 12.0), note_sv_value(g[3]) if g.size() > 3 else 1.0])
 		if out.size() >= MAX_GHOSTS:
 			break
 	out.sort_custom(_ByMs, "less")
 	return out
+
+# notes' own SV: [[ms, x, y, speed], ...] from the extras (checked), in time order
+static func note_svs_of(extras) -> Array:
+	var out := []
+	if not (extras is Dictionary) or not (extras.get("note_sv") is Array):
+		return out
+	for p in extras.note_sv:
+		if p is Array and p.size() >= 4 and (p[0] is float or p[0] is int) and (p[1] is float or p[1] is int) and (p[2] is float or p[2] is int):
+			out.append([float(p[0]), clamp(float(p[1]), -10.0, 12.0), clamp(float(p[2]), -10.0, 12.0), note_sv_value(p[3])])
+		if out.size() >= MAX_GHOSTS:
+			break
+	out.sort_custom(_ByMs, "less")
+	return out
+
+# a note's own SV: 0.1 to 10 (never 0: a note that never came would never be seen)
+static func note_sv_value(v) -> float:
+	var f := float(v) if (v is float or v is int) else 1.0
+	return stepify(clamp(f, 0.1, SV_MAX), 0.001)
 
 static func sv_value(v) -> float:
 	var f := float(v) if (v is float or v is int) else 1.0

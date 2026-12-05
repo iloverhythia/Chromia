@@ -21,6 +21,9 @@ const OBJ_LYRIC = 15
 const OBJ_FEVER = 16
 const OBJ_SV = 30 # Chromia: a scroll speed change (ChromiaMap.gd)
 const OBJ_GHOST = 31 # Chromia: a ghost note (looks like a note, never judged: ChromiaMap.gd)
+const OBJ_NOTE_SV = 32 # Chromia: a note's own SV, at the note (only while the map is written: ghosts_out)
+const NOTE_SV_MIN = 0.1
+const NOTE_SV_MAX = 10.0
 
 # ---------------------------------------------------------------- helpers
 
@@ -147,6 +150,9 @@ class Obj extends Reference:
 	# Chromia: a ghost note (looks real in the game, never judged). A note
 	# like any other while the map is edited; written as a Chromia object (31)
 	var ghost := false
+	# Chromia: a note's own SV (scroll speed): it comes this much faster or
+	# slower than the others, and is still hit at its time. 1: as the map's SV
+	var nsv := 1.0
 	var enable_easing := false
 	var style := 0
 	var direction := 0 # notes: easing direction; glides: 0 up 1 right 2 down 3 left
@@ -186,6 +192,7 @@ class Obj extends Reference:
 				return [qs(text), "1" if fade_in else "0", "1" if fade_out else "0", qs(to_json(lstyle))]
 			30: return [str(duration), str(stepify(mult, 0.001)), str(style), str(direction)]
 			31: return [fmt2(x), fmt2(y)]
+			32: return [fmt2(x), fmt2(y), str(stepify(mult, 0.001))]
 			16: return [str(duration)]
 		if id >= 2 and id <= 11 or id > 17:
 			var d := data.duplicate()
@@ -237,6 +244,7 @@ class Obj extends Reference:
 		o.data = data.duplicate()
 		o.by_color = by_color
 		o.ghost = ghost
+		o.nsv = nsv
 		# (anchored isn't copied, like Note.clone)
 		return o
 
@@ -313,6 +321,20 @@ static func ghost(nx: float, ny: float, nms: int) -> Obj:
 	o.is_xy = true
 	o.has_duration = false
 	o.play_hitsound = false
+	return o
+
+# Chromia: a note's own SV, kept beside the note while the map is written
+static func note_sv(nx: float, ny: float, nms: int, speed: float) -> Obj:
+	var o := Obj.new()
+	o.id = 32
+	o.name = "Note SV"
+	o.x = nx
+	o.y = ny
+	o.ms = nms
+	o.is_xy = true
+	o.has_duration = false
+	o.play_hitsound = false
+	o.mult = clamp(speed, NOTE_SV_MIN, NOTE_SV_MAX)
 	return o
 
 static func lyric(nms: int, ntext: String, fin: bool, fout: bool) -> Obj:
@@ -450,6 +472,11 @@ static func parse_object(nid: int, d: Array) -> Obj:
 				return null
 			o = ghost(_f(d[index + 1]), _f(d[index + 2]), nms)
 			index += 2
+		32:
+			if index + 3 >= d.size():
+				return null
+			o = note_sv(_f(d[index + 1]), _f(d[index + 2]), nms, _f(d[index + 3]))
+			index += 3
 		16:
 			index += 1
 			o = fever(nms, _i(d[index]) if index < d.size() else 0)
@@ -702,23 +729,30 @@ class ObjList extends Reference:
 # (31, ChromiaMap's "ghost") instead, so no file ever has them as real notes:
 # ghosts_out before, ghosts_in(what it gave) after. Opening a map makes the
 # objects notes again (ghosts_to_notes).
+# A note's own SV (nsv) goes out the same way: a Chromia object (32, Note SV)
+# at the note's time and place, put back on the note when the map is opened.
 
 func ghosts_out() -> Array:
 	var out := []
 	var keep := []
+	var marks := []
 	for n in notes.items:
+		if not is_equal_approx(float(n.nsv), 1.0):
+			marks.append(note_sv(n.x, n.y, n.ms, n.nsv))
 		if n.ghost:
 			out.append(n)
 		else:
 			keep.append(n)
-	if out.empty():
+	if out.empty() and marks.empty():
 		return out
 	notes.items = keep
 	for n in out:
 		n.id = OBJ_GHOST
 		special_objects.items.append(n)
+	for mk in marks:
+		special_objects.items.append(mk)
 	special_objects.sort()
-	return out
+	return out + marks
 
 func ghosts_in(list: Array):
 	if list.empty():
@@ -732,6 +766,8 @@ func ghosts_in(list: Array):
 			keep.append(o)
 	special_objects.items = keep
 	for n in list:
+		if n.id == OBJ_NOTE_SV:
+			continue # (only kept beside the note while writing)
 		n.id = 0
 		n.ghost = true
 		notes.items.append(n)
@@ -739,13 +775,53 @@ func ghosts_in(list: Array):
 
 func ghosts_to_notes():
 	var list := []
+	var marks := []
 	for o in special_objects.items:
 		if o.id == OBJ_GHOST:
 			list.append(o)
+		elif o.id == OBJ_NOTE_SV:
+			marks.append(o)
 	for o in list:
 		o.selected = false
 	special_objects.selected = []
 	ghosts_in(list)
+	if marks.empty():
+		return
+	var set := {}
+	for mk in marks:
+		set[mk] = true
+	var keep := []
+	for o in special_objects.items:
+		if not set.has(o):
+			keep.append(o)
+	special_objects.items = keep
+	# (each on the note at its time and place)
+	for mk in marks:
+		var i: int = notes.search_first(float(mk.ms))
+		while i >= 0 and i < notes.items.size() and int(notes.items[i].ms) == int(mk.ms):
+			var n = notes.items[i]
+			if abs(float(n.x) - float(mk.x)) < 0.006 and abs(float(n.y) - float(mk.y)) < 0.006:
+				n.nsv = clamp(float(mk.mult), NOTE_SV_MIN, NOTE_SV_MAX)
+				break
+			i += 1
+
+# the slowest note's own SV (1 when none is slower): how much further ahead
+# the grid looks for notes to draw. Worked out again now and then (_nsv_t)
+var _nsv_min := 1.0
+var _nsv_n := -1
+var _nsv_t := 0
+func nsv_min() -> float:
+	var now := OS.get_ticks_msec()
+	if notes.items.size() == _nsv_n and now - _nsv_t < 500:
+		return _nsv_min
+	_nsv_n = notes.items.size()
+	_nsv_t = now
+	var lo := 1.0
+	for n in notes.items:
+		if n.nsv < lo:
+			lo = n.nsv
+	_nsv_min = max(lo, NOTE_SV_MIN)
+	return _nsv_min
 
 # ---------------------------------------------------------------- undo / redo
 

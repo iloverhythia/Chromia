@@ -71,6 +71,8 @@ var sv_dur := 0
 var sv_style := 0
 var sv_dir := 0
 var sv_create: Button
+var note_sv := 1.0 # (Extra Objects > Note SV's box)
+var note_sv_count: Label
 var last_selected_sv = null
 var gfx_lyric_box: LineEdit # (GRAPHICS > Lyrics: Chromia's lyrics in the main panel)
 var _chromia_nodes := [] # (GRAPHICS > Lyrics: shown for Chromia maps, chromia_map())
@@ -296,6 +298,9 @@ func _on_dropdown(i: int, key: String, options: Array):
 # too, at once (one undo step each change; with none selected it's what the
 # next SV is made with)
 func _sv_value_changed(key: String):
+	if key == "noteSv" and ed.map != null and not ed.map.notes.selected.empty():
+		ed.set_selected_note_sv(note_sv)
+		return
 	if not (key in ["svMult", "svDuration", "svStyle", "svDirection"]) or ed.map == null:
 		return
 	var sel := []
@@ -427,6 +432,11 @@ func get_easingOn():
 	return easing_on
 func set_easingOn(v):
 	easing_on = bool(v)
+
+func get_noteSv():
+	return note_sv
+func set_noteSv(v):
+	note_sv = clamp(stepify(float(v), 0.001), SSQEMap.NOTE_SV_MIN, SSQEMap.NOTE_SV_MAX)
 
 func get_svMult():
 	return sv_mult
@@ -687,10 +697,10 @@ func build():
 
 	# ------------------------------------------------ extra objects
 	g = "special"
-	for it in [["Beats", 0], ["Mines", 40], ["Glides", 80], ["Lyrics", 120], ["Fevers", 160], ["SV", 200], ["Modify Notes", 668]]:
+	for it in [["Beats", 0], ["Mines", 40], ["Glides", 80], ["Lyrics", 120], ["Fevers", 160], ["SV", 200], ["Note SV", 240], ["Modify Notes", 668]]:
 		# (Lyrics also for Chromia: they show in its songs, saved in .chrm maps;
 		# SV only for Chromia. Ghost notes are notes: PATTERNS > GHOST NOTES)
-		special_buttons[it[0]] = _btn(10, 232 + it[1], 150, 30, it[0], 26, "_on_special_mode", [it[0]], "special_lyrics" if it[0] == "Lyrics" else ("special_chromia" if it[0] == "SV" else "special_nova"))
+		special_buttons[it[0]] = _btn(10, 232 + it[1], 150, 30, it[0], 26, "_on_special_mode", [it[0]], "special_lyrics" if it[0] == "Lyrics" else ("special_chromia" if it[0] in ["SV", "Note SV"] else "special_nova"))
 	# Chromia's SV (scroll speed, as in osu!mania): from a time on the notes come
 	# this much faster or slower, eased over a time if you like. Placed at the
 	# song's position (or the grid's middle key); selected ones are changed.
@@ -706,6 +716,17 @@ func build():
 	var sv_help := _label(175, 512, 370, 150, "1 = normal speed, 2 = twice as fast, 0.5 = half, 0 = the notes stop.\nOnly how the notes are drawn changes: when to hit them stays the same.\nThe grid's middle key places one too. The green line over the track is the speed.", 20, "svnav", false)
 	sv_help.valign = Label.VALIGN_TOP
 	sv_help.autowrap = true
+	# Chromia: a note's own SV. Select notes on the grid or the track, then set
+	# how fast each comes (changing the box changes the selected ones at once)
+	_label(175, 232, 370, 30, "NOTE SPEED (SV)", 26, "notesvnav", true, "color2")
+	note_sv_count = _label(175, 272, 370, 30, "", 22, "notesvnav", true)
+	_label(175, 312, 165, 30, "Speed (x)", 24, "notesvnav", false)
+	_number_box(345, 312, 200, 30, 26, "noteSv", 0.05, "notesvnav", SSQEMap.NOTE_SV_MIN, SSQEMap.NOTE_SV_MAX)
+	_btn(175, 352, 370, 30, "SET FOR SELECTED NOTES", 26, "_apply_note_sv", [], "notesvnav")
+	_btn(175, 392, 370, 30, "BACK TO 1 (AS THE MAP'S SV)", 26, "_reset_note_sv", [], "notesvnav")
+	var nsv_help := _label(175, 432, 370, 170, "Only the selected notes come this much faster or slower (on top of the map's SV): 2 = twice as fast, 0.5 = half. They're still hit at their time.\nNotes with their own speed show it in their corner.", 20, "notesvnav", false)
+	nsv_help.valign = Label.VALIGN_TOP
+	nsv_help.autowrap = true
 	lyric_box = _textbox(175, 232, 370, 30, 26, "lyric")
 	lyric_box.connect("text_entered", self, "_on_lyric_entered")
 	_check(175, 232 + 40, "Fade In", 26, "lyricFadeIn", "lyric", 545)
@@ -1186,6 +1207,8 @@ func _group_visible(g: String) -> bool:
 			return special_on and SSQEMap.ss(ed.s.modchartGame) == "Chromia" and _objects_shown()
 		"svnav":
 			return special_on and special_mode == "SV" and _objects_shown()
+		"notesvnav":
+			return special_on and special_mode == "Note SV" and _objects_shown()
 		"lyric":
 			return special_on and special_mode == "Lyrics" and _objects_shown()
 		"notenav":
@@ -1375,6 +1398,12 @@ func update():
 		var sn = null
 		if map.object_mode == SSQEMap.OBJ_NOTE and not map.notes.selected.empty():
 			sn = map.notes.selected[0]
+		if special_mode == "Note SV" and note_sv_count:
+			var ns: int = map.notes.selected.size()
+			note_sv_count.text = ("%d NOTE%s SELECTED" % [ns, "" if ns == 1 else "S"]) if ns > 0 else "SELECT NOTES ON THE GRID OR TRACK"
+			if sn and sn != ed.last_selected_note:
+				note_sv = sn.nsv
+				refresh_values()
 		if sn and sn != ed.last_selected_note:
 			easing_on = sn.enable_easing
 			easing_style = sn.style
@@ -1539,7 +1568,7 @@ func on_special_changed(on: bool):
 	else:
 		_apply_visibility()
 
-const OBJ_MODES = {"Beats": 12, "Mines": 14, "Glides": 13, "Lyrics": 15, "Fevers": 16, "SV": 30, "Modify Notes": 1}
+const OBJ_MODES = {"Beats": 12, "Mines": 14, "Glides": 13, "Lyrics": 15, "Fevers": 16, "SV": 30, "Note SV": 1, "Modify Notes": 1}
 func _on_special_mode(name: String):
 	special_mode = "" if special_mode == name else name
 	ed.map.object_mode = OBJ_MODES.get(special_mode, SSQEMap.OBJ_DISABLED)
@@ -1548,7 +1577,7 @@ func _on_special_mode(name: String):
 	if ed.portrait:
 		# (upright the panel lies over the grid: it steps aside once a kind is
 		# picked, except for the two whose own boxes are in it)
-		p_objects_open = special_mode in ["", "Lyrics", "SV", "Modify Notes"]
+		p_objects_open = special_mode in ["", "Lyrics", "SV", "Note SV", "Modify Notes"]
 		layout()
 		return
 	_apply_visibility()
@@ -1678,6 +1707,14 @@ func _edit_lyric(n, text: String, fi: bool, fo: bool):
 	n.text = text
 	n.fade_in = fi
 	n.fade_out = fo
+
+func _apply_note_sv():
+	ed.set_selected_note_sv(note_sv)
+
+func _reset_note_sv():
+	note_sv = 1.0
+	refresh_values()
+	ed.set_selected_note_sv(1.0)
 
 func _apply_note_mods():
 	ed.map.notes.edit("MODIFY NOTE[S]", null, self, "_mod_note", [easing_on, easing_style, easing_direction])

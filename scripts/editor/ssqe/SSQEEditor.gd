@@ -990,7 +990,7 @@ func copy_objects(objects: Array):
 	if all_notes and not objects.empty():
 		var nl := []
 		for n in objects:
-			nl.append([n.x, n.y, n.ms, 1 if n.enable_easing else 0, n.style, n.direction, 1 if n.ghost else 0])
+			nl.append([n.x, n.y, n.ms, 1 if n.enable_easing else 0, n.style, n.direction, 1 if n.ghost else 0, n.nsv])
 		Directory.new().make_dir_recursive(Globals.p("user://editor"))
 		var f := File.new()
 		if f.open(Globals.p(CLIPBOARD_PATH), File.WRITE) == OK:
@@ -1013,6 +1013,8 @@ func copied_objects() -> Array:
 				if n.size() > 6 and int(n[6]) == 1:
 					pn.ghost = true
 					pn.play_hitsound = false
+				if n.size() > 7 and (n[7] is float or n[7] is int):
+					pn.nsv = clamp(float(n[7]), SSQEMap.NOTE_SV_MIN, SSQEMap.NOTE_SV_MAX)
 				out.append(pn)
 		return out
 	var res := []
@@ -1305,6 +1307,19 @@ func toggle_selected_ghost():
 			break
 	map.notes.edit("GHOST NOTE[S]" if not all_ghost else "REAL NOTE[S]", null, self, "_set_ghost", [not all_ghost])
 	toast(("%d GHOST NOTE%s" if not all_ghost else "%d REAL NOTE%s") % [sel.size(), "" if sel.size() == 1 else "S"])
+
+# Extra Objects > Note SV: the selected notes' own SV (1: as the map's)
+func set_selected_note_sv(speed: float):
+	var sel: Array = map.notes.selected
+	if sel.empty():
+		toast("SELECT NOTES FIRST", "warn")
+		return
+	speed = clamp(stepify(speed, 0.001), SSQEMap.NOTE_SV_MIN, SSQEMap.NOTE_SV_MAX)
+	map.notes.edit("NOTE SV", null, self, "_set_note_sv", [speed])
+	toast("%d NOTE%s AT %sx" % [sel.size(), "" if sel.size() == 1 else "S", str(speed)])
+
+func _set_note_sv(n, speed: float):
+	n.nsv = speed
 
 func _set_ghost(n, on: bool):
 	n.ghost = on

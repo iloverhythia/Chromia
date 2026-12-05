@@ -166,6 +166,10 @@ func note_reposition(i: int):
 	var current_offset_ms: float = notems - _draw_ms # (where it's drawn: see _update_draw_clock)
 	# (a Chromia map's SV: how far along the way the note is, not how long until it: _setup_sv)
 	var current_dist: float = _f_approach_speed * ((nd[6] - _f_sv_now) if _sv != null else current_offset_ms) / 1000
+	# (a note's own SV: it comes that much faster or slower: _nsv)
+	var base_dist: float = current_dist
+	if i < _nsv.size():
+		current_dist *= _nsv[i]
 
 	if (
 		(_f_approach_sign == 1 and current_dist <= _f_spawn_dist and current_dist >= -grid_pushback) or
@@ -271,13 +275,11 @@ func note_reposition(i: int):
 		if _f_spawn_effect:
 			_mm_spawn.set_instance_transform(slot, Transform(Basis(), Vector3(0, 0, 10)))
 			_mm_spawn.set_instance_color(slot, Color(0, 0, 0, 0))
-
-
-
-
-
-
-
+		# (notes with their own SV: one not shown yet doesn't end the pass while
+		# a later, slower one could already be: the pass goes on until even the
+		# slowest would be too far)
+		if not _nsv.empty() and state == Globals.NSTATE_ACTIVE and _f_approach_sign == 1 and base_dist * _nsv_min <= _f_spawn_dist:
+			return true
 		return false
 
 # Where note i is drawn at hit time, in this node's space (the 360 mod rotates
@@ -346,6 +348,24 @@ var _f_lut: bool = false
 # the way and the pass over them still stops at the first one too far to see.
 var _sv = null # SvCurve.gd, or null: none
 var _f_sv_now: float = 0.0
+# A note's own SV (ChromiaMap note_sv): notes[i] comes _nsv[i] times as fast
+# (still hit at its time). Empty when the map has none; _nsv_min: the slowest
+var _nsv := PoolRealArray()
+var _nsv_min: float = 1.0
+var _gh_nsv_min: float = 1.0
+
+# the map's notes' own SVs: "ms|x|y" (hundredths) -> speed, {} for none
+func _note_sv_map() -> Dictionary:
+	var out := {}
+	var CM = load("res://scripts/content/ChromiaMap.gd")
+	if CM == null or Rhythia.selected_song == null:
+		return out
+	for p in CM.note_svs_of(CM.read_song(Rhythia.selected_song)):
+		out[_nsv_key(float(p[0]), float(p[1]), float(p[2]))] = float(p[3])
+	return out
+
+static func _nsv_key(at: float, x: float, y: float) -> String:
+	return "%d|%d|%d" % [int(round(at)), int(round(x * 100.0)), int(round(y * 100.0))]
 func _setup_sv():
 	_sv = null
 	var CM = load("res://scripts/content/ChromiaMap.gd")
@@ -775,6 +795,7 @@ func _ghost_list() -> Array:
 func _setup_ghosts(list: Array, note_array: Array, colors: Array, basis: Basis, hr: bool, hr_spread: float, mirror_x: bool, mirror_y: bool):
 	_ghosts = []
 	_gh_first = 0
+	_gh_nsv_min = 1.0
 	if list.empty():
 		return
 	var ncolors: int = max(1, colors.size())
@@ -794,7 +815,9 @@ func _setup_ghosts(list: Array, note_array: Array, colors: Array, basis: Basis, 
 			var rp: Vector2 = Rhythia.flip_note_xy(pos.x, -pos.y)
 			pos = Vector2(rp.x, -rp.y)
 		var c: Color = colors[(k + j) % ncolors] if not colors.empty() else Color(1, 1, 1)
-		_ghosts.append([pos, at, c, Transform(basis, Vector3(pos.x, pos.y, 4)), 0.0])
+		var gsp: float = float(g[3]) if g.size() > 3 else 1.0
+		_gh_nsv_min = min(_gh_nsv_min, gsp)
+		_ghosts.append([pos, at, c, Transform(basis, Vector3(pos.x, pos.y, 4)), 0.0, gsp])
 	print("[ghost] %d ghost notes" % _ghosts.size())
 
 func _ghost_layer(over: MultiMeshInstance, n: int) -> MultiMeshInstance:
@@ -841,9 +864,12 @@ func _draw_ghosts():
 	var n := 0
 	for i in range(_gh_first, _ghosts.size()):
 		var g: Array = _ghosts[i]
-		var dist: float = _f_approach_speed * ((float(g[4]) - _f_sv_now) if _sv != null else (float(g[1]) - _draw_ms)) / 1000
+		var gbase: float = _f_approach_speed * ((float(g[4]) - _f_sv_now) if _sv != null else (float(g[1]) - _draw_ms)) / 1000
+		var dist: float = gbase * float(g[5]) # (its own SV)
 		if _f_approach_sign == 1 and dist > _f_spawn_dist:
-			break # (in time order: the rest are further still)
+			if gbase * _gh_nsv_min > _f_spawn_dist:
+				break # (in time order: the rest are further still)
+			continue
 		if _f_approach_sign == -1 and (dist < -50 or dist > 0.1):
 			continue
 		if n >= mm.instance_count:
@@ -948,12 +974,20 @@ func spawn_notes(note_array: Array, in_order: bool = false):
 	var gl: Array = _ghost_list()
 	var gi := 0
 	var ngh: int = gl.size()
+	var nsv_map: Dictionary = _note_sv_map()
+	var has_nsv: bool = not nsv_map.empty()
+	_nsv = PoolRealArray()
+	_nsv_min = 1.0
 	for i in range(note_array.size()):
 		var data: Array = note_array[i]
 		while gi < ngh and float(gl[gi][0]) < float(data[2]):
 			gi += 1
 		if data[2] < start_offset:
 			continue
+		if has_nsv:
+			var sp: float = float(nsv_map.get(_nsv_key(float(data[2]), float(data[0]), float(data[1])), 1.0))
+			_nsv.append(sp)
+			_nsv_min = min(_nsv_min, sp)
 		var x: float = data[0]
 		var y: float = -data[1]
 		if plain:
