@@ -3484,9 +3484,35 @@ func vr_bind(action: String) -> Array:
 	return out
 
 # Puts the VR controller buttons (vr_binds) into the input actions. Only the
-# events added here (any controller, device -1) are replaced; keyboard, mouse
-# and normal gamepad bindings stay.
+# events added here (any controller, device -1, or the ones in _vr_bind_events)
+# are replaced; keyboard, mouse and normal gamepad bindings stay.
+#
+# Hand tracking (Meta Quest, VRPlayer.gd): a tracked hand is a controller of its
+# own whose pinches come in as buttons (index = A / X, middle = B / Y, ring =
+# trigger, little = grip, menu gesture = menu), and as "any controller" they'd
+# recenter, pause and give up whenever a finger touched the thumb. While a hand
+# is tracked the binds go on each real controller by itself instead, and a
+# hand only clicks (index pinch) and pauses (the left hand's menu gesture).
+var _vr_bind_events := [] # [action, event] for one device, from the last apply_vr_binds
+
+func vr_hand_joys() -> Array:
+	var out := []
+	if not vr:
+		return out
+	for d in Input.get_connected_joypads():
+		var n: String = Input.get_joy_name(d)
+		if n == "Tracked Left Hand" or n == "Tracked Right Hand":
+			out.append(d)
+	return out
+
 func apply_vr_binds():
+	var hands := vr_hand_joys()
+	var devices := [-1] # any controller
+	if not hands.empty():
+		devices = []
+		for d in Input.get_connected_joypads():
+			if not hands.has(d):
+				devices.append(d)
 	for a in VR_ACTIONS:
 		var action: String = a[0]
 		if not InputMap.has_action(action):
@@ -3494,18 +3520,38 @@ func apply_vr_binds():
 		for ev in InputMap.get_action_list(action):
 			if (ev is InputEventJoypadButton or ev is InputEventJoypadMotion) and ev.device == -1:
 				InputMap.action_erase_event(action, ev)
+	# (after the "any controller" ones: erasing one device's event takes the
+	# first event that matches it, and an "any controller" one would)
+	for pair in _vr_bind_events:
+		if InputMap.has_action(pair[0]) and InputMap.action_has_event(pair[0], pair[1]):
+			InputMap.action_erase_event(pair[0], pair[1])
+	_vr_bind_events = []
+	for a in VR_ACTIONS:
+		var action: String = a[0]
 		for b in vr_bind(action):
+			for dev in devices:
+				var e := InputEventJoypadButton.new()
+				e.device = dev
+				e.button_index = b
+				_add_vr_bind(action, e)
+				# trigger and grip also as their analog axes (a half pull counts)
+				if b == JOY_VR_TRIGGER or b == JOY_VR_GRIP:
+					var m := InputEventJoypadMotion.new()
+					m.device = dev
+					m.axis = JOY_VR_ANALOG_TRIGGER if b == JOY_VR_TRIGGER else JOY_VR_ANALOG_GRIP
+					m.axis_value = 1.0
+					_add_vr_bind(action, m)
+	for d in hands:
+		for pair in [["vr_click", 7], ["pause", 3]]: # (index pinch, menu gesture)
 			var e := InputEventJoypadButton.new()
-			e.device = -1 # any controller
-			e.button_index = b
-			InputMap.action_add_event(action, e)
-			# trigger and grip also as their analog axes (a half pull counts)
-			if b == JOY_VR_TRIGGER or b == JOY_VR_GRIP:
-				var m := InputEventJoypadMotion.new()
-				m.device = -1
-				m.axis = JOY_VR_ANALOG_TRIGGER if b == JOY_VR_TRIGGER else JOY_VR_ANALOG_GRIP
-				m.axis_value = 1.0
-				InputMap.action_add_event(action, m)
+			e.device = d
+			e.button_index = pair[1]
+			_add_vr_bind(pair[0], e)
+
+func _add_vr_bind(action: String, e: InputEvent):
+	InputMap.action_add_event(action, e)
+	if e.device != -1:
+		_vr_bind_events.append([action, e])
 
 func prepare_queue():
 	record_replays = false
