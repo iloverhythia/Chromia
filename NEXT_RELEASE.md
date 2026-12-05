@@ -71,3 +71,4 @@ in scripts/Savia.gd and empties this list.
 - Editor: PATTERNS has a second page (PAGE 2 >, next to DRAW) for Chromia maps, so nothing runs off the bottom of the screen. The ghost note buttons are there.
 - Lyrics: "Goes away in" and "Goes away to size" work when a line stays until the next lyric too. The line now goes away that way (fading, shrinking or growing) when the next lyric replaces or clears it, instead of vanishing at once. Lines without going-away settings act as before.
 - Editor: the lyric Textbox window has a Textbox picker listing each line of lyrics by time and words, with < PREV and NEXT >. Picking one selects its lyrics, jumps the song there so the grid shows it, and the window then changes only that line.
+- Editor: changing the playback speed while the song plays keeps your place. It used to jump to the end of the map.

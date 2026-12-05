@@ -43,6 +43,7 @@ var playing := false
 var _pos := 0.0 # seconds, when paused
 var _clock = null # steady clock {pos, t, out}
 var _ended := false
+var _lost := 0 # (the song found stopped short of its end and started again: _process)
 
 # ---- input
 var mouse := Vector2(-1, -1)
@@ -479,13 +480,14 @@ func music_offset() -> float:
 func tempo() -> float:
 	return map.tempo() if map else 1.0
 
+# (while playing, the song goes on at the new speed from where it is. It was
+# stopped and started again in the same frame: Godot then kept it stopped,
+# which looked like the song's end, and the editor jumped there)
 func set_tempo_slider(v: float):
 	if map == null:
 		return
-	var was := playing
-	var t := current_time()
-	if was:
-		pause_music()
+	if playing:
+		set_current_time(clamp(_media_pos() * 1000.0 + music_offset(), 0, total_time()))
 	map.tempo_slider = v
 	var tp := tempo()
 	music.pitch_scale = tp
@@ -493,9 +495,8 @@ func set_tempo_slider(v: float):
 	if ps is AudioEffectPitchShift:
 		ps.pitch_scale = 1.0 / tp
 	AudioServer.set_bus_effect_enabled(_music_bus, 0, abs(tp - 1.0) > 0.001)
-	if was:
-		set_current_time(t)
-		play_music()
+	if playing:
+		_clock = null # (the steady clock starts again at the new speed)
 
 # Where the song is. The playback position only moves when the audio thread
 # mixes the next piece, so the time since then is added. That time is worked
@@ -623,14 +624,23 @@ func _process(delta):
 	if map == null or not is_visible_in_tree():
 		return
 	if playing:
-		set_current_time(clamp(_media_pos() * 1000.0 + music_offset(), 0, total_time()))
-		if not music.playing and not _ended:
+		var at_s: float = (current_time() - music_offset()) / 1000.0 # (where it was last frame)
+		if not music.playing and not _ended and at_s < song_length - 0.5 and _lost < 5:
+			# (stopped short of the end: a stop and a start in the same frame,
+			# which Godot leaves stopped. Again from where it was, not the end)
+			_lost += 1
+			_clock = null
+			music.play(clamp(at_s, 0.0, song_length))
+		elif not music.playing and not _ended:
 			# MusicPlayer.OnEnded
 			_ended = true
 			playing = false
 			_clock = null
 			set_current_time(total_time())
 			_pos = song_length
+		else:
+			_lost = 0
+			set_current_time(clamp(_media_pos() * 1000.0 + music_offset(), 0, total_time()))
 	_update_modifiers()
 	_touch_step()
 	grid_pre_render()
