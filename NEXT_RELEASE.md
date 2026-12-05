@@ -73,3 +73,4 @@ in scripts/Savia.gd and empties this list.
 - Editor: the lyric Textbox window has a Textbox picker listing each line of lyrics by time and words, with < PREV and NEXT >. Picking one selects its lyrics, jumps the song there so the grid shows it, and the window then changes only that line.
 - Editor: changing the playback speed while the song plays keeps your place. It used to jump to the end of the map.
 - Editor: Space Notes keeps the notes in their order. A strong Exponential (or snapping to the beat) could put several notes on the same time, and they then came out in another order. Each now lands after the one before (on the next beat when snapping).
+- Watching a replay from the leaderboard with their settings no longer leaves you with their hit window and hitbox after you stop watching. Switching between their settings and yours (Tab) no longer keeps the replay's mods on afterward either.

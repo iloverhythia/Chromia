@@ -1706,6 +1706,7 @@ func toggle_board_replay_view():
 	get_tree().paused = false
 	Rhythia.replay = Replay.new()
 	Rhythia.replaying = true
+	Rhythia.set_meta("keep_prev_state", true) # (songload: your mods from before stay the ones put back)
 	get_tree().change_scene("res://scenes/loaders/songload.tscn")
 
 func toggle_spectate_view():

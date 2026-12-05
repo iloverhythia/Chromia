@@ -173,7 +173,13 @@ func finish():
 		Rhythia.replay = Replay.new()
 
 	if Rhythia.replaying:
-		Rhythia.save_current_state()
+		# (a leaderboard replay switched to / from their settings with Tab starts
+		# again: the mods kept from before the first start stay the ones put back,
+		# not the replay's own: HUD.toggle_board_replay_view)
+		if Rhythia.has_meta("keep_prev_state"):
+			Rhythia.remove_meta("keep_prev_state")
+		else:
+			Rhythia.save_current_state()
 		Rhythia.replay.connect("progress", self, "progress")
 		Rhythia.replay.read_data(Rhythia.replay_path)
 		# a short replay (< 70 signals) finishes reading without yielding, so

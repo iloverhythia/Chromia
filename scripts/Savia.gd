@@ -5198,7 +5198,15 @@ func parse_pb_str(txt: String):
 				"m_nofail": data.mod_nofail = true
 	return data
 var prev_state: Dictionary = {}
-func save_current_state(): prev_state = parse_pb_str(generate_pb_str())
+func save_current_state():
+	prev_state = parse_pb_str(generate_pb_str())
+	# someone else's settings are on (a leaderboard replay with their settings:
+	# SpectateSettings): their hit window and hitbox aren't yours, keep yours
+	if has_meta("spec_backup"):
+		var backup: Dictionary = get_meta("spec_backup")
+		for k in prev_state.keys():
+			if backup.has(k):
+				prev_state[k] = backup[k]
 func restore_prev_state(): for k in prev_state.keys(): set(k, prev_state.get(k))
 func apply_state(state: Dictionary): for k in state.keys(): set(k, state.get(k))
 
