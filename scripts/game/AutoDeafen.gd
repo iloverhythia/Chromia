@@ -11,7 +11,8 @@ extends Node
 # How: the Discord app on this PC (discord/DiscordVoice.gd: any call; you
 # connect it once with "Connect Discord"), then, if that can't, the Chromia
 # bot server-deafens your linked Discord account in a voice channel on a
-# server it's in (the server's voicedeafen.js). Or only one of the two.
+# server it's in (the server's voicedeafen.js; on the test server it asks
+# production's bot). Or only one of the two. The window: ui/AutoDeafenWindow.gd.
 #
 # One node under the root (get_or_make()), kept across scenes: the Discord
 # connection stays open while you're deafened.
@@ -346,118 +347,9 @@ static func open_settings(parent: Control):
 
 func _open_settings(parent: Control):
 	ask_config()
-	var old = parent.get_tree().root.get_node_or_null("AutoDeafenWindow")
-	if old:
-		old.queue_free()
-	var layer := CanvasLayer.new()
-	layer.name = "AutoDeafenWindow"
-	layer.layer = 50
-	parent.get_tree().root.add_child(layer)
-	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.6)
-	dim.anchor_right = 1
-	dim.anchor_bottom = 1
-	layer.add_child(dim)
-	var panel := PanelContainer.new()
-	panel.theme = parent.theme
-	panel.anchor_left = 0.5
-	panel.anchor_top = 0.5
-	panel.anchor_right = 0.5
-	panel.anchor_bottom = 0.5
-	panel.margin_left = -300
-	panel.margin_right = 300
-	panel.margin_top = -290
-	panel.margin_bottom = 290
-	dim.add_child(panel)
-	var v := VBoxContainer.new()
-	v.add_constant_override("separation", 8)
-	panel.add_child(v)
-	var title := Label.new()
-	title.text = "Auto deafen"
-	title.align = Label.ALIGN_CENTER
-	v.add_child(title)
-	var about := Label.new()
-	about.autowrap = true
-	about.text = "Deafens you in your Discord call while you play a map that passes these filters, and undeafens you when it ends, you fail or quit."
-	v.add_child(about)
-	var w := {}
-	w.enabled = _row_check(v, "On", "enabled")
-	w.start_pct = _row_spin(v, "Deafen from this far into the map (%)", "start_pct", 0, 100, 1)
-	w.min_len_s = _row_spin(v, "Only maps at least this long (seconds)", "min_len_s", 0, 3600, 5)
-	w.min_stars = _row_spin(v, "Only maps with at least these stars (0: any)", "min_stars", 0, 50, 0.1)
-	w.ranked_only = _row_check(v, "Only ranked maps", "ranked_only")
-	w.no_misses = _row_check(v, "Only if you haven't missed yet when it starts", "no_misses")
-	w.multiplayer = _row_check(v, "Also in multiplayer lobbies", "multiplayer")
-	w.undeafen_pause = _row_check(v, "Undeafen while paused", "undeafen_pause")
-	var mh := HBoxContainer.new()
-	var ml := Label.new()
-	ml.text = "How"
-	ml.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mh.add_child(ml)
-	var mo := OptionButton.new()
-	for i in range(METHODS.size()):
-		mo.add_item(METHODS[i][1], i)
-		if METHODS[i][0] == cfg.method:
-			mo.select(i)
-	mo.connect("item_selected", self, "_ad_method")
-	mh.add_child(mo)
-	v.add_child(mh)
-	var st := Label.new()
-	st.autowrap = true
-	st.name = "Status"
-	st.rect_min_size = Vector2(0, 60)
-	v.add_child(st)
-	var bh := HBoxContainer.new()
-	bh.add_constant_override("separation", 8)
-	for b in [["Connect Discord", "connect_app"], ["Disconnect", "disconnect_app"], ["Test (4 seconds)", "test"]]:
-		var btn := Button.new()
-		btn.text = b[0]
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.connect("pressed", self, b[1])
-		bh.add_child(btn)
-	v.add_child(bh)
-	var close := Button.new()
-	close.text = "Close"
-	close.connect("pressed", layer, "queue_free")
-	v.add_child(close)
-	_status_cb = weakref(st)
-	_ad_status("")
-
-func _ad_status(text: String):
-	if _status_cb == null or _status_cb.get_ref() == null:
-		return
-	var lines := []
-	if text != "":
-		lines.append(text)
-	if OS.has_feature("Windows"):
-		lines.append("Discord app: " + (("connected" + ((" as " + who) if who != "" else "")) if app_connected() else "not connected (press Connect Discord)"))
-	lines.append("Chromia bot: " + ("ready" if bot_ok and linked else ("link your Discord account to Chromia to use it" if bot_ok else "off on this server")) + " (voice channels on servers it's in)")
-	_status_cb.get_ref().text = PoolStringArray(lines).join("\n")
-
-func _row_check(v: Control, text: String, key: String) -> CheckBox:
-	var c := CheckBox.new()
-	c.text = text
-	c.pressed = bool(cfg[key])
-	c.connect("toggled", self, "_ad_set", [key])
-	v.add_child(c)
-	return c
-
-func _row_spin(v: Control, text: String, key: String, lo: float, hi: float, step: float) -> SpinBox:
-	var h := HBoxContainer.new()
-	var l := Label.new()
-	l.text = text
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(l)
-	var s := SpinBox.new()
-	s.min_value = lo
-	s.max_value = hi
-	s.step = step
-	s.value = float(cfg[key])
-	s.rect_min_size = Vector2(110, 0)
-	s.connect("value_changed", self, "_ad_set", [key])
-	h.add_child(s)
-	v.add_child(h)
-	return s
+	var w = load("res://scripts/ui/AutoDeafenWindow.gd").open_on(parent, self)
+	_status_cb = weakref(w)
+	w.call_deferred("_ad_status", "")
 
 func _ad_set(value, key: String):
 	cfg[key] = float(value) if DEFAULTS[key] is float else value
