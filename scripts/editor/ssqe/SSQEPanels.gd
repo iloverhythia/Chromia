@@ -928,7 +928,9 @@ func _toggle_objects_panel():
 func on_map_opened():
 	if replace_id_box:
 		replace_id_box.text = ""
-	if special_on:
+	# (Extra Objects closes on opening a map; also when it's the same map back
+	# from a playtest, which still has its Extra Objects view on)
+	if special_on or (ed.map != null and int(ed.map.render_mode) != 0):
 		_set_special(false)
 	refresh_values()
 
