@@ -195,6 +195,8 @@ static func current_mod_tags() -> Array:
 	if R.get("mod_drunk") == true: m.append("DR")
 	if R.get("mod_rotate_right") == true: m.append("RR")
 	if R.get("mod_rotate_left") == true: m.append("RL")
+	if R.get("mod_flip_right") == true: m.append("FR")
+	if R.get("mod_flip_left") == true: m.append("FL")
 	if R.mod_360: m.append("360S" if R.get("mod_360_shuffle") == true else "360")
 	if R.mod_strobe: m.append("ST")
 	if R.invert_mouse: m.append("IM")

@@ -32,6 +32,9 @@ func _init(song: Song):
 		var y: float = float(n[1])
 		if Rhythia.mod_mirror_x: x = 2 - x
 		if Rhythia.mod_mirror_y: y = 2 - y
+		var rp: Vector2 = Rhythia.flip_note_xy(x, y)
+		x = rp.x
+		y = rp.y
 		var z: float = float(n[2])
 		if raw.size() > 0 and z - raw[raw.size() - 1].z < 10:
 			# notes at (almost) the same time: aim between them

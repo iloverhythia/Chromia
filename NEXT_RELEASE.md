@@ -59,4 +59,6 @@ in scripts/Savia.gd and empties this list.
 - New mod: Drunk. The picture sways, waves and goes double; your mouse moves the cursor as always. It builds up over the first seconds of a song and stops while paused. Scores with it aren't sent. Not in VR (a swaying world in a headset makes people sick).
 - VR (Quest): a map you just downloaded keeps its icon. Older maps are converted right after downloading, and on the Quest the conversion lost covers stored in an older picture format, so those maps had no icon (and no picture on the map's screen).
 - New mods: Rotate Right and Rotate Left. The whole playfield (grid, notes, cursor, HUD) slowly turns clockwise or anticlockwise, a full turn every 30 seconds of song. Your cursor still moves the way your hand does on the screen. Scores count, like 360.
+- New mods: Flip Right and Flip Left. The map is turned a quarter turn to the right or left, the way Mirror X flips it (only one at a time). Scores count.
+- Drunk, Rotate Right, Rotate Left, Flip Right and Flip Left have their own mod icons now.
 - Staff: a new RST button left of the map Search box opens one menu with MOTD, MOTD list, Rank Map and (for the Christmas map pickers) the Christmas calendar, instead of each being its own button in the bar. MOTD and Rank Map work on the map whose screen is open. Players keep their Christmas button by the search box.

@@ -377,6 +377,7 @@ func _guess_lead_in() -> float:
 			p = (p - Vector2(1, 1)) * spread + Vector2(1, 1)
 			if Rhythia.mod_mirror_x: p.x = 2 - p.x
 			if Rhythia.mod_mirror_y: p.y = 2 - p.y
+			p = Rhythia.flip_note_xy(p.x, p.y)
 			hits.append([(float(n[2]) - Rhythia.start_offset) / speed, p])
 			if hits.size() >= 400:
 				break

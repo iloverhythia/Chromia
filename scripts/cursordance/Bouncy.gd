@@ -46,10 +46,16 @@ func _init(song:Song):
 			else:
 				if Rhythia.mod_mirror_x: note.x = 2 - note.x
 				if Rhythia.mod_mirror_y: note.y = 2 - note.y
+				var rp: Vector2 = Rhythia.flip_note_xy(note.x, note.y)
+				note.x = rp.x
+				note.y = rp.y
 				notes.append(note)
 		else:
 			if Rhythia.mod_mirror_x: note.x = 2 - note.x
 			if Rhythia.mod_mirror_y: note.y = 2 - note.y
+			var rp: Vector2 = Rhythia.flip_note_xy(note.x, note.y)
+			note.x = rp.x
+			note.y = rp.y
 			notes.append(note)
 
 

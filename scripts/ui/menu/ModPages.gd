@@ -35,7 +35,7 @@ const ORDER := [
 	"Chaos", "Strobe",
 	"360", "FlashlightMod",
 	"TrueFlashlightMod", "Shuffle360", "BloxSaberMod", "DrunkMod",
-	"RotateRightMod", "RotateLeftMod",
+	"RotateRightMod", "RotateLeftMod", "FlipRightMod", "FlipLeftMod",
 ]
 
 var mods: Control

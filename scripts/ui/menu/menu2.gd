@@ -1426,6 +1426,8 @@ func _format_mods(mods: Dictionary) -> String:
 	if mods.get("drunk", false): parts.append("Drunk")
 	if mods.get("rotate_right", false): parts.append("Rotate Right")
 	if mods.get("rotate_left", false): parts.append("Rotate Left")
+	if mods.get("flip_right", false): parts.append("Flip Right")
+	if mods.get("flip_left", false): parts.append("Flip Left")
 	var start_offset = float(mods.get("start_offset", 0.0))
 	if start_offset != 0.0: parts.append("Start %+dms" % int(start_offset))
 
@@ -3427,6 +3429,11 @@ func _add_new_mod_checkboxes():
 		"The whole playfield slowly turns clockwise while you play; your cursor still moves the way your hand does")
 	_mod_checkbox(mods, right, "RotateLeftMod", "Rotate Left", "mod_rotate_left", y + row_h * 4,
 		"The whole playfield slowly turns anticlockwise while you play; your cursor still moves the way your hand does")
+	# (same row as Rotate: ModPages puts every box in its place)
+	_mod_checkbox(mods, left, "FlipRightMod", "Flip Right", "mod_flip_right", y + row_h * 4,
+		"The map is turned a quarter turn to the right (clockwise), the way Mirror X flips it")
+	_mod_checkbox(mods, right, "FlipLeftMod", "Flip Left", "mod_flip_left", y + row_h * 4,
+		"The map is turned a quarter turn to the left (anticlockwise), the way Mirror X flips it")
 	_mod_checkbox(mods, left, "Shuffle360", "360 Shuffle", "mod_360_shuffle", y + row_h * 2,
 		"360, but the spin keeps changing speed and direction: the same way every time for a map (360 speed sets how fast)")
 	# (more mods than fit: they're on pages now, ModPages.gd)

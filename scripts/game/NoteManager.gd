@@ -790,6 +790,9 @@ func _setup_ghosts(list: Array, note_array: Array, colors: Array, basis: Basis, 
 		if hr: pos = ((pos - Vector2(1, -1)) * hr_spread) + Vector2(1, -1)
 		if mirror_x: pos.x = 2 - pos.x
 		if mirror_y: pos.y = (-pos.y) - 2
+		if Rhythia.mod_flip_right or Rhythia.mod_flip_left:
+			var rp: Vector2 = Rhythia.flip_note_xy(pos.x, -pos.y)
+			pos = Vector2(rp.x, -rp.y)
 		var c: Color = colors[(k + j) % ncolors] if not colors.empty() else Color(1, 1, 1)
 		_ghosts.append([pos, at, c, Transform(basis, Vector3(pos.x, pos.y, 4)), 0.0])
 	print("[ghost] %d ghost notes" % _ghosts.size())
@@ -937,7 +940,8 @@ func spawn_notes(note_array: Array, in_order: bool = false):
 	var chaos: bool = Rhythia.mod_chaos
 	var no_chaos := Vector2.ZERO
 	var basis: Basis = Transform().scaled(note_transform_scale).basis
-	var plain: bool = not hr and not mirror_x and not mirror_y and not chaos
+	var rot: bool = Rhythia.mod_flip_right or Rhythia.mod_flip_left
+	var plain: bool = not hr and not mirror_x and not mirror_y and not chaos and not rot
 	# (a Chromia map's ghost notes take their turn in the colorset like any
 	# note: the colors go round the real and ghost notes together, in time
 	# order (a real note first at the same time), so nothing gives them away)
@@ -965,6 +969,9 @@ func spawn_notes(note_array: Array, in_order: bool = false):
 		if hr: pos = ((pos - Vector2(1, -1)) * hr_spread) + Vector2(1, -1) # (Harder Rock: wider)
 		if mirror_x: pos.x = 2 - pos.x
 		if mirror_y: pos.y = (-pos.y) - 2
+		if rot:
+			var rp: Vector2 = Rhythia.flip_note_xy(pos.x, -pos.y)
+			pos = Vector2(rp.x, -rp.y)
 		notes.append([pos, data[2], Globals.NSTATE_ACTIVE, colors[(i + gi) % ncolors], chaos_offset, Transform(basis, Vector3(pos.x, pos.y, 4))])
 
 	_setup_ghosts(gl, note_array, colors, basis, hr, hr_spread, mirror_x, mirror_y)
