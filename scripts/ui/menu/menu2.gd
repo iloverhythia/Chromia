@@ -3422,7 +3422,7 @@ func _add_new_mod_checkboxes():
 	_mod_checkbox(mods, right, "BloxSaberMod", "Blox Saber", "mod_blox_saber", y + row_h * 3,
 		"Pause as often as you like: no wait after unpausing before you can pause again. Scores aren't submitted (no XP, SP, RP or leaderboard)")
 	_mod_checkbox(mods, left, "DrunkMod", "Drunk", "mod_drunk", y + row_h * 3,
-		"Everything sways, waves and doubles, and your cursor follows your aim late and loosely, wandering a little. Scores aren't submitted (no XP, SP, RP or leaderboard)")
+		"Everything sways, waves and doubles (your mouse moves the cursor as always). Scores aren't submitted (no XP, SP, RP or leaderboard)")
 	_mod_checkbox(mods, left, "RotateRightMod", "Rotate Right", "mod_rotate_right", y + row_h * 4,
 		"The whole playfield slowly turns clockwise while you play; your cursor still moves the way your hand does")
 	_mod_checkbox(mods, right, "RotateLeftMod", "Rotate Left", "mod_rotate_left", y + row_h * 4,

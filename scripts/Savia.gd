@@ -790,7 +790,7 @@ func report_map_completion(song_id: String):
 	if mod_blox_saber: # (Blox Saber: pausing without the wait, so never sent)
 		Globals.notify(Globals.NOTIFY_INFO, "Blox Saber is on, so this score isn't sent (no XP, SP or leaderboard).", "Score not submitted", 6)
 		return
-	if mod_drunk: # (Drunk: the cursor isn't where you aim, so never sent)
+	if mod_drunk: # (Drunk: never sent)
 		Globals.notify(Globals.NOTIFY_INFO, "Drunk is on, so this score isn't sent (no XP, SP or leaderboard).", "Score not submitted", 6)
 		return
 	if offline_mode: # (Offline Mode: scores stay on your computer)
@@ -3898,9 +3898,8 @@ var mod_reverse: bool = false setget set_mod_reverse
 # NoteManager pause_cooldown). Scores aren't sent (report_map_completion) and
 # give no RP (offline_rp_rules_ok); local bests are kept apart ("m_blox").
 var mod_blox_saber: bool = false setget set_mod_blox_saber
-# Drunk: the picture sways, waves and doubles, and the cursor follows your aim
-# loosely, late and wandering (scripts/game/Drunk.gd, Cursor.gd). Scores
-# aren't sent (the cursor isn't where you aim), like Blox Saber.
+# Drunk: the picture sways, waves and doubles (scripts/game/Drunk.gd); the
+# mouse moves the cursor as always. Scores aren't sent, like Blox Saber.
 var mod_drunk: bool = false setget set_mod_drunk
 # Rotate Right / Rotate Left (Rotate.gd): the playfield turns slowly, one way
 # or the other (only one of the two is on at a time)

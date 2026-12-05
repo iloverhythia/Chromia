@@ -1,13 +1,13 @@
 extends CanvasLayer
 # Drunk mod (Rhythia.mod_drunk), added by Game.gd: the picture sways, tilts
-# and breathes, waves a little and is seen double. The cursor's half is in
-# Cursor.gd (_drunk_step): it follows your aim late and loosely, overshooting
-# and wandering. Both build up over the first seconds of the song, and the
-# picture is still while the song is paused (so the pause screen can be read).
+# and breathes, waves a little and is seen double. It builds up over the first
+# seconds of the song and is still while the song is paused (so the pause
+# screen can be read). The cursor moves as always: your mouse is untouched
+# (it used to follow your aim late and loosely; players wanted the mouse as
+# it is).
 #
 # VR: a CanvasLayer isn't drawn in a headset (only on the computer's screen),
-# and moving the world in a headset makes people sick, so there it is only the
-# cursor's half.
+# and moving the world in a headset makes people sick, so it does nothing there.
 
 const SHADER := """
 shader_type canvas_item;
