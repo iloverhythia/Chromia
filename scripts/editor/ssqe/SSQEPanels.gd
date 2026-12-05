@@ -75,6 +75,14 @@ var note_sv := 1.0 # (Extra Objects > Note SV's box)
 var note_sv_count: Label
 var last_selected_sv = null
 var gfx_lyric_box: LineEdit # (GRAPHICS > Lyrics: Chromia's lyrics in the main panel)
+# PATTERNS has two pages (it ran past the bottom of the screen): the nodes of
+# page 2 (the rest are page 1). Page 2 only for Chromia maps (its tools are theirs)
+var patterns_page := 1
+var _page2 := {}
+func _p2(n):
+	_page2[n] = true
+	return n
+
 var _chromia_nodes := [] # (GRAPHICS > Lyrics: shown for Chromia maps, chromia_map())
 
 # a Chromia map (made as one, opened from a .chrm, or with lyrics): its own tools show
@@ -565,13 +573,19 @@ func build():
 	_check(X + 0, Y + 490, "Curve Bezier", 27, "s:curveBezier", g, 370)
 	_number_box(X + 0, Y + 560, 100, 40, 27, "s:bezierDivisor", 1, g, 1)
 	_btn(X + 110, Y + 560, 100, 40, "DRAW", 27, "_kb", ["drawBezier"], g)
+	_chromia_nodes.append(_btn(X + 220, Y + 560, 140, 40, "PAGE 2 >", 27, "_patterns_page", [2], g))
+	# --- page 2
+	_p2(_label(X + 0, Y + 20, 360, 30, "Patterns: page 2", 30, g, false))
+	_p2(_btn(X + 370, Y + 20, 175, 40, "< PAGE 1", 27, "_patterns_page", [1], g))
 	# Chromia's ghost notes: notes that look real in the game but are never
 	# judged or counted. Placed like notes while this is on; the selected
 	# notes made ghosts (or real again)
-	ghost_button = _btn(X + 220, Y + 622, 140, 36, "GHOST NOTES: OFF", 19, "_toggle_ghost_placing", [], g)
-	_chromia_nodes.append(items[-1].node)
-	_btn(X + 220, Y + 664, 140, 36, "MAKE GHOST / REAL", 19, "_toggle_selected_ghost", [], g)
-	_chromia_nodes.append(items[-1].node)
+	_p2(_label(X + 0, Y + 80, 545, 30, "Ghost Notes", 30, g, false))
+	ghost_button = _p2(_btn(X + 0, Y + 120, 265, 40, "GHOST NOTES: OFF", 26, "_toggle_ghost_placing", [], g))
+	_p2(_btn(X + 280, Y + 120, 265, 40, "MAKE GHOST / REAL", 26, "_toggle_selected_ghost", [], g))
+	var gh_help: Label = _p2(_label(X + 0, Y + 170, 545, 100, "Ghost notes look like real notes in the game, but they're never hit, missed or counted. With GHOST NOTES on, the notes you place are ghost notes. MAKE GHOST / REAL switches the selected notes.", 22, g, false))
+	gh_help.valign = Label.VALIGN_TOP
+	gh_help.autowrap = true
 	_label(X + 0, Y + 80, 175, 30, "Rotate by Degrees:", 30, g, false)
 	_label(X + 0, Y + 160, 100, 30, "Scale by Percent:", 30, g, false)
 	_label(X + 0, Y + 530, 100, 30, "Draw Bezier with Divisor:", 30, g, false)
@@ -1245,7 +1259,14 @@ func _apply_visibility():
 			vis = vis and not ed.s.oldQuantumSnap
 		if vis and _chromia_nodes.has(it.node):
 			vis = chromia_map()
+		if vis and it.group == "PATTERNS":
+			var pg: int = patterns_page if chromia_map() else 1
+			vis = (pg == 2) == _page2.has(it.node)
 		it.node.visible = vis
+
+func _patterns_page(n: int):
+	patterns_page = n
+	_apply_visibility()
 
 func _update_nav_text():
 	for k in nav_buttons:
