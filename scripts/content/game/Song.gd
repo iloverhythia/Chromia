@@ -699,7 +699,7 @@ func _pb_is_old(pb_str: String, pb: Dictionary) -> bool:
 		var t := _map_file_time()
 		if t != 0 and int(c[1]) == t:
 			return false
-		var h := compute_chart_hash()
+		var h := _chart_hash_safely()
 		if h == "":
 			return false
 		if h == String(c[0]):
@@ -709,9 +709,25 @@ func _pb_is_old(pb_str: String, pb: Dictionary) -> bool:
 		return true
 	# a best from before versions were kept: on a map from the editor, one
 	# set on a different number of notes is from another version
-	if id.begins_with("chromia_editor_"):
-		return int(pb.get("total_notes", -1)) != read_notes().size()
+	# (note_count: known without reading the notes)
+	if id.begins_with("chromia_editor_") and int(note_count) > 0:
+		return int(pb.get("total_notes", -1)) != int(note_count)
 	return false
+
+# the chart's fingerprint, read the way the star rater does (its thread may be
+# reading the same notes: reading them at the same time crashes the game);
+# notes read only for this are let go again, as the menu keeps them
+func _chart_hash_safely() -> String:
+	Rhythia.lock_song_notes(self)
+	var had_notes := notes.size() > 0
+	var got = read_notes()
+	var h := ""
+	if got is Array and not got.empty():
+		h = compute_chart_hash()
+	if not had_notes and songType != Globals.MAP_RAW and songType != Globals.MAP_TXT:
+		discard_notes()
+	Rhythia.unlock_song_notes(self)
+	return h
 
 # Have you passed this map, with any mods or speed? (The map list's
 # "completed" / "uncompleted" filters. The bests are read the first time it's
@@ -761,7 +777,7 @@ func set_pb_if_better(pb_str: String, pb: Dictionary, played_now: bool = false):
 			# (which version of the map it was set on: get_pb)
 			if not _pb_charts_loaded:
 				_load_pb_charts()
-			_pb_charts[pb_str] = [compute_chart_hash(), _map_file_time()]
+			_pb_charts[pb_str] = [_chart_hash_safely(), _map_file_time()]
 			_save_pb_charts()
 		return true
 	else: return false
