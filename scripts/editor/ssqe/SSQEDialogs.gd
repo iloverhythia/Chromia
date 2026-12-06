@@ -2392,6 +2392,7 @@ func _ls_lyrics(selected_only: bool) -> Array:
 # what the window changes: the selected lyrics, or (none) the style new lyrics get
 func _ls_pick_targets():
 	var CM = load(CM_PATH)
+	_ls.new_layer = -1
 	_ls.targets = _ls_lyrics(true)
 	_ls.before = []
 	for o in _ls.targets:
@@ -2409,7 +2410,7 @@ func _ls_pick_targets():
 		if picked:
 			_ls.target.text = "Changing the %d selected lyric%s as you go. Undo takes it back in one step once this window closes." % [_ls.targets.size(), "" if _ls.targets.size() == 1 else "s"]
 		else:
-			_ls.target.text = "Changing every textbox: all %d lyric%s, and new ones. To change one, pick it in Textbox below (or select lyrics on the timeline, then USE SELECTED)." % [_ls.targets.size(), "" if _ls.targets.size() == 1 else "s"]
+			_ls.target.text = "Changing every textbox: all %d lyric%s, and new ones. Pick a textbox (layer) below, + New textbox for another one on screen at once, or < PREV / NEXT > for one line." % [_ls.targets.size(), "" if _ls.targets.size() == 1 else "s"]
 	else:
 		_ls.style = CM.full_style(lyric_brush if lyric_brush_set else {})
 		_ls.target.text = "No lyrics yet: this is how the textbox will look. Add lyrics in LYRICS (CHROMIA) on the GRAPHICS page."
@@ -2455,50 +2456,133 @@ static func _ls_time(ms: float) -> String:
 		t = "0" + t
 	return "%d:%s" % [int(s / 60.0), t]
 
+# the picker: every textbox, each layer in use (its lyrics), and a new layer.
+# (One item per layer, not per line: a song has more lines than fit on the
+# screen. < PREV / NEXT > go through the lines one at a time.)
 func _ls_fill_picker():
-	var lines := _ls_lines()
-	_ls.lines = lines
+	var counts := {}
+	var first := {}
+	for o in _ls_lyrics(false):
+		var k := _ls_layer_of(o)
+		counts[k] = int(counts.get(k, 0)) + 1
+		if not first.has(k) and String(o.text).strip_edges() != "":
+			first[k] = String(o.text).trim_prefix("-").trim_suffix("-")
+	var keys := counts.keys()
+	keys.sort()
+	var items := [[-1, false]]
 	var p: OptionButton = _ls.pick
 	p.clear()
 	p.add_item("Every textbox (all lyrics)")
+	for k in keys:
+		var s: String = first.get(k, "")
+		if s.length() > 24:
+			s = s.substr(0, 23) + "..."
+		p.add_item("Layer %d textbox: %d lyric%s%s" % [k, counts[k], "" if counts[k] == 1 else "s", ("  (" + s + ")") if s != "" else ""])
+		items.append([k, false])
+	var free := -1
+	for k in range(10):
+		if not counts.has(k):
+			free = k
+			break
+	if free >= 0:
+		p.add_item("+ New textbox (layer %d)" % free)
+		items.append([free, true])
+	_ls.items = items
+	# which one is shown: the new one, a layer whose lyrics (or a line of
+	# them) are what's changed, or every one
 	var at := 0
-	for i in range(lines.size()):
-		var words := []
-		for o in lines[i]:
-			words.append(String(o.text).trim_prefix("-").trim_suffix("-"))
-		var s := PoolStringArray(words).join(" ")
-		if s.length() > 42:
-			s = s.substr(0, 41) + "..."
-		var k := _ls_layer_of(lines[i][0])
-		p.add_item("%d.  %s   %s%s" % [i + 1, _ls_time(float(lines[i][0].ms)), ("[layer %d] " % k) if k > 0 else "", s])
-		if not _ls.get("all", true) and _ls.targets.size() == lines[i].size() and _ls.targets.has(lines[i][0]):
-			at = i + 1
+	var cur := _ls_cur_layer()
+	for i in range(items.size()):
+		if int(_ls.get("new_layer", -1)) >= 0:
+			if items[i][1] and int(items[i][0]) == int(_ls.new_layer):
+				at = i
+		elif not items[i][1] and cur >= 0 and int(items[i][0]) == cur:
+			at = i
 	p.select(at)
 
-# a textbox picked (0: every one)
+# the layer the lyrics being changed are on (-1: every lyric, or several layers)
+func _ls_cur_layer() -> int:
+	if _ls.get("all", true) or _ls.targets.empty():
+		return -1
+	var k := _ls_layer_of(_ls.targets[0])
+	for o in _ls.targets:
+		if _ls_layer_of(o) != k:
+			return -1
+	return k
+
+# an item picked: every textbox, a layer's lyrics, or a new layer
 func _ls_pick_line(i: int):
 	_ls_commit()
-	var lines := _ls_lines() # (the commit may have made new copies of the lyrics)
+	_ls.new_layer = -1
 	ed.map.clear_selected()
-	if i > 0 and i <= lines.size():
-		var line: Array = lines[i - 1]
-		ed.map.special_objects.set_selected(line)
-		ed.set_current_time(float(line[0].ms))
-		ed.seek_music(float(line[0].ms))
+	var items: Array = _ls.get("items", [])
+	if i <= 0 or i >= items.size():
+		_ls_pick_targets()
+		_ls_fill()
+		return
+	var k := int(items[i][0])
+	if items[i][1]:
+		# a new textbox: no lyrics on it yet; the ones you add go on it
+		_ls_pick_targets()
+		_ls.targets = []
+		_ls.before = []
+		_ls.all = false
+		_ls.changed = false
+		_ls.new_layer = k
+		var CM = load(CM_PATH)
+		_ls.style = CM.full_style({})
+		_ls.style["layer"] = k
+		lyric_brush = CM.clean_style(_ls.style)
+		lyric_brush_set = true
+		_ls.target.text = "New textbox on layer %d: lyrics you add now go on it, looking like this. To move lyrics onto it, select them on the timeline, USE SELECTED, then set Layer to %d." % [k, k]
+		_ls_fill_picker()
+		_ls_fill()
+		return
+	var objs := []
+	for o in _ls_lyrics(false):
+		if _ls_layer_of(o) == k:
+			objs.append(o)
+	if not objs.empty():
+		ed.map.special_objects.set_selected(objs)
+		ed.set_current_time(float(objs[0].ms))
+		ed.seek_music(float(objs[0].ms))
 	_ls_pick_targets()
+	if not objs.empty():
+		_ls.target.text = "Changing the layer %d textbox: its %d lyric%s. New lyrics get this look too." % [k, objs.size(), "" if objs.size() == 1 else "s"]
 	_ls_fill()
 
+# < PREV / NEXT >: the lines one at a time (of the layer shown, or every layer)
 func _ls_step(d: int):
-	var n: int = _ls_lines().size()
-	if n == 0:
+	_ls_commit()
+	var k := _ls_cur_layer()
+	var lines := []
+	for line in _ls_lines():
+		if k < 0 or _ls_layer_of(line[0]) == k:
+			lines.append(line)
+	if lines.empty():
 		return
-	var i: int = int(_ls.pick.selected) + d
-	if i < 1:
-		i = n if d < 0 else 1
-	elif i > n:
-		i = n
-	_ls.pick.select(i)
-	_ls_pick_line(i)
+	var at := -1
+	if not _ls.get("all", true) and not _ls.targets.empty():
+		for i in range(lines.size()):
+			if lines[i].has(_ls.targets[0]):
+				at = i
+				break
+	var i: int
+	if at < 0:
+		i = 0 if d > 0 else lines.size() - 1
+	elif lines[at].size() != _ls.targets.size():
+		i = at # (a whole layer picked: its first line)
+	else:
+		i = int(clamp(at + d, 0, lines.size() - 1))
+	var line: Array = lines[i]
+	_ls.new_layer = -1
+	ed.map.clear_selected()
+	ed.map.special_objects.set_selected(line)
+	ed.set_current_time(float(line[0].ms))
+	ed.seek_music(float(line[0].ms))
+	_ls_pick_targets()
+	_ls.target.text = "Changing line %d of %d%s: %d lyric%s. < PREV / NEXT > go to the others." % [i + 1, lines.size(), (" on layer %d" % k) if k >= 0 else "", line.size(), "" if line.size() == 1 else "s"]
+	_ls_fill()
 
 # the controls from the style
 func _ls_fill():
