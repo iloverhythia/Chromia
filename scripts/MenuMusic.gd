@@ -44,6 +44,10 @@ static func cache_dir() -> String:
 func _ready():
 	Directory.new().make_dir_recursive(cache_dir())
 	_load_saved_list()
+	# (the website's Game view plays no menu music: downloading every song only
+	# slowed the replay's own downloads down: WebReplay.gd)
+	if load("res://scripts/WebReplay.gd").wanted():
+		return
 	_fetch_list()
 
 # is it this song's time of year? (a song of every month: always)

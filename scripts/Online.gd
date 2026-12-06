@@ -276,6 +276,8 @@ func _migrate_legacy_cache_files():
 # in the list as soon as the menu opens. Returns true if any cache was loaded.
 func load_cached_db_maps():
 	yield(get_tree(), "idle_frame")
+	if load("res://scripts/WebReplay.gd").wanted():
+		return false # (the website's Game view: it gets its one map itself)
 	_migrate_legacy_cache_files()
 	var loaded := false
 	for api_idx in range(mapdb_apis.size()):
@@ -291,6 +293,11 @@ func load_cached_db_maps():
 
 func load_db_maps():
 	yield(get_tree(), "idle_frame")
+	if load("res://scripts/WebReplay.gd").wanted():
+		# (the website's Game view gets its one map itself: the online map
+		# list took a second to download and read before the replay showed)
+		emit_signal("db_maps_done")
+		return
 
 	var dir := Directory.new()
 	if not dir.dir_exists(Globals.p(CACHE_DIR)):
