@@ -648,7 +648,70 @@ func save_pbs():
 
 func get_pb(pb_str: String):
 	if not pbs_loaded: load_pbs()
-	return pb_data.get(pb_str, {})
+	var pb = pb_data.get(pb_str, {})
+	if pb is Dictionary and not pb.empty() and _pb_is_old(pb_str, pb):
+		return {} # (set on another version of the map: an edited one has a new best)
+	return pb
+
+# Which version of the map each best was set on: next to the bests file, in
+# <id>.charts ({best's key: [the chart's fingerprint, the map file's time
+# then]}), so older builds still read the bests file itself. The time makes
+# the check quick: the notes are only fingerprinted when the file changed.
+var _pb_charts := {}
+var _pb_charts_loaded := false
+
+func _pb_charts_path() -> String:
+	return Rhythia.user_best_dir + "/" + id + ".charts"
+
+func _load_pb_charts():
+	_pb_charts_loaded = true
+	_pb_charts = {}
+	var f := File.new()
+	if f.open(_pb_charts_path(), File.READ) != OK:
+		return
+	var r := JSON.parse(f.get_as_text())
+	f.close()
+	if r.error == OK and r.result is Dictionary:
+		_pb_charts = r.result
+
+func _save_pb_charts():
+	if Rhythia.single_map_mode:
+		return
+	var f := File.new()
+	if f.open(_pb_charts_path(), File.WRITE) == OK:
+		f.store_string(to_json(_pb_charts))
+		f.close()
+
+func _map_file_time() -> int:
+	var p := String(filePath)
+	var f := File.new()
+	if p == "" or not f.file_exists(p):
+		return 0
+	return int(f.get_modified_time(p))
+
+func _pb_is_old(pb_str: String, pb: Dictionary) -> bool:
+	if Rhythia.single_map_mode:
+		return false
+	if not _pb_charts_loaded:
+		_load_pb_charts()
+	var c = _pb_charts.get(pb_str)
+	if c is Array and c.size() >= 2:
+		var t := _map_file_time()
+		if t != 0 and int(c[1]) == t:
+			return false
+		var h := compute_chart_hash()
+		if h == "":
+			return false
+		if h == String(c[0]):
+			c[1] = t # (the same notes: quick again next time)
+			_save_pb_charts()
+			return false
+		return true
+	# a best from before versions were kept: on a map from the editor, one
+	# set on a different number of notes is from another version
+	if id.begins_with("chromia_editor_"):
+		return int(pb.get("total_notes", -1)) != read_notes().size()
+	return false
 
 # Have you passed this map, with any mods or speed? (The map list's
 # "completed" / "uncompleted" filters. The bests are read the first time it's
@@ -685,7 +748,7 @@ func is_pb_better(ob: Dictionary, pb: Dictionary):
 	if pb.pauses < ob.pauses: return true
 	elif pb.pauses > ob.pauses: return false
 
-func set_pb_if_better(pb_str: String, pb: Dictionary):
+func set_pb_if_better(pb_str: String, pb: Dictionary, played_now: bool = false):
 	if Rhythia.single_map_mode:
 		return false
 	if not pbs_loaded: load_pbs()
@@ -694,6 +757,12 @@ func set_pb_if_better(pb_str: String, pb: Dictionary):
 	if is_pb_better(ob, pb):
 		pb_data[pb_str] = pb
 		save_pbs()
+		if played_now:
+			# (which version of the map it was set on: get_pb)
+			if not _pb_charts_loaded:
+				_load_pb_charts()
+			_pb_charts[pb_str] = [compute_chart_hash(), _map_file_time()]
+			_save_pb_charts()
 		return true
 	else: return false
 

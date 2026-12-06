@@ -5107,7 +5107,7 @@ func do_pb_check_and_set() -> bool:
 	pb.has_passed = song_end_type == Globals.END_PASS
 	pb.max_combo = song_end_combo
 	pb.ts = OS.get_unix_time()
-	return selected_song.set_pb_if_better(generate_pb_str(true), pb)
+	return selected_song.set_pb_if_better(generate_pb_str(true), pb, true)
 func get_best():
 	return selected_song.get_pb(generate_pb_str(true))
 
