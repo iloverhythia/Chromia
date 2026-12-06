@@ -258,6 +258,35 @@ func _add_new_absolute():
 	cb.pressed = Rhythia.new_absolute_mode
 	cb.connect("pressed", self, "_new_absolute_pressed", [cb])
 	connect("pressed", self, "_absolute_pressed", [cb])
+	_add_raw_mouse(cb)
+
+# Settings > Raw Mouse Input, under New Absolute Mode (computers only: Cursor.gd
+# _raw_abs). Like New Absolute Mode it needs Absolute Mode, and goes with it.
+func _add_raw_mouse(after: CheckBox):
+	var parent = get_parent()
+	if parent == null or parent.has_node("RawMouse") or Rhythia.device("mobile") or OS.has_feature("JavaScript"):
+		return
+	var cb = duplicate()
+	cb.visible = true # (copied from a box that may be hidden: the Wave Menu one is)
+	cb.name = "RawMouse"
+	cb.target = "raw_mouse"
+	cb.text = "Raw Mouse Input"
+	cb.hint_tooltip = "Absolute Mode from your mouse's own movement instead of the Windows pointer: no pointer acceleration (Enhance Pointer Precision) and no Windows pointer speed. Stops the cursor slowly drifting away when you repeat the same motion.\nThe cursor may move a different amount than before: set it with Absolute Scale. (Relative mode already gets raw input.) Turns Absolute Mode on. Takes effect in the next song."
+	parent.add_child(cb)
+	parent.move_child(cb, after.get_index() + 1)
+	cb.pressed = Rhythia.raw_mouse
+	cb.connect("pressed", self, "_raw_mouse_pressed", [cb])
+	connect("pressed", self, "_absolute_raw_pressed", [cb])
+
+func _raw_mouse_pressed(cb: CheckBox):
+	if cb.pressed and not Rhythia.absolute_mode:
+		Rhythia.absolute_mode = true
+		pressed = true
+
+func _absolute_raw_pressed(cb: CheckBox):
+	if not pressed and Rhythia.raw_mouse:
+		Rhythia.raw_mouse = false
+		cb.pressed = false
 
 func _new_absolute_pressed(cb: CheckBox):
 	if cb.pressed and not Rhythia.absolute_mode:

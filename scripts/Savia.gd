@@ -4305,6 +4305,9 @@ func _set_new_absolute_mode(v: bool):
 func new_abs_on() -> bool:
 	return new_absolute_mode and absolute_mode
 var absolute_scale: float = 1
+# Raw Mouse Input (with Absolute Mode, on a computer): the mouse's own movement,
+# not the Windows pointer (no pointer acceleration). Cursor.gd _raw_abs
+var raw_mouse: bool = false
 var edge_drift: float = 0
 var disable_intro: bool = false
 # Experimental: animated contour-line background in the menu.
@@ -5627,6 +5630,7 @@ func load_saved_settings(saveFile: String = Globals.p("user://settings.json")):
 		if data.has("absolute_mode"):
 			absolute_mode = data.absolute_mode
 		new_absolute_mode = bool(data.get("new_absolute_mode", false))
+		raw_mouse = bool(data.get("raw_mouse", false))
 		if data.has("absolute_scale"):
 			absolute_scale = data.absolute_scale
 		if data.has("cursor_trail"):
@@ -6668,6 +6672,7 @@ func _write_settings_file(saveFile: String):
 			lock_mouse = lock_mouse,
 			absolute_mode = absolute_mode,
 			new_absolute_mode = new_absolute_mode,
+			raw_mouse = raw_mouse,
 			absolute_scale = absolute_scale,
 			cursor_trail = cursor_trail,
 			trail_detail = trail_detail,

@@ -154,7 +154,21 @@ func _predict_offset() -> Vector2:
 	return _tp.offset(OS.get_ticks_usec(), Rhythia.mobile_predict_ms / 1000.0, cap, _pred_frame)
 
 func _predicted_mouse() -> Vector2:
+	if _raw_abs:
+		return _raw_pos
 	return get_viewport().get_mouse_position() + _predict_offset()
+
+# Settings > Raw Mouse Input (Absolute Mode, on a computer): the mouse is held
+# (captured), so Windows hands over the mouse's own counts, and the cursor's
+# spot on the screen is kept here from them. The Windows pointer isn't used:
+# no pointer acceleration (Enhance Pointer Precision), which moved a quick
+# stroke further than the slow one back and let the cursor creep away.
+var _raw_abs: bool = bool(Rhythia.get("raw_mouse")) and Rhythia.absolute_mode and not Rhythia.replaying and not Rhythia.vr and not Rhythia.device("mobile") and not OS.has_feature("JavaScript") and not _legacy
+var _raw_pos := Vector2.ZERO
+
+func _raw_move(rel: Vector2):
+	var r: Rect2 = get_viewport().get_visible_rect()
+	_raw_pos = Vector2(clamp(_raw_pos.x + rel.x, r.position.x, r.end.x - 1), clamp(_raw_pos.y + rel.y, r.position.y, r.end.y - 1))
 
 # relative mode, one finger movement: the cursor moves from where it really is
 # (not from where the lead drew it)
@@ -236,6 +250,8 @@ func _input(event: InputEvent):
 			visible = true
 			if (event is InputEventMouseMotion):
 				_face_accum += Rhythia.mouse_rel(event)
+				if _raw_abs:
+					_raw_move(event.relative)
 				if _pred and Rhythia.absolute_mode:
 					_predict_input(event.position)
 				if _pred and not Rhythia.absolute_mode:
@@ -295,7 +311,7 @@ func check_debug_mouse_toggle():
 		if mt == 2:
 			Input.set_custom_mouse_cursor(load("res://assets/images/ui/blank.png"))
 			Input.set_mouse_mode(Input.MOUSE_MODE_HIDDEN)
-			if Rhythia.absolute_mode:
+			if Rhythia.absolute_mode and not _raw_abs:
 				Input.set_mouse_mode(Input.MOUSE_MODE_CONFINED)
 			else:
 				Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
@@ -533,7 +549,12 @@ func _ready():
 		Input.use_accumulated_input = true # (as it was then)
 
 	if not Rhythia.replaying:
-		if not Rhythia.absolute_mode:
+		if _raw_abs:
+			# (starts where the mouse is, then the mouse is held)
+			_raw_pos = Vector2.ZERO
+			_raw_move(get_viewport().get_mouse_position())
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		elif not Rhythia.absolute_mode:
 			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 		else:
 			Input.set_mouse_mode(Input.MOUSE_MODE_CONFINED)
