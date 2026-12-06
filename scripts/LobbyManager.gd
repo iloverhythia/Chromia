@@ -1630,8 +1630,8 @@ func _upload_asset_file(kind: String, file: String, sha: String):
 # watch waits for them a moment (spectate_assets_ready).
 var _asset_downloads := {} # "sha.ext" -> tries left
 var _asset_kinds := {} # "sha.ext" -> kind (border / mesh / font hold the first load; background media don't)
-const _BLOCKING_ASSETS := ["border", "mesh", "font"]
-const SPECTATE_ASSET_WAIT := 1.5 # (seconds the first load of a watch waits for their border / mesh / font)
+const _BLOCKING_ASSETS := ["border", "mesh", "font", "sound"] # (sounds: small, and a replay on the website started before its hit / miss sound was here played the game's own)
+const SPECTATE_ASSET_WAIT := 1.5 # (seconds the first load of a watch waits for their border / mesh / font / sounds)
 var _asset_cache_tidied := false
 
 func fetch_spectate_assets(settings):

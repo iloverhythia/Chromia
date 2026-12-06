@@ -83,6 +83,12 @@ const DEFAULT_IDS := {
 }
 # set while theirs are on (their colorset is the one they had on screen)
 const FORCED := {"random_colorset": false}
+# your sounds: hit / miss sounds on or off, and the music, hit and miss
+# volumes (audio buses, in dB). Sent always; only the website's Game view of
+# a replay puts them on (WebReplay.gd): someone watching you live keeps their
+# own sound settings.
+const SOUND_SWITCH_KEYS := ["play_hit_snd", "play_miss_snd"]
+const SOUND_BUSES := {"music_volume_db": "Music", "hit_volume_db": "HitSound", "miss_volume_db": "MissSound"}
 # someone playing in VR: a still camera
 const FLAT_FOR_VR := {"cam_unlock": false, "parallax": 0.0, "ui_parallax": 0.0, "grid_parallax": 0.0}
 
@@ -183,6 +189,13 @@ static func collect() -> Dictionary:
 			var ssha := sha_of(sf)
 			if ssha != "":
 				out[kind + "_sound_file"] = "%s.%s" % [ssha, sf.get_extension().to_lower()]
+	for k in SOUND_SWITCH_KEYS:
+		if k in Rhythia:
+			out[k] = bool(backup[k] if backup.has(k) else Rhythia.get(k))
+	for k in SOUND_BUSES:
+		var bi := AudioServer.get_bus_index(SOUND_BUSES[k])
+		if bi >= 0:
+			out[k] = stepify(clamp(AudioServer.get_bus_volume_db(bi), -80.0, 24.0), 0.01)
 	out["_vr"] = bool(Rhythia.vr)
 	# your VR hands (shown to spectators: HUD.gd): the furry paws are in every
 	# game; custom models are uploaded (LobbyManager.upload_spectate_assets)
@@ -478,6 +491,15 @@ static func apply(their: Dictionary, peer_id: int):
 			var stream = Globals.audioLoader.load_file(spath)
 			if stream is AudioStream:
 				Rhythia.set(kind + "_snd", stream)
+	if load("res://scripts/WebReplay.gd").wanted():
+		for k in SOUND_SWITCH_KEYS:
+			if their.has(k) and (k in Rhythia):
+				_assign(k, bool(their[k]))
+		for k in SOUND_BUSES:
+			var bi := AudioServer.get_bus_index(SOUND_BUSES[k])
+			var t := typeof(their.get(k))
+			if bi >= 0 and (t == TYPE_REAL or t == TYPE_INT):
+				AudioServer.set_bus_volume_db(bi, clamp(float(their[k]), -80.0, 24.0))
 	for k in FORCED:
 		_assign(k, FORCED[k])
 	Rhythia.set_meta("spec_for", peer_id)
