@@ -659,6 +659,7 @@ func get_pb(pb_str: String):
 # the check quick: the notes are only fingerprinted when the file changed.
 var _pb_charts := {}
 var _pb_charts_loaded := false
+var _pb_old_seen := {} # ("key|file time|fingerprint" -> old: _pb_is_old)
 
 func _pb_charts_path() -> String:
 	return Rhythia.user_best_dir + "/" + id + ".charts"
@@ -699,6 +700,10 @@ func _pb_is_old(pb_str: String, pb: Dictionary) -> bool:
 		var t := _map_file_time()
 		if t != 0 and int(c[1]) == t:
 			return false
+		# (worked out once per map file: the best panel asks on every mod change)
+		var seen_key := "%s|%d|%s" % [pb_str, t, String(c[0])]
+		if t != 0 and _pb_old_seen.has(seen_key):
+			return bool(_pb_old_seen[seen_key])
 		var h := _chart_hash_safely()
 		if h == "":
 			return false
@@ -706,6 +711,9 @@ func _pb_is_old(pb_str: String, pb: Dictionary) -> bool:
 			c[1] = t # (the same notes: quick again next time)
 			_save_pb_charts()
 			return false
+		if _pb_old_seen.size() > 64:
+			_pb_old_seen.clear()
+		_pb_old_seen[seen_key] = true
 		return true
 	# a best from before versions were kept: on a map from the editor, one
 	# set on a different number of notes is from another version
