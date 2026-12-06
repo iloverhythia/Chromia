@@ -176,14 +176,21 @@ func send(d: Dictionary, to := -1):
 static func _r3(v: float) -> String:
 	return "%.3f" % (round(v * 1000.0) / 1000.0)
 
+# a note as the others get it: "x|y|ms", then "|style|direction" when it eases,
+# "|g" for a ghost note and "|v<speed>" for its own SV (Chromia's, SSQEMap)
 static func key_of(n) -> String:
 	var v := Vector3(n.x, n.y, n.ms)
-	var e: int = (1 + n.style * 64 + n.direction) if n.enable_easing else 0
+	var nsv_k := int(round(float(n.nsv) * 1000.0))
+	var e: int = ((1 + n.style * 64 + n.direction) if n.enable_easing else 0) + (4096 if n.ghost else 0) + nsv_k * 8192
 	if n._ck_v == v and n._ck_e == e and n._ck != "":
 		return n._ck
 	var k := "%s|%s|%d" % [_r3(n.x), _r3(n.y), int(round(n.ms))]
 	if n.enable_easing:
 		k += "|%d|%d" % [n.style, n.direction]
+	if n.ghost:
+		k += "|g"
+	if nsv_k != 1000:
+		k += "|v" + _r3(float(n.nsv))
 	n._ck = k
 	n._ck_h = k.hash()
 	n._ck_v = v
@@ -194,8 +201,23 @@ static func note_of(k: String):
 	var p := k.split("|")
 	if p.size() < 3:
 		return null
-	var easing := p.size() >= 5
-	return SSQEMap.note(float(p[0]), float(p[1]), int(p[2]), easing, int(p[3]) if easing else 0, int(p[4]) if easing else 0)
+	var nums := []
+	var ghost := false
+	var nsv := 1.0
+	for i in range(3, p.size()):
+		var t: String = p[i]
+		if t == "g":
+			ghost = true
+		elif t.begins_with("v"):
+			nsv = float(t.substr(1))
+		else:
+			nums.append(int(t))
+	var easing := nums.size() >= 2
+	var n = SSQEMap.note(float(p[0]), float(p[1]), int(p[2]), easing, int(nums[0]) if easing else 0, int(nums[1]) if easing else 0)
+	n.ghost = ghost
+	if nsv > 0.0:
+		n.nsv = nsv
+	return n
 
 static func count_keys(items: Array) -> Dictionary:
 	var m := {}
