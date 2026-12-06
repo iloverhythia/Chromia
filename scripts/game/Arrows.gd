@@ -12,7 +12,13 @@ const OUTLINE := 0.06 # (of the arrow's length)
 
 var arrows := []
 var spawn: Spatial = null
-var _nodes := {} # index in arrows -> [Spatial, fill material, outline material]
+var _cols := [] # per arrow: [fill Color, outline Color] (read once, not every frame)
+var _next := 0 # the first arrow not started yet (arrows are in time order)
+var _active := [] # [index in arrows, node] of the arrows started and not over yet
+var _free := [] # nodes of arrows that are over, to use again
+var _last_ms := -1.0e20
+var _warm = null # (one arrow drawn see-through at the start: see _ready)
+var _warm_frames := 0
 var _fill_mesh: ArrayMesh
 var _out_mesh: ArrayMesh
 
@@ -33,6 +39,14 @@ static func attach(spawn_node: Spatial):
 func _ready():
 	_fill_mesh = _mesh(CM.arrow_shape())
 	_out_mesh = _mesh(CM.arrow_outline_shape(OUTLINE))
+	for a in arrows:
+		var st: Dictionary = a[1]
+		_cols.append([CM.color_of(st.color, "ffffffff"), CM.color_of(st.outline, "b4000000")])
+	# the first arrow drawn makes its shader; done now, at the start, so the
+	# song doesn't stop for it when the first arrow shows
+	_warm = _make()
+	_set_alpha(_warm, Color(1, 1, 1, 0), Color(0, 0, 0, 0))
+	_warm[0].visible = true
 
 static func _mesh(pts: PoolVector2Array) -> ArrayMesh:
 	var m := ArrayMesh.new()
@@ -57,13 +71,9 @@ static func _mat(priority: int) -> SpatialMaterial:
 	m.render_priority = priority
 	return m
 
-func _make(st: Dictionary) -> Array:
+# a node for an arrow: [Spatial, fill material, outline material, alpha shown]
+func _make() -> Array:
 	var root := Spatial.new()
-	# (the middle of the grid is (1, -1) in the spawner's space)
-	root.translation = Vector3(1.0 + float(st.x) * GRID / 2.0, -1.0 + float(st.y) * GRID / 2.0, float(st.z))
-	root.rotation_degrees = Vector3(0, 0, float(st.rot))
-	var l: float = GRID * CM.ARROW_LENGTH * float(st.size)
-	root.scale = Vector3(l, l, 1.0)
 	var fm := _mat(1)
 	var om := _mat(0)
 	var outline := MeshInstance.new()
@@ -75,27 +85,72 @@ func _make(st: Dictionary) -> Array:
 	fill.mesh = _fill_mesh
 	fill.material_override = fm
 	root.add_child(fill)
+	root.visible = false
 	add_child(root)
-	return [root, fm, om]
+	return [root, fm, om, -1.0]
+
+func _take(st: Dictionary) -> Array:
+	var n: Array = _free.pop_back() if not _free.empty() else _make()
+	var root: Spatial = n[0]
+	# (the middle of the grid is (1, -1) in the spawner's space)
+	root.translation = Vector3(1.0 + float(st.x) * GRID / 2.0, -1.0 + float(st.y) * GRID / 2.0, float(st.z))
+	root.rotation_degrees = Vector3(0, 0, float(st.rot))
+	var l: float = GRID * CM.ARROW_LENGTH * float(st.size)
+	root.scale = Vector3(l, l, 1.0)
+	root.visible = false
+	n[3] = -1.0
+	return n
+
+func _give_back(n: Array):
+	n[0].visible = false
+	_free.append(n)
+
+static func _set_alpha(n: Array, c: Color, oc: Color):
+	n[1].albedo_color = c
+	n[2].albedo_color = oc
 
 func _process(_delta):
+	if _warm != null:
+		_warm_frames += 1
+		if _warm_frames > 3:
+			_give_back(_warm)
+			_warm = null
 	if spawn == null or not is_instance_valid(spawn):
 		return
 	var ms: float = float(spawn.get("ms"))
-	for i in range(arrows.size()):
-		var a: Array = arrows[i]
-		var al: float = CM.arrow_alpha(a, ms) if float(a[0]) <= ms else 0.0
-		var n = _nodes.get(i)
-		if al <= 0.003:
-			if n != null:
-				n[0].visible = false
+	if ms < _last_ms - 1.0:
+		# (went back, e.g. a restart in practice: from the first arrow again)
+		for e in _active:
+			_give_back(e[1])
+		_active = []
+		_next = 0
+	_last_ms = ms
+	# only the arrows that have started and aren't over are looked at
+	while _next < arrows.size() and float(arrows[_next][0]) <= ms:
+		_active.append([_next, null])
+		_next += 1
+	var i := 0
+	while i < _active.size():
+		var e: Array = _active[i]
+		var a: Array = arrows[e[0]]
+		var dur: float = float(a[1].dur)
+		if dur > 0.0 and ms - float(a[0]) >= dur:
+			if e[1] != null:
+				_give_back(e[1])
+			_active[i] = _active[_active.size() - 1]
+			_active.pop_back()
 			continue
-		if n == null:
-			n = _make(a[1])
-			_nodes[i] = n
-		n[0].visible = true
-		var st: Dictionary = a[1]
-		var c: Color = CM.color_of(st.color, "ffffffff")
-		var oc: Color = CM.color_of(st.outline, "b4000000")
-		n[1].albedo_color = Color(c.r, c.g, c.b, c.a * al)
-		n[2].albedo_color = Color(oc.r, oc.g, oc.b, oc.a * al)
+		i += 1
+		var al: float = CM.arrow_alpha(a, ms)
+		if e[1] == null:
+			if al <= 0.003:
+				continue
+			e[1] = _take(a[1])
+		var n: Array = e[1]
+		if abs(al - float(n[3])) < 0.002:
+			continue
+		n[3] = al
+		n[0].visible = al > 0.003
+		var c: Color = _cols[e[0]][0]
+		var oc: Color = _cols[e[0]][1]
+		_set_alpha(n, Color(c.r, c.g, c.b, c.a * al), Color(oc.r, oc.g, oc.b, oc.a * al))

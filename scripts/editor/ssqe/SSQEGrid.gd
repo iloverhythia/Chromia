@@ -307,7 +307,8 @@ func _lyrics_now() -> Array:
 # ---- Chromia's arrows on the grid (ChromiaMap.arrows_of, the game's Arrows.gd).
 # In Extra Objects > Arrows the selected ones show even when it isn't their time.
 var _arr_key := ""
-var _arr := [] # [[ms, every part, the object]]
+var _arr := [] # [[ms, every part, the object, fill Color, outline Color]], in time order
+var _arr_longest := 0.0 # (the longest stay; INF when one stays to the end)
 var _arr_shapes := []
 
 func _arrows_now() -> Array:
@@ -320,8 +321,29 @@ func _arrows_now() -> Array:
 			if o.id == SSQEMap.OBJ_ARROW:
 				var st: Dictionary = o.lstyle.duplicate()
 				st["dur"] = o.duration
-				_arr.append([float(o.ms), CM.full_arrow(CM.clean_arrow(st)), o])
+				var full: Dictionary = CM.full_arrow(CM.clean_arrow(st))
+				_arr.append([float(o.ms), full, o, CM.color_of(full.color, "ffffffff"), CM.color_of(full.outline, "b4000000")])
+		_arr.sort_custom(self, "_arr_less")
+		_arr_longest = 0.0
+		for a in _arr:
+			var d: float = float(a[1].dur)
+			_arr_longest = INF if d <= 0.0 else max(_arr_longest, d)
 	return _arr
+
+func _arr_less(a, b) -> bool:
+	return float(a[0]) < float(b[0])
+
+# the first arrow in the list starting after ms
+func _arr_after(ms: float) -> int:
+	var lo := 0
+	var hi := _arr.size()
+	while lo < hi:
+		var mid := (lo + hi) / 2
+		if float(_arr[mid][0]) <= ms:
+			lo = mid + 1
+		else:
+			hi = mid
+	return lo
 
 func _draw_arrows(G: Rect2, t: float):
 	if ed.panels == null or not ed.panels.chromia_map():
@@ -333,7 +355,16 @@ func _draw_arrows(G: Rect2, t: float):
 	if _arr_shapes.empty():
 		_arr_shapes = [CM.arrow_shape(), CM.arrow_outline_shape(0.06)]
 	var editing: bool = ed.map.render_mode == RM.SPECIAL and ed.map.object_mode == SSQEMap.OBJ_ARROW
-	for a in list:
+	# only the arrows that can show now (all of them while picking arrows, for
+	# the selected ones)
+	var first := 0
+	var last := list.size()
+	if not editing:
+		last = _arr_after(t)
+		if _arr_longest < INF:
+			first = _arr_after(t - _arr_longest - 1.0)
+	for k in range(first, last):
+		var a: Array = list[k]
 		var o = a[2]
 		var al: float = CM.arrow_alpha(a, t)
 		if al <= 0.003:
@@ -351,8 +382,8 @@ func _draw_arrows(G: Rect2, t: float):
 			for v in shape:
 				p.append(center + (v * length).rotated(ang))
 			pts.append(p)
-		var c: Color = CM.color_of(st.color, "ffffffff")
-		var oc: Color = CM.color_of(st.outline, "b4000000")
+		var c: Color = a[3]
+		var oc: Color = a[4]
 		draw_colored_polygon(pts[1], Color(oc.r, oc.g, oc.b, oc.a * al))
 		draw_colored_polygon(pts[0], Color(c.r, c.g, c.b, c.a * al))
 		if editing and o.selected:
