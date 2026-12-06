@@ -1973,6 +1973,18 @@ var _focus_mouse_mode := -1
 func _desktop_mouse() -> bool:
 	return dev == "pc" and not vr and not OS.has_feature("JavaScript")
 
+# A controller (or another device) plugged in or out: in the report, and in a
+# map the mouse is taken again (Windows can let go of a held mouse when its
+# devices change, and the cursor then stops moving or leaves the window).
+# Cursor.gd goes back to the mouse when the controller it used is gone.
+func _on_joy_connection(device: int, connected: bool):
+	trail("controller %s: %s (%d)%s" % ["plugged in" if connected else "unplugged", Input.get_joy_name(device).left(40) if connected else "", device, ", in a map" if in_map else ""])
+	if in_map and _desktop_mouse() and not vr:
+		var mm := Input.get_mouse_mode()
+		if mm == Input.MOUSE_MODE_CAPTURED or mm == Input.MOUSE_MODE_CONFINED:
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			Input.set_mouse_mode(mm)
+
 func _restore_mouse_mode():
 	var m := _focus_mouse_mode
 	_focus_mouse_mode = -1
@@ -3610,6 +3622,7 @@ func _log_stage(name, _extra = null):
 func _ready():
 	detect_device()
 	_trail_start()
+	Input.connect("joy_connection_changed", self, "_on_joy_connection")
 	var sm = load("res://scripts/StreamMode.gd").new() # (Streaming Mode: a frame limit that leaves room for Discord / OBS)
 	sm.name = "StreamMode"
 	add_child(sm)
@@ -5858,8 +5871,12 @@ func load_saved_settings(saveFile: String = Globals.p("user://settings.json")):
 			self.wave_menu_colorset = false
 		if data.has("xp_boost"):
 			xp_boost = bool(data.xp_boost)
-		if data.has("ignore_controller_detection"):
-			ignore_controller_detection = data.ignore_controller_detection
+		# (before controller_detect_v2 it was switched on by itself when you
+		# pressed Play with a controller plugged in: given back once)
+		if data.has("ignore_controller_detection") and data.has("controller_detect_v2"):
+			ignore_controller_detection = bool(data.ignore_controller_detection)
+		else:
+			ignore_controller_detection = false
 		if data.has("expand_hud_onhr"):
 			expand_hud_onhr = data.expand_hud_onhr
 
@@ -6745,6 +6762,7 @@ func _write_settings_file(saveFile: String):
 			wave_menu_default_v1 = true, # (the Wave Menu default was applied: your choice from now on)
 			wave_menu_default_v2 = true,
 			ignore_controller_detection = ignore_controller_detection,
+			controller_detect_v2 = true,
 			expand_hud_onhr = expand_hud_onhr,
 			last_search_incl_online = last_search_incl_online,
 			menu_lyric_volume = menu_lyric_volume,

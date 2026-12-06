@@ -184,6 +184,13 @@ var rot_angle := 0.0
 func _rin(v: Vector2) -> Vector2:
 	return v.rotated(rot_angle) if rot_angle != 0.0 else v
 
+# a controller plugged in mid-map changes nothing until its stick is pushed;
+# the one in use unplugged: back to the mouse (the cursor stayed where the
+# stick left it, and only a big mouse move took it back)
+func _on_joy_connection(_device: int, connected: bool):
+	if not connected and move_mode == C_JOYSTICK:
+		move_mode = C_MOUSE # (another pad left plugged in takes over again when its stick is pushed)
+
 func _input(event: InputEvent):
 	if not Rhythia.replaying and not Rhythia.vr:
 		# A controller only takes over when it's allowed (Settings > Disable
@@ -497,6 +504,7 @@ func trail_point(late: float) -> Vector3:
 	return now_p.linear_interpolate(prev_p, clamp(late / max(_tr_dt, 0.0005), 0.0, 1.0))
 
 func _ready():
+	Input.connect("joy_connection_changed", self, "_on_joy_connection")
 	_tr_now = global_transform.origin
 	_tr_prev = _tr_now
 	if not Rhythia.show_cursor: visible = false

@@ -216,14 +216,10 @@ func _pressed():
 	emit_signal("lock_type")
 
 
-	if detected_controllers >= 1 and not Rhythia.ignore_controller_detection:
-		var sel = 1
-		if sel:
-			Rhythia.ignore_controller_detection = true
-			_begin_start(in_lobby, lobby_manager)
-			return
-	else:
-		_begin_start(in_lobby, lobby_manager)
+	# (a controller plugged in used to switch "ignore controllers" on here, for
+	# good, without asking: the cursor only goes to a controller when its stick
+	# is really pushed, Cursor.gd)
+	_begin_start(in_lobby, lobby_manager)
 
 func _begin_start(in_lobby: bool, lobby_manager):
 	has_been_pressed = true
