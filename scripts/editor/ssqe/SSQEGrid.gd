@@ -433,15 +433,31 @@ func _draw_lyric(G: Rect2, t: float):
 	if ed.panels == null or not (styling or ed.panels.chromia_map()):
 		return
 	var CM = load(CM_PATH)
-	var r: Dictionary = CM.lyric_state(_lyrics_now(), t)
+	var key := "%d|%d" % [ed.map.version, ed.map.special_objects.items.size()]
+	var all := _lyrics_now()
+	if key != _lyr_layers_key:
+		_lyr_layers_key = key
+		_lyr_layers = CM.lyric_layers(all)
+	# (each layer is a textbox of its own: ChromiaMap.lyric_layers)
+	var states := []
+	var any := false
+	for layer in _lyr_layers:
+		var r: Dictionary = CM.lyric_state(layer[1], t)
+		states.append(r)
+		if String(r.text).strip_edges() != "":
+			any = true
 	var sample = ed.dialogs.lyric_sample() if styling else null
-	if sample != null and (bool(sample.playing) or String(r.text).strip_edges() == ""):
-		r = sample
-	# (a line going away while the next comes: lyric_state's leaving)
-	var lv = r.get("leaving", {})
-	if lv is Dictionary and not lv.empty():
-		_draw_lyric_state(G, lv)
-	_draw_lyric_state(G, r)
+	if sample != null and (bool(sample.playing) or not any):
+		states = [sample]
+	for r in states:
+		# (a line going away while the next comes: lyric_state's leaving)
+		var lv = r.get("leaving", {})
+		if lv is Dictionary and not lv.empty():
+			_draw_lyric_state(G, lv)
+		_draw_lyric_state(G, r)
+
+var _lyr_layers_key := ""
+var _lyr_layers := []
 
 func _draw_lyric_state(G: Rect2, r: Dictionary):
 	var CM = load(CM_PATH)

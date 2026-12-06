@@ -10,7 +10,8 @@ extends Label3D
 # Each lyric can have a style (ChromiaMap.STYLE_DEFAULTS): where the line is,
 # turned and tilted, its size, font, colors and outline, how long it stays,
 # and how it pops in (from another size, turn, place, see-through, eased) and
-# goes away. The line takes the style of the newest lyric in it.
+# goes away. The line takes the style of the newest lyric in it. Each layer
+# (ChromiaMap.lyric_layers) is a node of its own, so they show at the same time.
 
 const CM = preload("res://scripts/content/ChromiaMap.gd")
 const NOTO := "res://assets/font/Noto_Sans_JP/NotoSansJP-Medium.otf"
@@ -34,11 +35,13 @@ static func attach(spawn_node: Spatial):
 	var list: Array = CM.lyrics_of(CM.read_song(song))
 	if list.empty():
 		return
-	var l = load("res://scripts/game/Lyrics.gd").new()
-	l.name = "Lyrics"
-	l.lyrics = list
-	l.spawn = spawn_node
-	spawn_node.add_child(l)
+	var script = load("res://scripts/game/Lyrics.gd")
+	for layer in CM.lyric_layers(list):
+		var l = script.new()
+		l.name = "Lyrics" if int(layer[0]) == 0 else "Lyrics%d" % int(layer[0])
+		l.lyrics = layer[1]
+		l.spawn = spawn_node
+		spawn_node.add_child(l)
 
 func _ready():
 	horizontal_alignment = ALIGN_CENTER

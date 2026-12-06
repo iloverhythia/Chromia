@@ -2296,7 +2296,7 @@ const LS_RIGHT := [
 	["pop_rot", "Pops in from turn", -360.0, 360.0, 1.0], ["pop_dx", "Pops in from X", -2.0, 2.0, 0.01],
 	["pop_dy", "Pops in from Y", -2.0, 2.0, 0.01], ["pop_alpha", "Pops in from opacity", 0.0, 1.0, 0.01],
 	["dur", "Stays (ms, 0: until next)", 0.0, 20000.0, 50.0], ["out_ms", "Goes away in (ms)", 0.0, 3000.0, 10.0],
-	["out_scale", "Goes away to size", 0.0, 4.0, 0.05],
+	["out_scale", "Goes away to size", 0.0, 4.0, 0.05], ["layer", "Layer (own textbox)", 0.0, 9.0, 1.0],
 ]
 const LS_PRESETS := [
 	["Default", {}],
@@ -2417,25 +2417,35 @@ func _ls_pick_targets():
 		_ls_fill_picker()
 
 # the textboxes: each line of lyrics, [[lyric objects], ...] in time order (a
-# new one after an empty lyric, or at a lyric starting with "-")
+# new one after an empty lyric, or at a lyric starting with "-"; each layer
+# has lines of its own)
 func _ls_lines() -> Array:
 	var lines := []
-	var cur := []
-	var after_empty := true
+	var cur := {} # layer -> the line it's on
+	var after_empty := {} # layer -> true after an empty lyric
 	for o in _ls_lyrics(false):
+		var k := _ls_layer_of(o)
 		var tx := String(o.text)
 		if tx.strip_edges() == "":
-			after_empty = true
+			after_empty[k] = true
 			continue
-		if after_empty or tx.begins_with("-"):
-			if not cur.empty():
-				lines.append(cur)
-			cur = []
-		cur.append(o)
-		after_empty = false
-	if not cur.empty():
-		lines.append(cur)
+		if after_empty.get(k, true) or tx.begins_with("-"):
+			if cur.has(k) and not cur[k].empty():
+				lines.append(cur[k])
+			cur[k] = []
+		cur[k].append(o)
+		after_empty[k] = false
+	for k in cur:
+		if not cur[k].empty():
+			lines.append(cur[k])
+	lines.sort_custom(self, "_ls_line_less")
 	return lines
+
+static func _ls_layer_of(o) -> int:
+	return int(o.lstyle.get("layer", 0)) if o.lstyle is Dictionary else 0
+
+func _ls_line_less(a, b) -> bool:
+	return float(a[0].ms) < float(b[0].ms)
 
 static func _ls_time(ms: float) -> String:
 	var s: float = max(0.0, ms) / 1000.0
@@ -2459,7 +2469,8 @@ func _ls_fill_picker():
 		var s := PoolStringArray(words).join(" ")
 		if s.length() > 42:
 			s = s.substr(0, 41) + "..."
-		p.add_item("%d.  %s   %s" % [i + 1, _ls_time(float(lines[i][0].ms)), s])
+		var k := _ls_layer_of(lines[i][0])
+		p.add_item("%d.  %s   %s%s" % [i + 1, _ls_time(float(lines[i][0].ms)), ("[layer %d] " % k) if k > 0 else "", s])
 		if not _ls.get("all", true) and _ls.targets.size() == lines[i].size() and _ls.targets.has(lines[i][0]):
 			at = i + 1
 	p.select(at)

@@ -27,7 +27,9 @@ extends Reference
 # Each lyric can have a style (STYLE_DEFAULTS: where the line is, its turn,
 # size, font, colors, how long it stays, and how it pops in and goes away).
 # The line shown takes the style of the newest lyric in it; a style keeps only
-# what differs from the defaults.
+# what differs from the defaults. Lyrics on different layers (style "layer")
+# are textboxes of their own, shown at the same time: each layer follows the
+# rules above with its own lyrics only (lyric_layers).
 #
 # Ghost notes: notes that look exactly like the map's notes (the same mesh,
 # colors, approach, fade, SV and mods) but are never judged: no hit, no miss,
@@ -76,6 +78,7 @@ const SSQEMapScript = preload("res://scripts/editor/ssqe/SSQEMap.gd") # (its eas
 #   pop_ms: how long it takes to pop in; from pop_scale (size), pop_rot (turn),
 #     pop_dx / pop_dy (moved) and pop_alpha (see-through) to how it is, with
 #     pop_ease / pop_dir; pop_each: every lyric pops (else only a new line)
+#   layer: which textbox (0..9): each layer is a line of its own, on screen at the same time
 const STYLE_DEFAULTS := {
 	"x": 0.0, "y": -0.74, "z": 0.02, "rot": 0.0, "rx": 0.0, "ry": 0.0,
 	"size": 1.0, "width": 0.92, "align": 1, "font": "noto_jp", "weight": "regular",
@@ -83,7 +86,7 @@ const STYLE_DEFAULTS := {
 	"fin_ms": 1000, "fout_ms": 1000,
 	"dur": 0, "out_ms": 300, "out_scale": 1.0, "out_ease": 3, "out_dir": 0,
 	"pop_ms": 0, "pop_scale": 1.0, "pop_rot": 0.0, "pop_dx": 0.0, "pop_dy": 0.0, "pop_alpha": 1.0,
-	"pop_ease": 2, "pop_dir": 1, "pop_each": false,
+	"pop_ease": 2, "pop_dir": 1, "pop_each": false, "layer": 0,
 }
 # number parts: [lowest, highest, whole numbers]
 const STYLE_RANGES := {
@@ -94,7 +97,7 @@ const STYLE_RANGES := {
 	"dur": [0, 120000, true], "out_ms": [0, 20000, true], "out_scale": [0.0, 8.0, false], "out_ease": [0, 10, true], "out_dir": [0, 2, true],
 	"pop_ms": [0, 20000, true], "pop_scale": [0.0, 8.0, false], "pop_rot": [-720.0, 720.0, false],
 	"pop_dx": [-4.0, 4.0, false], "pop_dy": [-4.0, 4.0, false], "pop_alpha": [0.0, 1.0, false],
-	"pop_ease": [0, 10, true], "pop_dir": [0, 2, true],
+	"pop_ease": [0, 10, true], "pop_dir": [0, 2, true], "layer": [0, 9, true],
 }
 const WEIGHTS := ["regular", "bold", "light", "black"]
 
@@ -455,6 +458,22 @@ static func read_song(song) -> Dictionary:
 	return read_file(path)
 
 # --- what the lyrics show at a time (Nova's rules) ----------------------------------
+
+# the lyrics split by layer: [[layer, [lyrics on it, in time order]], ...], layers in order
+static func lyric_layers(lyrics: Array) -> Array:
+	var by := {}
+	for l in lyrics:
+		var st = l[4] if l.size() > 4 else {}
+		var k: int = int(clamp(int(st.get("layer", 0)), 0, 9)) if st is Dictionary else 0
+		if not by.has(k):
+			by[k] = []
+		by[k].append(l)
+	var keys := by.keys()
+	keys.sort()
+	var out := []
+	for k in keys:
+		out.append([k, by[k]])
+	return out
 
 # lyrics: lyrics_of(...); ms: the song's time -> [text, alpha]
 static func lyric_at(lyrics: Array, ms: float) -> Array:
