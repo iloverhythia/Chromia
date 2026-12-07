@@ -6077,6 +6077,13 @@ func load_saved_settings(saveFile: String = Globals.p("user://settings.json")):
 			last_search_unranked_only = bool(data.last_search_unranked_only)
 		if data.has("last_search_embossed_only"):
 			last_search_embossed_only = bool(data.last_search_embossed_only)
+		# (the difficulty buttons you turned off stay off after a restart)
+		if data.get("last_difficulty_filter") is Array:
+			var dfil := []
+			for d in data.last_difficulty_filter:
+				if (d is int or d is float) and not dfil.has(int(d)):
+					dfil.append(int(d))
+			last_difficulty_filter = dfil
 		if data.has("last_search_completed"):
 			last_search_completed = int(clamp(int(data.last_search_completed), 0, 2))
 
@@ -6842,6 +6849,7 @@ func _write_settings_file(saveFile: String):
 			last_search_xp_only = last_search_xp_only,
 			last_search_unranked_only = last_search_unranked_only,
 			last_search_embossed_only = last_search_embossed_only,
+			last_difficulty_filter = last_difficulty_filter,
 			last_search_completed = last_search_completed,
 
 			master_volume = ser_float(clamp(AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Master")), -80, 1000000)),

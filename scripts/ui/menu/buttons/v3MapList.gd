@@ -176,11 +176,15 @@ func switch_to_play_screen():
 				waited += get_process_delta_time()
 			if not is_inside_tree():
 				return
+	# (the map you played isn't in the list: the search and the other filters are
+	# cleared, but the difficulties you turned off stay off. Still not in the list:
+	# it stays selected, and the list starts at the top)
 	if disp.find(Rhythia.registry_song.get_item(Rhythia.selected_song.id)) == -1:
-		reset_filters()
+		reset_filters(true)
+		build_list()
 	get_viewport().get_node("Menu/Sidebar").press(0, true)
 	cur_map = disp.find(Rhythia.registry_song.get_item(Rhythia.selected_song.id))
-	load_pg(true)
+	load_pg(cur_map != -1)
 
 var was_maximized = OS.window_maximized
 var was_fullscreen = OS.window_fullscreen
@@ -742,10 +746,11 @@ func sortsong(a: Song, b: Song):
 		else: return ad < bd
 	else: return sortsongsimple(a, b)
 
-func reset_filters():
+func reset_filters(keep_difficulties: bool = false):
 	print("resetting filters")
 	emit_signal("reset_filters")
-	update_search_dfil([Globals.DIFF_UNKNOWN, Globals.DIFF_EASY, Globals.DIFF_MEDIUM, Globals.DIFF_HARD, Globals.DIFF_LOGIC, Globals.DIFF_AMOGUS])
+	if not keep_difficulties:
+		update_search_dfil([Globals.DIFF_UNKNOWN, Globals.DIFF_EASY, Globals.DIFF_MEDIUM, Globals.DIFF_HARD, Globals.DIFF_LOGIC, Globals.DIFF_AMOGUS])
 	update_search_showbroken(false)
 
 	update_search_flipped(false)

@@ -76,6 +76,7 @@ func tg(d:int):
 		G.difficulty_filter.remove(G.difficulty_filter.find(d))
 	else: G.difficulty_filter.append(d)
 	G.update_search_dfil(G.difficulty_filter)
+	Rhythia.save_settings() # (kept after a restart)
 
 func _tg_christmas():
 	G.get_node("Press").play()
