@@ -21,6 +21,8 @@ enum {
 	T_SSPM
 	T_VULNUS
 	T_SSPMR
+	T_CHRM
+	T_RHM
 }
 enum {
 	F_DIR
@@ -33,6 +35,8 @@ enum {
 	FO_SSPM
 	FO_TXT
 	FO_SONG
+	FO_CHRM
+	FO_RHM
 }
 
 var txt_using_manual_id:bool = false
@@ -162,6 +166,24 @@ func select_type(type:int):
 			PoolStringArray(["*.sspm ; Sound Space Plus map"]),
 			false,
 			#"~/Downloads"
+			OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
+		)
+	elif type == T_CHRM:
+		opening = FO_CHRM
+		Globals.file_sel.open_file(
+			self,
+			"file_selected",
+			PoolStringArray(["*.chrm ; Chromia map"]),
+			false,
+			OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
+		)
+	elif type == T_RHM:
+		opening = FO_RHM
+		Globals.file_sel.open_file(
+			self,
+			"file_selected",
+			PoolStringArray(["*.rhm ; Rhythia map"]),
+			false,
 			OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
 		)
 	elif type == T_TXT:
@@ -588,6 +610,19 @@ func file_selected(files:PoolStringArray):
 			$SelectType.visible = false
 			populate_edit_screen()
 			$Edit.visible = true
+		FO_CHRM:
+			# a Chromia map is complete as it is (its lyrics and other extras are
+			# in the file): taken in whole, nothing to fill in
+			_finish_begin()
+			yield(get_tree(), "idle_frame")
+			_finish_end(_import_whole_map(files[0]))
+		FO_RHM:
+			_finish_begin()
+			var importer = RhmImporter.new()
+			add_child(importer)
+			var res = yield(importer.import_rhm(files[0]), "completed")
+			importer.queue_free()
+			_finish_end("" if res.song != null else (String(res.error) if String(res.error) != "" else "That map couldn't be imported."))
 		FO_VZIP:
 			$VulnusFile/Success.visible = false
 			$VulnusFile/Error.visible = false
@@ -892,6 +927,94 @@ func finish_map():
 		list.prepare_songs()
 		list.reload_to_current_page()
 
+# --- Chromia Map (.chrm) and Rhythia Steam Map (.rhm) ---
+# Two rows of their own in "Select song type": Chromia Map above Sound Space
+# Plus Map, Rhythia Steam Map below it. Both are whole maps, so they go
+# straight to the end screen (no details to fill in).
+func _add_type_rows():
+	var st: Control = $SelectType
+	var sspm: Button = st.get_node("sspm")
+	var chrm: Button = sspm.duplicate()
+	chrm.name = "chrm"
+	chrm.get_node("Title").text = "Chromia Map (chrm)"
+	chrm.get_node("Describe").text = "Requires a complete Chromia map file.\nUse this if you have a .chrm file."
+	st.add_child(chrm)
+	st.move_child(chrm, sspm.get_index())
+	var rhm: Button = sspm.duplicate()
+	rhm.name = "rhm"
+	rhm.get_node("Title").text = "Rhythia Steam Map (rhm)"
+	rhm.get_node("Describe").text = "Requires a complete Rhythia map file.\nUse this if you have an .rhm file."
+	rhm.get_node("TextureRect").texture = load("res://assets/images/ui/rhythia_map.png")
+	st.add_child(rhm)
+	st.move_child(rhm, sspm.get_index() + 1)
+	# (the Chromia logo stays on the Chromia row; Sound Space Plus gets its own)
+	sspm.get_node("TextureRect").texture = load("res://assets/images/ui/ssp_map.png")
+	var y := 40.0
+	for n in ["txt", "chrm", "sspm", "rhm", "vulnus", "sspmr"]:
+		var row: Control = st.get_node(n)
+		row.margin_top = y
+		row.margin_bottom = y + 60.0
+		y += 70.0
+	chrm.connect("pressed", self, "select_type", [T_CHRM])
+	rhm.connect("pressed", self, "select_type", [T_RHM])
+
+func _finish_begin():
+	for n in get_children():
+		if n is Control:
+			n.visible = (n == $Title or n == $Finish)
+	$Finish/ok.visible = false
+	$Finish/Error.visible = false
+	$Finish/Success.visible = false
+	$Finish/Wait.visible = true
+
+# error: "" when the map was saved
+func _finish_end(error: String):
+	if not is_inside_tree():
+		return
+	$Finish/Wait.visible = false
+	if error == "":
+		$Finish/Success.visible = true
+	else:
+		$Finish/Error.text = error
+		$Finish/Error.visible = true
+	$Finish/ok.visible = true
+	var list = Rhythia.menu_node("Main/Maps/MapRegistry/S/VBoxContainer")
+	if list:
+		list.prepare_songs()
+		list.reload_to_current_page()
+
+# A whole map file (.chrm, an .sspm with Chromia's extras in it) copied into
+# the maps folder as it is and added to the list. -> "" or what went wrong
+func _import_whole_map(file_path: String) -> String:
+	var probe := Song.new()
+	var res = probe.load_from_sspm(file_path)
+	if res is String or probe.id == "":
+		return "%s isn't a valid map file%s" % [file_path.get_file(), (": " + res) if res is String else ""]
+	if probe.read_notes().size() == 0:
+		return "%s has no notes (the file may be damaged)." % file_path.get_file()
+	probe.discard_notes()
+	var safe_id: String = probe.id
+	for ch in ["/", "\\", ":", "*", "?", "\"", "<", ">", "|"]:
+		safe_id = safe_id.replace(ch, "_")
+	var d := Directory.new()
+	var maps_dir: String = Globals.p("user://maps")
+	if not d.dir_exists(maps_dir):
+		d.make_dir_recursive(maps_dir)
+	var dest: String = maps_dir.plus_file(safe_id + ".sspm")
+	if ProjectSettings.globalize_path(dest).replace("\\", "/") != ProjectSettings.globalize_path(file_path).replace("\\", "/"):
+		var part: String = dest + ".part"
+		if d.copy(file_path, part) != OK:
+			return "Couldn't copy %s into your maps folder." % file_path.get_file()
+		Rhythia.registry_song.check_and_remove_id(probe.id)
+		if d.file_exists(dest) and d.remove(dest) != OK:
+			d.remove(part)
+			return "Couldn't replace the old copy of this map (is it in use?)."
+		if d.rename(part, dest) != OK:
+			return "Couldn't save %s." % file_path.get_file()
+	else:
+		Rhythia.registry_song.check_and_remove_id(probe.id)
+	return "" if Rhythia.registry_song.add_sspm_map(dest) != null else "The map was copied but couldn't be added to your map list."
+
 func back_to_menu():
 	get_parent().black_fade_target = true
 	yield(get_tree().create_timer(0.35),"timeout")
@@ -899,6 +1022,7 @@ func back_to_menu():
 	get_tree().change_scene("res://scenes/loaders/menuload.tscn")
 
 func _ready():
+	_add_type_rows() # (before the rows are connected: a copy takes its connections along)
 	$SelectType/txt.connect("pressed",self,"select_type",[T_TXT])
 	$SelectType/sspm.connect("pressed",self,"select_type",[T_SSPM])
 	$SelectType/vulnus.connect("pressed",self,"select_type",[T_VULNUS])
