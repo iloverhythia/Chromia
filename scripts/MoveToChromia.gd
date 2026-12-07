@@ -75,13 +75,12 @@ func _downloaded(result, code, _headers, _body):
 	emit_signal("progress", "Installing Chromia: unpacking")
 	yield(get_tree(), "idle_frame")
 	yield(get_tree(), "idle_frame")
-	# Godot 3 can't open zip files: Windows' own tools unpack it
+	# Godot 3 can't open zip files: Windows' own tar unpacks it (in Windows 10
+	# and 11). No PowerShell: a game that starts PowerShell with its script
+	# policy switched off is what antivirus programs look for. On a Windows
+	# without tar the game stays in the old exe (it is Chromia already).
 	var out := []
-	var cmd: String = "Expand-Archive -LiteralPath '%s' -DestinationPath '%s' -Force" % [_zip.replace("'", "''"), install_dir().replace("'", "''")]
-	OS.execute("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd], true, out, true)
-	if not installed():
-		out = []
-		OS.execute("tar.exe", ["-xf", _zip, "-C", install_dir()], true, out, true)
+	OS.execute("tar.exe", ["-xf", _zip, "-C", install_dir()], true, out, true)
 	Directory.new().remove(_zip)
 	if installed():
 		print("[chromia install] installed in ", install_dir())
