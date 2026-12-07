@@ -97,3 +97,4 @@ in scripts/Savia.gd and empties this list.
 - Replays: the round handle on the replay bar has a smooth edge.
 - Menu Customizer: Roundness now starts at 0 (square buttons). Anyone who never changed Roundness gets 0 too; a roundness you picked yourself stays
 - Content Manager > Import Song: new "Chromia Map (chrm)" and "Rhythia Steam Map (rhm)" choices, and a new picture for Sound Space Plus Map
+- Settings > Transfer > Settings backups: "Restore a backup" now lists your backups on the page with a Restore button each (it opened a file window in the wrong folder on PC). Restore puts your settings back to that backup and keeps the ones you had as a "before restore" backup; you can still add a backup as a profile instead

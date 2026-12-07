@@ -475,7 +475,7 @@ func _check(text: String, on: bool, method: String, tip: String) -> CheckBox:
 func _build_backups():
 	box.add_child(HSeparator.new())
 	_label("Settings backups", f_title, ACCENT)
-	_label("Copies of your settings are kept in a backups folder (the newest %d), so you can get them back if they are ever lost or reset. Restore a backup adds the one you pick as a profile." % SB.KEEP, f_body, DIM, true)
+	_label("Copies of your settings are kept in a backups folder (the newest %d), so you can get them back if they are ever lost or reset. Restore a backup lists them: pick one to go back to it, or to add it as a profile." % SB.KEEP, f_body, DIM, true)
 	_backup_on = _check("Back Up Settings", bool(Rhythia.settings_backup), "_on_backup_on", "keeps copies of your settings in the settings_backups folder")
 	_backup_only = _check("Only When Saving a New Profile", bool(Rhythia.settings_backup_profile_only), "_on_backup_only", "on: a copy is made when you make a new profile (Select Profile > Create New From Current). Off: a copy every time your settings change")
 	_backup_only.disabled = not _backup_on.pressed
@@ -506,11 +506,15 @@ func _on_backup_only(on: bool):
 
 func _backup_now():
 	Rhythia.save_settings()
+	var before: int = SB.list().size()
 	var path: String = Rhythia.settings_backup_now("settings")
-	if path == "":
-		_backup_count("Your settings are the same as the newest backup: no new copy needed.")
-	else:
+	if path != "":
 		_backup_count("Backed up.", GOOD)
+	elif before == 0 or not File.new().file_exists(Globals.p("user://settings.json")):
+		_backup_count("Couldn't make a copy: the settings file couldn't be read. Change a setting and try again.", BAD)
+	else:
+		_backup_count("Your settings are the same as the newest backup: no new copy needed.")
+	_fill_backup_list()
 
 func _open_backups():
 	var d := Directory.new()
@@ -518,12 +522,121 @@ func _open_backups():
 		d.make_dir_recursive(SB.folder())
 	OS.shell_open(ProjectSettings.globalize_path(SB.folder()))
 
+# The backups, listed on the page itself with a Restore button each (a file
+# window opened in some other folder on PC, where nobody found them).
+var _backup_list: Control = null
+var _backup_rows: VBoxContainer = null
+
 func _restore_backup():
-	if SB.list().empty():
-		_backup_count("There are no backups to restore yet.", BAD)
+	if _backup_list != null and is_instance_valid(_backup_list) and _backup_list.visible:
+		_backup_list.visible = false
 		return
-	Globals.file_sel.raise()
-	Globals.file_sel.open_file(self, "_on_backup_picked", PoolStringArray(["*.json ; Settings backup"]), false, SB.DIR)
+	if _backup_list == null or not is_instance_valid(_backup_list):
+		var panel := PanelContainer.new()
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0, 0, 0, 0.28)
+		sb.set_border_width_all(1)
+		sb.border_color = Color(1, 1, 1, 0.1)
+		sb.set_corner_radius_all(6)
+		sb.content_margin_left = 10
+		sb.content_margin_right = 10
+		sb.content_margin_top = 8
+		sb.content_margin_bottom = 8
+		panel.add_stylebox_override("panel", sb)
+		panel.size_flags_horizontal = SIZE_EXPAND_FILL
+		var sc := ScrollContainer.new()
+		sc.scroll_horizontal_enabled = false
+		sc.size_flags_horizontal = SIZE_EXPAND_FILL
+		sc.theme = load("res://uitheme.tres")
+		panel.add_child(sc)
+		_backup_rows = VBoxContainer.new()
+		_backup_rows.size_flags_horizontal = SIZE_EXPAND_FILL
+		_backup_rows.add_constant_override("separation", 6)
+		sc.add_child(_backup_rows)
+		box.add_child(panel)
+		box.move_child(panel, _backup_status.get_index() + 1)
+		_backup_list = panel
+	_backup_list.visible = true
+	_fill_backup_list()
+
+# "2026-12-07 23.26.36 settings.json" -> "2026-12-07  23:26:36   settings"
+static func _backup_title(name: String) -> String:
+	var n := name.trim_suffix(".json")
+	if n.length() > 19 and n[4] == "-" and n[10] == " " and n[13] == ".":
+		return "%s  %s   %s" % [n.substr(0, 10), n.substr(11, 8).replace(".", ":"), n.substr(20)]
+	return n
+
+func _fill_backup_list():
+	if _backup_list == null or not is_instance_valid(_backup_list) or not _backup_list.visible:
+		return
+	for c in _backup_rows.get_children():
+		_backup_rows.remove_child(c)
+		c.queue_free()
+	var all: Array = SB.list()
+	if all.empty():
+		_label("No backups yet. Press Back up now to make one. With Only When Saving a New Profile unticked, a copy is also made every time your settings change.", f_body, DIM, true, _backup_rows)
+	for e in all:
+		var row := HBoxContainer.new()
+		row.add_constant_override("separation", 10)
+		row.size_flags_horizontal = SIZE_EXPAND_FILL
+		_backup_rows.add_child(row)
+		var l := _label(_backup_title(String(e.name)), f_body, TEXT, false, row)
+		l.clip_text = true
+		l.size_flags_vertical = SIZE_SHRINK_CENTER
+		var b := _button(row, "Restore", "_ask_restore")
+		b.disconnect("pressed", self, "_ask_restore")
+		b.connect("pressed", self, "_ask_restore", [String(e.path)])
+		b.rect_min_size = Vector2(130, 36)
+	# (tall enough for five, then it scrolls)
+	_backup_list.get_child(0).rect_min_size.y = clamp(all.size(), 1, 5) * 42 + 4
+
+var _restoring := false
+func _ask_restore(path: String):
+	if _restoring:
+		return
+	if not File.new().file_exists(path):
+		_backup_count("That backup isn't there any more.", BAD)
+		_fill_backup_list()
+		return
+	_restoring = true
+	Globals.confirm_prompt.s_alert.play()
+	Globals.confirm_prompt.open(
+		"Go back to the settings from %s?\n\nRestore: your settings become that backup's (the ones you have now are backed up first, so you can come back).\nAdd as a profile: it's added under Select Profile and nothing else changes." % _backup_title(path.get_file()),
+		"Restore a backup",
+		[{text = "Cancel"}, {text = "Add as a profile"}, {text = "Restore"}])
+	var picked: int = yield(Globals.confirm_prompt, "option_selected")
+	Globals.confirm_prompt.s_back.play()
+	Globals.confirm_prompt.close()
+	yield(Globals.confirm_prompt, "done_closing")
+	_restoring = false
+	if picked == 1:
+		_on_backup_picked(PoolStringArray([path]))
+	elif picked == 2:
+		_restore_now(path)
+
+# Your settings become the backup's, the same way picking a profile loads it.
+func _restore_now(path: String):
+	var f := File.new()
+	if f.open(path, File.READ) != OK:
+		_backup_count("Couldn't read that backup.", BAD)
+		return
+	var parsed := JSON.parse(f.get_as_text())
+	f.close()
+	if parsed.error != OK or typeof(parsed.result) != TYPE_DICTIONARY or not parsed.result.has("approach_rate") or not parsed.result.has("sensitivity"):
+		_backup_count("That backup is damaged, so it wasn't used. Your settings are as they were.", BAD)
+		return
+	# (what you have now, kept first)
+	Rhythia.save_settings()
+	SB.make(Globals.p("user://settings.json"), "before restore")
+	Rhythia.trail("settings backup restored: " + path.get_file())
+	var menu = get_viewport().get_node_or_null("Menu")
+	if menu != null:
+		menu.black_fade_target = true
+	yield(get_tree().create_timer(0.35), "timeout")
+	get_tree().change_scene("res://scenes/init.tscn")
+	Rhythia.load_saved_settings(path)
+	Rhythia.save_settings()
+	Globals.call_deferred("notify", Globals.NOTIFY_SUCCEED, "Your settings are back to the backup from %s." % _backup_title(path.get_file()), "Settings restored")
 
 func _on_backup_picked(files):
 	if not (files is PoolStringArray) or files.empty() or String(files[0]) == "":
