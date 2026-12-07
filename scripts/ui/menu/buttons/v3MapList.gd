@@ -1007,6 +1007,14 @@ func update_clouds():
 # first map without changing which map is selected. A BOTTOM one, the same,
 # under DOWN jumps to the last map.
 func _make_top_button(sc: Node):
+	# (what the strip's two long buttons and the Random button do, when you rest on them)
+	for pair in [["M", "Scroll up (hold to keep going)"], ["P", "Scroll down (hold to keep going)"]]:
+		var hold = sc.get_node_or_null(pair[0])
+		if hold is Button and hold.hint_tooltip == "":
+			hold.hint_tooltip = pair[1]
+	var rnd = get_node_or_null("../../T/Random")
+	if rnd is Button and rnd.hint_tooltip == "":
+		rnd.hint_tooltip = "Picks a random map from the ones the list is showing now"
 	var b = sc.get_node_or_null("bump")
 	var up = sc.get_node_or_null("M")
 	if not (b is Button) or not (up is Button):

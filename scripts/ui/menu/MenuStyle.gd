@@ -358,10 +358,59 @@ static func _border(sb: StyleBoxFlat, w: int, c: Color):
 	sb.border_width_bottom = w
 	sb.border_color = c
 
+# Checkboxes that are off were a dark square on the dark menu: you could
+# hardly see there was a box to tick. The same boxes, with a thin light edge
+# (once, on the menu's theme: every checkbox using it has them).
+static func _edged(tex: Texture) -> Texture:
+	var img: Image = tex.get_data() if tex != null else null
+	if img == null or img.is_empty():
+		return tex
+	img = img.duplicate()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	var src: Image = img.duplicate()
+	var w: int = img.get_width()
+	var h: int = img.get_height()
+	src.lock()
+	img.lock()
+	for y in h:
+		for x in w:
+			var c: Color = src.get_pixel(x, y)
+			if c.a < 0.35:
+				continue
+			var edge: bool = x == 0 or y == 0 or x == w - 1 or y == h - 1
+			if not edge:
+				edge = src.get_pixel(x - 1, y).a < 0.35 or src.get_pixel(x + 1, y).a < 0.35 or src.get_pixel(x, y - 1).a < 0.35 or src.get_pixel(x, y + 1).a < 0.35
+			if edge:
+				img.set_pixel(x, y, Color(0.74, 0.7, 0.8, max(c.a, 0.9)))
+	src.unlock()
+	img.unlock()
+	var out := ImageTexture.new()
+	out.create_from_image(img, Texture.FLAG_FILTER)
+	return out
+
+static func visible_checkboxes(theme: Theme):
+	if theme.has_meta("ms_boxes"):
+		return
+	theme.set_meta("ms_boxes", true)
+	theme.set_block_signals(true)
+	var probe := CheckBox.new() # (the engine's own boxes: the theme has none of its own)
+	for n in ["unchecked", "checked", "radio_unchecked", "radio_checked"]:
+		if theme.has_icon(n, "CheckBox") and theme.get_icon(n, "CheckBox") != null:
+			continue
+		var tex: Texture = probe.get_icon(n, "CheckBox")
+		if tex != null:
+			theme.set_icon(n, "CheckBox", _edged(tex))
+	probe.free()
+	theme.set_block_signals(false)
+	theme.emit_changed()
+
 static func apply_theme():
 	var theme: Theme = load(THEME)
 	if theme == null:
 		return
+	visible_checkboxes(theme)
 	var o := _orig(theme)
 	var s: Dictionary = data().style
 	# Each change to the theme makes every control in the menu redo its look

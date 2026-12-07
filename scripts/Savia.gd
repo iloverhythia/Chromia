@@ -3620,6 +3620,8 @@ func _log_stage(name, _extra = null):
 	_stage_start = now
 
 func _ready():
+	# (unticked checkboxes get a visible edge: before any menu exists, so nothing has to redraw)
+	load("res://scripts/ui/menu/MenuStyle.gd").visible_checkboxes(load("res://uitheme.tres"))
 	detect_device()
 	_trail_start()
 	Input.connect("joy_connection_changed", self, "_on_joy_connection")

@@ -38,6 +38,73 @@ const ORDER := [
 	"RotateRightMod", "RotateLeftMod", "FlipRightMod", "FlipLeftMod",
 ]
 
+# What the older modifiers do, shown when you rest on one (the newer ones are
+# given theirs where they're made, menu2.gd _add_new_mod_checkboxes)
+const TIPS := {
+	"NoFail": "The song keeps going when your health runs out (never ranked)",
+	"SuddenDeath": "One miss ends the song",
+	"EasyMode": "More health than usual (never ranked)",
+	"HardMode": "Hitting notes doesn't give health back",
+	"Ghost": "Notes fade away before they reach you",
+	"HardRock": "Notes are spread further out from the middle",
+	"MirrorX": "The map flipped left to right",
+	"MirrorY": "The map flipped top to bottom",
+	"InvertMouse": "The cursor moves the opposite way to your mouse",
+	"Earthquake": "Notes shake on their way to you",
+	"VisualMode": "Only the map shows: the side panels and the health bar are hidden (never ranked)",
+	"Chaos": "Notes come in from the wrong place and slide to their real spot just before the hit",
+	"Strobe": "Notes blink on and off",
+	"360": "Notes spin round as they come in (360 speed sets how fast)",
+}
+
+# A modifier's name, clickable like its box: the box alone is 16 px wide, the
+# name beside it did nothing. Only the words themselves count (the label's
+# room reaches over the next column's box).
+class NameHit extends Control:
+	var label: Label
+	func _span() -> Vector2:
+		var f: Font = label.get_font("font")
+		var w: float = f.get_string_size(label.text).x if f != null else rect_size.x
+		var x0: float = 0.0
+		if label.align == Label.ALIGN_RIGHT:
+			x0 = rect_size.x - w
+		elif label.align == Label.ALIGN_CENTER:
+			x0 = (rect_size.x - w) * 0.5
+		return Vector2(x0 - 4.0, x0 + w + 4.0)
+	func has_point(p: Vector2) -> bool:
+		if label == null or not is_instance_valid(label):
+			return false
+		var sp := _span()
+		return p.x >= sp.x and p.x <= sp.y and p.y >= 0.0 and p.y <= rect_size.y
+
+func _friendly(b: CheckBox):
+	if b.hint_tooltip == "" and TIPS.has(b.name):
+		b.hint_tooltip = TIPS[b.name]
+	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	var lab = b.get_node_or_null("Label")
+	if not (lab is Label) or lab.has_node("NameHit"):
+		return
+	var hit := NameHit.new()
+	hit.name = "NameHit"
+	hit.label = lab
+	hit.anchor_right = 1.0
+	hit.anchor_bottom = 1.0
+	hit.mouse_filter = MOUSE_FILTER_STOP
+	hit.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	hit.hint_tooltip = b.hint_tooltip
+	hit.connect("gui_input", self, "_name_input", [b])
+	lab.add_child(hit)
+
+func _name_input(ev: InputEvent, b: CheckBox):
+	if not (ev is InputEventMouseButton) or ev.button_index != BUTTON_LEFT or not ev.pressed:
+		return
+	if not is_instance_valid(b) or b.disabled:
+		return
+	b.pressed = not b.pressed # (tells the box's own script, as a click on the box does)
+	if b.has_method("_pressed"):
+		b._pressed()
+	b.emit_signal("pressed")
+
 var mods: Control
 var boxes := [] # CheckBox, in page order
 var page := 0
@@ -73,6 +140,8 @@ func _build():
 		boxes.append(found[n])
 	if boxes.empty():
 		return
+	for b in boxes:
+		_friendly(b)
 	# the two columns and the first row, from where they are now
 	var nf = mods.get_node_or_null("NoFail")
 	var sd = mods.get_node_or_null("SuddenDeath")

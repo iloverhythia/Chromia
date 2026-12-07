@@ -92,6 +92,12 @@ func _ready():
 	$HARD/Select.connect("pressed",self,"tg",[Globals.DIFF_HARD])
 	$LOGIC/Select.connect("pressed",self,"tg",[Globals.DIFF_LOGIC])
 	$AMOGUS/Select.connect("pressed",self,"tg",[Globals.DIFF_AMOGUS])
+	# what each letter is, when you rest on it
+	var tips := {"NODIF": "Maps with no difficulty set", "EASY": "Easy maps", "MEDIUM": "Medium maps", "HARD": "Hard maps", "LOGIC": "Logic? maps", "AMOGUS": "Tasukete (助) maps: the hardest"}
+	for n in tips:
+		var sel = get_node_or_null(n + "/Select")
+		if sel is Button and sel.hint_tooltip == "":
+			sel.hint_tooltip = tips[n] + ". Press to show or hide them in the list."
 	G.connect("search_updated",self,"upd")
 	var lm = get_node_or_null("/root/LobbyManager")
 	if lm != null and lm.has_signal("advent_changed"):
