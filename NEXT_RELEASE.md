@@ -95,3 +95,4 @@ in scripts/Savia.gd and empties this list.
 - Map screen: the difficulty letters (N, E, M, H, L, 助), the long scroll buttons and "Select random from search" say what they are when you rest the pointer on them.
 - Menus: small pictures look smooth instead of blocky or jagged: the Chromia logo in the corner, the sidebar and VR icons, the difficulty tiles, modifier icons, world covers, avatars and Map Browser covers. (They were big pictures squeezed small with nothing to smooth them; the logo had no smoothing at all.)
 - Replays: the round handle on the replay bar has a smooth edge.
+- Menu Customizer: Roundness now starts at 0 (square buttons). Anyone who never changed Roundness gets 0 too; a roundness you picked yourself stays

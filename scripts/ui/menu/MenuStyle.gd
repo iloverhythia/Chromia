@@ -38,7 +38,7 @@ const KEYS := {
 	"btn_bg": Color(0.764706, 0.65098, 0.8),
 	"btn_hover": Color(0.913725, 0.74902, 0.94902),
 	"btn_text": Color(0, 0, 0),
-	"btn_radius": 6,
+	"btn_radius": 0,
 	"btn_border": Color(1, 1, 1, 0.35),
 	"btn_border_w": 0,
 	"text": Color(1, 1, 1),
@@ -82,8 +82,17 @@ static func data() -> Dictionary:
 		var parsed = parse_json(f.get_as_text())
 		f.close()
 		d = clean(parsed)
+	_defaults(d)
 	Engine.set_meta("menu_style_data", d)
 	return d
+
+# The menu is square unless you picked a roundness: a look with no roundness
+# of its own (a new player's, one from before, Reset, an older skin's) gets 0.
+static func _defaults(d: Dictionary):
+	if not (d.get("style") is Dictionary):
+		d["style"] = {}
+	if not d.style.has("btn_radius"):
+		d.style["btn_radius"] = KEYS.btn_radius
 
 # what came from a file or a skin -> only known keys, sane values
 static func clean(raw) -> Dictionary:
@@ -137,6 +146,7 @@ static func clean(raw) -> Dictionary:
 	return out
 
 static func save(d: Dictionary):
+	_defaults(d)
 	Engine.set_meta("menu_style_data", d)
 	var f := File.new()
 	if f.open(Globals.p(FILE), File.WRITE) == OK:
