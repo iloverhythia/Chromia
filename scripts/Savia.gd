@@ -4569,13 +4569,41 @@ var render_shrink: float = 1.0
 const RENDER_RES_CHOICES := [0, 100, 75, 50]
 const RENDER_MIN_HEIGHT := 720.0
 
+# A Mac with an Intel processor (2020 and older). Their graphics chips, through
+# macOS's old OpenGL, stayed slow even at a normal screen's resolution (a 5K
+# iMac still draws 2560 x 1440 there, with anti-aliasing and HDR buffers on
+# top). They get a lighter picture: at Auto no more than MAC_INTEL_LINES
+# lines, and no anti-aliasing or HDR buffers (what Max FPS Mode turns off;
+# see apply_max_fps_mode). Macs with Apple's own chips keep the full picture.
+const MAC_INTEL_LINES := 1080.0
+var _intel_mac: int = -1
+func intel_mac() -> bool:
+	if _intel_mac < 0:
+		var yes := false
+		if OS.has_feature("OSX"):
+			var cpu := ""
+			if OS.has_method("get_processor_name"):
+				cpu = String(OS.call("get_processor_name")).to_lower()
+			yes = ("intel" in cpu) or (cpu == "" and not OS.has_feature("arm64"))
+		_intel_mac = 1 if yes else 0
+	return _intel_mac == 1
+
+# window pixels per drawn pixel at Auto (before the RENDER_MIN_HEIGHT floor)
+func auto_render_shrink() -> float:
+	if not OS.has_feature("OSX"):
+		return 1.0
+	var s: float = clamp(OS.get_screen_scale(), 1.0, 3.0)
+	if intel_mac():
+		s = max(s, OS.get_window_size().y / MAC_INTEL_LINES)
+	return s
+
 func wanted_render_shrink() -> float:
 	if device("mobile") or vr or OS.has_feature("quest"):
 		return 1.0 # (phones have their own layout: apply_mobile_layout; a headset its own picture)
 	if render_res > 0:
 		return 100.0 / clamp(float(render_res), 25.0, 100.0)
 	if OS.has_feature("OSX"):
-		return clamp(OS.get_screen_scale(), 1.0, 3.0)
+		return auto_render_shrink()
 	# (the browser: Auto is every pixel of the canvas, which web/shell.html
 	# already sizes to the page's pixels on a high-density screen)
 	return 1.0
@@ -4635,8 +4663,8 @@ func apply_max_fps_mode():
 			vp.msaa = Viewport.MSAA_DISABLED
 			vp.hdr = false # HDR framebuffers cost GPU time
 	elif vp:
-		vp.msaa = Viewport.MSAA_DISABLED if OS.has_feature("JavaScript") else int(ProjectSettings.get_setting("rendering/quality/filters/msaa"))
-		vp.hdr = bool(ProjectSettings.get_setting("rendering/quality/depth/hdr"))
+		vp.msaa = Viewport.MSAA_DISABLED if (OS.has_feature("JavaScript") or intel_mac()) else int(ProjectSettings.get_setting("rendering/quality/filters/msaa"))
+		vp.hdr = false if intel_mac() else bool(ProjectSettings.get_setting("rendering/quality/depth/hdr"))
 var cursor_scale: float = 1
 var partner_cursor_opacity: float = 0.8 # co-op: your partner's cursor on your screen (0 hides it)
 var enable_drift_cursor: bool = true
@@ -8482,9 +8510,13 @@ func do_init(_ud = null):
 		# the browser: no anti-aliasing (WebGL's multisampling costs a lot there,
 		# and the canvas is already scaled up smoothly by the page)
 		get_viewport().msaa = Viewport.MSAA_DISABLED
+	if intel_mac() and not vr and not max_fps_mode:
+		call_deferred("apply_max_fps_mode") # (no anti-aliasing or HDR buffers there: see intel_mac)
 	if not has_meta("display_trailed"):
 		# (for reports of a slow game: what it is drawn on)
 		set_meta("display_trailed", true)
+		if OS.has_feature("OSX"):
+			trail("mac: %s, %s" % [String(OS.call("get_processor_name")) if OS.has_method("get_processor_name") else "processor not named", "the lighter picture for Intel Macs" if intel_mac() else "the full picture"])
 		var win0: Vector2 = OS.get_window_size()
 		var scr0: Vector2 = OS.get_screen_size()
 		trail("display: window %d x %d on a %d x %d screen (scale %s), graphics: %s" % [int(win0.x), int(win0.y), int(scr0.x), int(scr0.y), str(OS.get_screen_scale()), VisualServer.get_video_adapter_name()])

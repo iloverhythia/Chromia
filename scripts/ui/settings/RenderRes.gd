@@ -21,7 +21,7 @@ static func attach(after: Control) -> Node:
 
 func _build(like: Control):
 	add_constant_override("separation", 10)
-	hint_tooltip = "How many pixels the game draws. Fewer is faster and a little less sharp.\nAuto: on a Mac's Retina screen the pixels of a normal screen (a quarter of the work), everything else at full resolution (in a browser the page already draws fewer on a high-density screen).\nYour mouse feels the same at every choice."
+	hint_tooltip = "How many pixels the game draws. Fewer is faster and a little less sharp.\nAuto: on a Mac's Retina screen the pixels of a normal screen (a quarter of the work; a Mac with an Intel processor draws 1080 lines at most), everything else at full resolution (in a browser the page already draws fewer on a high-density screen).\nYour mouse feels the same at every choice."
 	var l := Label.new()
 	l.text = "Render Resolution"
 	l.theme = like.theme
@@ -46,9 +46,7 @@ func _build(like: Control):
 static func _name_of(v: int) -> String:
 	if v > 0:
 		return "%d%%" % v
-	var auto := 100.0
-	if OS.has_feature("OSX"):
-		auto = 100.0 / clamp(OS.get_screen_scale(), 1.0, 3.0)
+	var auto: float = 100.0 / max(1.0, Rhythia.auto_render_shrink())
 	return "Auto (%d%%)" % int(round(auto))
 
 func _show():
