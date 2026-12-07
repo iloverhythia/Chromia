@@ -93,3 +93,5 @@ in scripts/Savia.gd and empties this list.
 - Checkboxes that are off are easier to see: they have a thin light edge now (they were a dark square on the dark menu). Same boxes, same look otherwise.
 - Map screen modifiers: clicking a modifier's name ticks it, like clicking its small box. The older modifiers (Nofail, Sudden Death, Ghost, Hard Rock, the Mirrors and the rest) now say what they do when you rest the pointer on them, like the newer ones.
 - Map screen: the difficulty letters (N, E, M, H, L, 助), the long scroll buttons and "Select random from search" say what they are when you rest the pointer on them.
+- Menus: small pictures look smooth instead of blocky or jagged: the Chromia logo in the corner, the sidebar and VR icons, the difficulty tiles, modifier icons, world covers, avatars and Map Browser covers. (They were big pictures squeezed small with nothing to smooth them; the logo had no smoothing at all.)
+- Replays: the round handle on the replay bar has a smooth edge.

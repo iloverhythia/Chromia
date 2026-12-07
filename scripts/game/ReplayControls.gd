@@ -142,11 +142,12 @@ func _make_circle_texture(diameter: int, color: Color) -> ImageTexture:
 	var center := Vector2(r, r)
 	for y in range(diameter):
 		for x in range(diameter):
-			if Vector2(x + 0.5, y + 0.5).distance_to(center) <= r:
-				img.set_pixel(x, y, color)
+			# (a soft one-pixel edge instead of stair-steps; the colour stays under the fade)
+			var a: float = clamp(r - Vector2(x + 0.5, y + 0.5).distance_to(center) + 0.5, 0.0, 1.0)
+			img.set_pixel(x, y, Color(color.r, color.g, color.b, color.a * a))
 	img.unlock()
 	var tex := ImageTexture.new()
-	tex.create_from_image(img, 0)
+	tex.create_from_image(img, Texture.FLAG_FILTER)
 	return tex
 
 func _make_blank_texture() -> ImageTexture:

@@ -367,7 +367,7 @@ func _load_avatar(url: String):
 	img.convert(Image.FORMAT_RGBA8)
 	_round_mask(img)
 	var tex := ImageTexture.new()
-	tex.create_from_image(img, Texture.FLAG_FILTER)
+	tex.create_from_image(img, Texture.FLAG_FILTER | Texture.FLAG_MIPMAPS) # (mipmaps: smooth when drawn smaller than 128)
 	_crumb("drawing your avatar")
 	avatar_rect.texture = tex
 	yield(get_tree(), "idle_frame")

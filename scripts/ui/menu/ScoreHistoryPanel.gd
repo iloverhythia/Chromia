@@ -673,7 +673,7 @@ func _on_avatar(result: int, code: int, _headers, body: PoolByteArray, r: HTTPRe
 	img.convert(Image.FORMAT_RGBA8)
 	load("res://scripts/ui/menu/ProfilePage.gd")._round_mask(img)
 	var tex := ImageTexture.new()
-	tex.create_from_image(img, Texture.FLAG_FILTER)
+	tex.create_from_image(img, Texture.FLAG_FILTER | Texture.FLAG_MIPMAPS) # (mipmaps: smooth when drawn smaller than 96)
 	var cache: Dictionary = Engine.get_meta(AVATAR_CACHE_META) if Engine.has_meta(AVATAR_CACHE_META) else {}
 	cache[url] = tex
 	Engine.set_meta(AVATAR_CACHE_META, cache)

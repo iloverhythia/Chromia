@@ -848,7 +848,7 @@ func _cover_decoded(wrapped: Array):
 	var img = res[1]
 	if img != null and is_inside_tree():
 		var t = ImageTexture.new()
-		t.create_from_image(img, Texture.FLAG_FILTER)
+		t.create_from_image(img, Texture.FLAG_FILTER | Texture.FLAG_MIPMAPS) # (mipmaps: a big cover on a small card stays smooth)
 		_img_cache[url] = t
 		_img_order.append(url)
 		if _img_order.size() > MAX_IMG_CACHE:
