@@ -4252,7 +4252,7 @@ func get_fade_length():
 	if replaying and replay.settings.has("fade_length"): return replay.settings.get("fade_length")
 	return fade_length
 
-var show_hit_effect: bool = true
+var show_hit_effect: bool = false # (off for new players; a saved choice is kept)
 var hit_effect_at_cursor: bool = true
 
 var show_miss_effect: bool = false
