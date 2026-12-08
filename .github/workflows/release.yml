@@ -68,9 +68,15 @@ jobs:
         run: |
           version=$(sed -n 's/^config\/version="\(.*\)"$/\1/p' project.godot | head -n1)
           test -n "$version"
+          # The build number (Android's version code, iOS's build, test tags) has to keep
+          # going up: a repository's run count starts again at 1, so another
+          # repository's builds count on from 1000 (iloverhythia/Chromia's were under that).
+          build=$GITHUB_RUN_NUMBER
+          if [ "$GITHUB_REPOSITORY" != "$RELEASE_REPO" ]; then build=$((GITHUB_RUN_NUMBER + 1000)); fi
+          echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
           if [ "$GITHUB_REF_NAME" = "test" ]; then
             # every push to test is a new test build
-            version="test-$(date -u +%b%d | tr 'A-Z' 'a-z')-${GITHUB_RUN_NUMBER}"
+            version="test-$(date -u +%b%d | tr 'A-Z' 'a-z')-${build}"
             echo "channel=test" >> "$GITHUB_OUTPUT"
           else
             echo "channel=stable" >> "$GITHUB_OUTPUT"
@@ -254,7 +260,7 @@ jobs:
           SETTINGS
           sed -i 's/^          //' "$HOME/.config/godot/editor_settings-3.tres"
           # every release gets a higher version code so it installs over the last one
-          sed -i "s|^keystore/release=\"\"|keystore/release=\"$ks\"|; s|^keystore/release_user=\"\"|keystore/release_user=\"$alias\"|; s|^keystore/release_password=\"\"|keystore/release_password=\"$pass\"|; s|^version/code=1$|version/code=$GITHUB_RUN_NUMBER|; s|^version/name=\"1.0\"|version/name=\"$TAG\"|" export_presets.cfg
+          sed -i "s|^keystore/release=\"\"|keystore/release=\"$ks\"|; s|^keystore/release_user=\"\"|keystore/release_user=\"$alias\"|; s|^keystore/release_password=\"\"|keystore/release_password=\"$pass\"|; s|^version/code=1$|version/code=$BUILD_NUMBER|; s|^version/name=\"1.0\"|version/name=\"$TAG\"|" export_presets.cfg
           "$GODOT" --no-window --path . --export "Android" "$PWD/chromia-android.apk"
           test -f "chromia-android.apk"
 
@@ -302,7 +308,7 @@ jobs:
           cp ../ios-dist/Chromia.pck "$app/Chromia.pck"
           # the iPhone file picker (native code the in-app updates can't add)
           bash ../.github/scripts/build_ios_picker.sh "$PWD/$app" || echo "::warning::iPhone file picker not built"
-          python3 ../.github/scripts/ipa_icons.py "$app" .. "$GITHUB_RUN_NUMBER"
+          python3 ../.github/scripts/ipa_icons.py "$app" .. "$BUILD_NUMBER"
           zip -q -r -y ../chromia-ios.ipa Payload
 
       # Meta Quest (standalone VR): an Android app that starts in VR with OpenXR
