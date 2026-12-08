@@ -1141,6 +1141,10 @@ func export_sspm(format := "sspm"):
 	_x.mappers.theme = theme_res
 	_x.mappers.text = SSQEMap.ss(p.mappers)
 	_place(info, _x.mappers, X + 84, Y + 99, 236, 130, 12)
+	# (the Map ID follows the mappers and the song name, as in the original editor)
+	_x.name.connect("text_changed", self, "_x_update_id")
+	_x.mappers.connect("text_changed", self, "_x_update_id")
+	_x_update_id()
 	a_label(info, "Cover Image", X, Y + 239, 84, 20)
 	_x.cover = a_box(info, X + 84, Y + 236.5, 176, 25, "Map cover" if ed.page and ed.page.has_cover() else "Default")
 	_x.cover.editable = false
@@ -1151,6 +1155,27 @@ func export_sspm(format := "sspm"):
 		a_button(info, "Finish", X, Y + 323, 320, 36, "_x_finish")
 	else:
 		a_button(info, "Finish", X, Y + 298, 320, 36, "_x_finish")
+
+# The exported map's ID, as the original editor (SSQE) names it: "<mappers> - <song name>"
+# in lower case, with everything but letters, digits and "-" turned into "_"
+# ("kemoth" + "YOASOBI - Idol" -> kemoth_-_yoasobi_-_idol). It used to be the
+# audio's ID, so a map exported here was named after its sound file.
+# Nothing typed yet: the audio's ID stands in for the missing part.
+func _x_map_id() -> String:
+	var mappers := []
+	for m in SSQEMap.ss(_x.mappers.text).split("\n"):
+		if m.strip_edges() != "":
+			mappers.append(m.strip_edges())
+	var song := SSQEMap.ss(_x.name.text).strip_edges()
+	if song == "":
+		song = SSQEMap.ss(ed.map.sound_id)
+	if mappers.empty():
+		return F.fix_id(song)
+	return F.fix_id("%s - %s" % [PoolStringArray(mappers).join(" "), song])
+
+func _x_update_id(_v = null):
+	if _x.has("id") and is_instance_valid(_x.id):
+		_x.id.text = _x_map_id()
 
 # the open map is a Chromia map: made as one, opened from a .chrm, or has lyrics
 func _is_chromia_map() -> bool:
@@ -1194,7 +1219,7 @@ func _x_finish():
 	if audio.empty():
 		message("No audio is loaded for this map.", "Error")
 		return
-	var id := F.fix_id(SSQEMap.ss(map.sound_id))
+	var id := _x_map_id()
 	var mappers := []
 	for m in SSQEMap.ss(_x.mappers.text).split("\n"):
 		if m.strip_edges() != "":
