@@ -8,6 +8,9 @@ var hit_emitters = []
 
 func _init():
 	slug = "valentines"
+	calm = true
+	# (night on the water: the candles light the boat)
+	look = {"ambient": Color(0.45, 0.45, 0.52), "sun": 0.0, "light": 1.2, "light_range": 1.5}
 
 func space_init():
 	boat = space_obj.at("Decor/Boat")

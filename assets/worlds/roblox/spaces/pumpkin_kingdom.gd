@@ -8,6 +8,9 @@ var lanterns = []
 
 func _init():
 	slug = "pumpkin_kingdom"
+	calm = true
+	# (night: the pumpkins' faces glow, the rest is barely lit)
+	look = {"ambient": Color(0.4, 0.4, 0.46), "sun": 0.9}
 
 func space_init():
 	group_color("obj", Color8(218, 133, 65))

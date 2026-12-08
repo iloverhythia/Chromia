@@ -5,3 +5,4 @@ extends "res://assets/worlds/roblox/spaces/conspiracy.gd"
 func _init():
 	slug = "inverted_conspiracy"
 	inverted = true
+	look = {"bg": Color8(243, 242, 231)} # (its sky is a flat cream)

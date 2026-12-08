@@ -9,6 +9,8 @@ var size_mult = 1.0
 
 func _init():
 	slug = "vaporwave"
+	calm = true
+	own_color = Color(0, 1, 0.8353) # (the colour its shapes are made in)
 
 func space_init():
 	var g = space_obj.child("Grids")
@@ -36,7 +38,7 @@ func space_update(dt):
 			v.set_size(v.extra.get("StartSize", v.size) * size_mult)
 	size_mult = max(1.0, size_mult - dt * 4)
 	shape_timer += dt
-	if shape_timer >= 2:
+	if shape_timer >= 2 and hit_react:
 		shape_timer -= 2
 		_spawn_shape(true, null)
 		_spawn_shape(false, null)

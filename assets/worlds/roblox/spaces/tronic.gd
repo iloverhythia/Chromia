@@ -11,6 +11,9 @@ var cs_box
 
 func _init():
 	slug = "tronic"
+	calm = true
+	# (only what glows is seen: the lamps' bodies and the big shapes stay dark)
+	look = {"ambient": Color(0.0, 0.0, 0.0), "sun": 0.0}
 
 func space_init():
 	var b = space_obj.at("Dynamic/Beams")

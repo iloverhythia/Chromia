@@ -11,6 +11,9 @@ var spin_decals = [] # BigSpin's own decals: [decal, sat, val]
 
 func _init():
 	slug = "phantom_seas"
+	calm = true
+	# (a black night at sea: only the ghost ship's green shows)
+	look = {"ambient": Color(0.1, 0.1, 0.1), "sun": 0.0, "sky": 0.07}
 
 func space_init():
 	ship = space_obj.child("Ship")

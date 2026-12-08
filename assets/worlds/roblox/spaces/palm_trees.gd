@@ -16,6 +16,9 @@ var em_box
 
 func _init():
 	slug = "palm_trees"
+	calm = true
+	# (night: the palms are shadows, the road's lines brighten into the distance)
+	look = {"ambient": Color(0.06, 0.06, 0.06), "sun": 0.0, "ff": Vector2(0.03, 3.5)}
 
 func space_init():
 	trees = space_obj.at("Decor/Palmtrees")

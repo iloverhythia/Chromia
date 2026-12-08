@@ -12,14 +12,20 @@ extends "res://assets/worlds/rhythia_spaces/rhythia_space.gd"
 #   space_miss(col)     OnMiss
 #   space_beat()        OnBeat (guessed from the music)
 # Everything inside rbx_root uses Roblox coordinates (studs, Roblox axes); the
-# root turns them into Chromia's (1/5 scale, Roblox -X = Chromia forward,
+# root turns them into Chromia's (half scale, Roblox -X = Chromia forward,
 # Roblox (0, 3, 0) = the middle of Chromia's grid).
 
 const NodeScript = preload("res://assets/worlds/roblox/rbx_node.gd")
 const DIR = "res://assets/worlds/roblox/"
-const STUD = 0.2
-# Roblox Rhythia's play area is centred 3 studs up; that point sits at Chromia's grid
+# Roblox Rhythia's grid is 6 studs wide with the camera 7.5 studs in front of it,
+# Chromia's is 3 units wide with the camera 3.75 away: half a unit a stud puts
+# every space where Roblox shows it (checked against recordings of the spaces:
+# near things against far ones only line up at this scale)
+const STUD = 0.5
+# Roblox Rhythia's play area is centred 3 studs up; that height is Chromia's grid's
 const CENTER_Y = 3.0
+const CAMERA_X = 7.5
+const CAMERA_REST_Z = 3.75
 const CAMERA_FAR = 2000.0
 
 var slug = ""
@@ -48,11 +54,31 @@ var _beat_last = 0.0
 var _music_bus = 0
 var _ready_done = false
 var _rate = {}
+# What the converter could not carry over (how Roblox's own lighting shows a
+# space), set by the space's script in _init: "ambient" (Color), "sun"
+# (energy), "bg" (Color), "sky" (brightness of the sky picture), "fog"
+# (Vector2: start and end in studs), "light" and "light_range" (how much
+# stronger and further its lamps shine), "ff" (Vector2: how faint a ForceField
+# part is seen straight on, and how fast it brightens as it turns away).
+var look = {}
+# the colour a space shows while it is not taking the notes' colour
+var own_color = null
+# "Roblox World Effects" (Settings > World): off, a calm space keeps its own
+# colours and does nothing on a hit or a miss, the way Roblox Rhythia shows it
+var hit_react = false
+# a space whose script says so stays still unless the setting is on (the ones
+# matched against recordings of Roblox Rhythia, where they never move on a hit)
+var calm = false
+var _fog_on = false
+var _fog_col = Color(0, 0, 0)
+var _fog_range = Vector2(0, 1)
+var _fog_mats = []
 
 # ------------------------------------------------------------------ setup
 func _build():
 	rng.randomize()
 	env_effects = space_effects
+	hit_react = bool(Rhythia.get("rbx_hit_react")) or not calm
 	if slug == "":
 		slug = name.to_lower()
 	var f = File.new()
@@ -77,6 +103,7 @@ func _build():
 	rbx_root.transform = Transform(Basis(Vector3(0, 0, STUD), Vector3(0, STUD, 0), Vector3(-STUD, 0, 0)), Vector3(0, -CENTER_Y * STUD, 0))
 	add_child(rbx_root)
 	_setup_environment()
+	_setup_bloom()
 	folder = build_node(D.root, rbx_root)
 	space_obj = folder.child("Space")
 	assets_obj = folder.child("Assets")
@@ -126,7 +153,7 @@ func _hide_edge_sheets():
 	if rbx_root == null:
 		return
 	# (where Chromia's camera rests, in the space's own measure)
-	var rest: Vector3 = rbx_root.transform.affine_inverse().xform(Vector3(0, 0, 3.75))
+	var rest: Vector3 = rbx_root.transform.affine_inverse().xform(Vector3(0, 0, CAMERA_REST_Z))
 	var todo := [rbx_root]
 	while not todo.empty():
 		var n = todo.pop_back()
@@ -292,11 +319,11 @@ func _build_text(n, p: Dictionary):
 	n.geo.add_child(mi)
 
 func _on_hit(col: Color):
-	if _ready_done:
+	if _ready_done and hit_react:
 		space_hit(col)
 
 func _on_game_miss(col):
-	if _ready_done:
+	if _ready_done and hit_react:
 		space_miss(col if col is Color else Color(1, 0, 0))
 
 # --- overridables
@@ -315,6 +342,8 @@ func space_beat():
 
 # ------------------------------------------------------------------ Roblox-ish helpers
 func get_color() -> Color:
+	if not hit_react and own_color is Color:
+		return own_color
 	return last_hit_color
 
 func get_speed() -> float:
@@ -348,7 +377,7 @@ func rate_limit(key: String, fps: float, dt: float) -> float:
 func camera_pos() -> Vector3:
 	var c = get_viewport().get_camera() if get_viewport() != null else null
 	if c == null:
-		return Vector3(17.5, CENTER_Y, 0)
+		return Vector3(CAMERA_X, CENTER_Y, 0)
 	return rbx_root.global_transform.affine_inverse().xform(c.global_transform.origin)
 
 func angles(x: float, y: float, z: float) -> Basis:
@@ -441,11 +470,11 @@ func group_color(g: String, c: Color):
 		return
 	var gr: Dictionary = groups[g]
 	gr.color = c
+	# (the new colour takes the place of the one the thing was made with, for
+	# a picture too: Decal.Color3 = c. It used to be multiplied into a
+	# picture's first colour, The Grid's teal over its magenta came out blue.)
 	for m in gr.mats:
-		if gr.kind in ["part", "hsv"]:
-			m.set_shader_param("over", Color(c.r, c.g, c.b, 1.0))
-		else:
-			m.set_shader_param("tint", Color(c.r, c.g, c.b, 1.0))
+		m.set_shader_param("over", Color(c.r, c.g, c.b, 1.0))
 
 func group_get(g: String) -> Color:
 	if groups.has(g):
@@ -506,6 +535,7 @@ class LightingProxy:
 			sp.env.fog_color = v
 			if sp.env.background_mode == Environment.BG_COLOR:
 				sp.env.background_color = v
+			sp._set_fog_color(v)
 
 # ------------------------------------------------------------------ tweens
 # Roblox TweenService: tween(obj, {"Color": c, "Transparency": 1}, time, "Quint", "Out")
@@ -714,7 +744,11 @@ func _read_multimesh(gi: int, off: int) -> MultiMesh:
 		var xf = geo_file.get_var()
 		var cols = geo_file.get_var()
 		mm.instance_count = xf.size() / 4
-		mm.transform_array = xf
+		# (the file has each copy's three axes one after another, then its
+		# place; MultiMesh.transform_array reads them as rows, which turned
+		# every tilted copy the wrong way round)
+		for i in mm.instance_count:
+			mm.set_instance_transform(i, Transform(xf[i * 4], xf[i * 4 + 1], xf[i * 4 + 2], xf[i * 4 + 3]))
 		mm.color_array = cols
 	_multimeshes[key] = mm
 	return mm
@@ -745,6 +779,11 @@ uniform float alpha = 1.0;
 uniform float glow = 1.0;
 uniform vec2 uv_off = vec2(0.0);
 uniform float shine = 0.0;
+uniform float neon = 0.0;
+uniform float ff = 0.0;
+uniform vec2 ff_curve = vec2(0.3, 1.5);
+uniform vec4 fog_col : hint_color = vec4(0.0);
+uniform vec2 fog_range = vec2(0.0, 1.0);
 void fragment() {
 	vec3 c = mix(COLOR.rgb, over.rgb, over.a) * tint.rgb;
 	float a = COLOR.a * alpha;
@@ -756,12 +795,39 @@ void fragment() {
 			if (t.a < 0.5) { discard; }
 		} else { c *= t.rgb; a *= t.a; }
 	}
-	ALBEDO = c * glow;
+	if (neon > 0.5) {
+		// Roblox's Neon: a strong colour shows far brighter than it is (a mid
+		// grey nearly white, an orange pure yellow) while a dim one goes dark
+		// (a dark grey grid is barely there). Matched on recordings of
+		// Tronic, Tri Tunnel, The Flower, Holo Dream, Christmas and Pumpkin
+		// Kingdom.
+		vec3 s = pow(max(c, vec3(0.0)), vec3(0.4545));
+		s = clamp((s - 0.3) * 4.0, vec3(0.0), vec3(1.9));
+		c = pow(s, vec3(2.2));
+	}
+	if (ff > 0.5) {
+		// Roblox's ForceField: faint where you look straight at it, bright
+		// where the surface turns away
+		float fr = 1.0 - abs(dot(normalize(NORMAL), normalize(VIEW)));
+		a *= mix(ff_curve.x, 1.0, pow(fr, ff_curve.y));
+	}
+	float lum = max(c.r, max(c.g, c.b));
+	c *= glow;
+	//FOG
+	ALBEDO = c;
 	ROUGHNESS = 0.9 - shine * 0.6;
 	SPECULAR = 0.2 + shine * 0.5;
-	//ALPHA = clamp(a, 0.0, 1.0);
+	//ALPHA
 }
 """
+# Roblox mixes a see-through thing into the picture by what the screen shows,
+# Chromia by the amount of light. The same number is a much fainter glow there
+# (a 15% white is a dim grey, not a light one) and a heavier dark veil; this
+# turns one into the other for a light thing and for a dark one.
+const ALPHA_CODE = """a = clamp(a, 0.0, 1.0);
+	ALPHA = mix(1.0 - pow(1.0 - a, 2.2), pow(a, 2.2), clamp(lum * 8.0, 0.0, 1.0));"""
+# (what adds its light to the picture: always the fainter way)
+const ALPHA_ADD_CODE = """ALPHA = pow(clamp(a, 0.0, 1.0), 2.2);"""
 
 func _shader(shade: String, blend: String, cull: String) -> Shader:
 	var key = shade + "|" + blend + "|" + cull
@@ -779,7 +845,17 @@ func _shader(shade: String, blend: String, cull: String) -> Shader:
 		modes.append("depth_draw_opaque")
 	var code = SHADER.replace("MODES", PoolStringArray(modes).join(", "))
 	if blend != "opaque":
-		code = code.replace("//ALPHA", "ALPHA")
+		code = code.replace("//ALPHA", ALPHA_ADD_CODE if blend == "add" else ALPHA_CODE)
+	if "unshaded" in modes:
+		# the engine's fog skips what is drawn without lighting; Roblox fogs
+		# its Neon and ForceField parts like everything else (evenly from
+		# FogStart to FogEnd). What adds its light to the picture fades out.
+		var fog = "float fg = clamp((length(VERTEX) - fog_range.x) / max(fog_range.y - fog_range.x, 0.001), 0.0, 1.0) * fog_col.a;\n"
+		# (a glow brighter than the screen can show loses that extra with
+		# distance, keeping its colour: far neon towers stay blue, not white)
+		fog += "\tfloat mx = max(max(c.r, max(c.g, c.b)), 1.0);\n\tc = c / mx * mix(mx, 1.0, fg);\n"
+		fog += "\tc *= 1.0 - fg;" if blend == "add" else "\tc = mix(c, fog_col.rgb, fg);"
+		code = code.replace("//FOG", fog)
 	var s = Shader.new()
 	s.code = code
 	_shaders[key] = s
@@ -799,12 +875,30 @@ func _make_mat(def: Dictionary, blend_override := "") -> ShaderMaterial:
 			m.set_shader_param("has_tex", 1.0)
 			m.set_shader_param("tex_mode", float(def.get("texmode", 2)))
 	if def.get("shade", "") == "neon":
-		m.set_shader_param("glow", 1.25)
+		m.set_shader_param("neon", 1.0)
 	if def.get("glass", 0):
 		m.set_shader_param("shine", 1.0)
 	if def.get("shade", "") == "ff":
-		m.set_shader_param("alpha", 0.6)
+		m.set_shader_param("alpha", 0.75)
+		m.set_shader_param("ff", 1.0)
+		if look.get("ff") is Vector2:
+			m.set_shader_param("ff_curve", look.ff)
+	if _fog_on:
+		m.set_shader_param("fog_col", Color(_fog_col.r, _fog_col.g, _fog_col.b, 1.0))
+		m.set_shader_param("fog_range", _fog_range)
+		_fog_mats.append(weakref(m))
 	return m
+
+# game.Lighting.FogColor changed: the parts drawn without lighting follow
+func _set_fog_color(c: Color):
+	_fog_col = c
+	var live = []
+	for w in _fog_mats:
+		var m = w.get_ref()
+		if m != null:
+			m.set_shader_param("fog_col", Color(c.r, c.g, c.b, 1.0))
+			live.append(w)
+	_fog_mats = live
 
 # shared material number `mi` (or a private copy the object can recolour)
 func material(mi: int, own := false) -> ShaderMaterial:
@@ -831,10 +925,10 @@ func set_mat_look(m: ShaderMaterial, c: Color, tr: float, is_part: bool):
 	m.set_shader_param("tint", Color(max(c.r, 0.0), max(c.g, 0.0), max(c.b, 0.0), 1.0))
 	var a = clamp(1.0 - tr, 0.0, 1.0)
 	if def.get("shade", "") == "ff":
-		a *= 0.6
+		a *= 0.75
 	m.set_shader_param("alpha", a)
 	var boost = 1.0 + max(0.0, -tr) * 0.5
-	m.set_shader_param("glow", boost * (1.25 if def.get("shade", "") == "neon" else 1.0))
+	m.set_shader_param("glow", boost)
 
 # ------------------------------------------------------------------ objects
 const LOOK_CLASSES = ["Decal", "Texture", "ImageLabel", "ImageButton", "TextLabel", "Frame"]
@@ -964,6 +1058,53 @@ static func _seq_at(seq: Array, t: float, idx: int) -> float:
 			return lerp(a[idx], b[idx], k)
 	return seq[seq.size() - 1][idx]
 
+# Sparkles and beams: drawn without lighting, in their own colours, and faded
+# out by the fog like everything else in the space (Roblox does; without it a
+# space showed every far-away sparkle, a sky full of dots Roblox never has).
+const FX_SHADER = """shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, BLEND;
+uniform sampler2D tex : hint_albedo;
+uniform float has_tex = 0.0;
+uniform float bright = 1.0;
+uniform float billboard = 0.0;
+uniform vec4 fog_col : hint_color = vec4(0.0);
+uniform vec2 fog_range = vec2(0.0, 1.0);
+void vertex() {
+	if (billboard > 0.5) {
+		mat4 mw = mat4(normalize(CAMERA_MATRIX[0]) * length(WORLD_MATRIX[0]), normalize(CAMERA_MATRIX[1]) * length(WORLD_MATRIX[0]), normalize(CAMERA_MATRIX[2]) * length(WORLD_MATRIX[2]), WORLD_MATRIX[3]);
+		mw = mw * mat4(vec4(cos(INSTANCE_CUSTOM.x), -sin(INSTANCE_CUSTOM.x), 0.0, 0.0), vec4(sin(INSTANCE_CUSTOM.x), cos(INSTANCE_CUSTOM.x), 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
+		MODELVIEW_MATRIX = INV_CAMERA_MATRIX * mw;
+	}
+}
+void fragment() {
+	vec4 c = COLOR;
+	if (has_tex > 0.5) { c *= texture(tex, UV); }
+	float fg = clamp((length(VERTEX) - fog_range.x) / max(fog_range.y - fog_range.x, 0.001), 0.0, 1.0) * fog_col.a;
+	ALBEDO = c.rgb * bright;
+	// (Roblox mixes them in by what the screen shows: a faint one is fainter)
+	ALPHA = pow(clamp(c.a, 0.0, 1.0), 2.2) * (1.0 - fg);
+}
+"""
+var _fx_shaders = {}
+
+func _fx_mat(add: bool, tx, bright: float, billboard: bool) -> ShaderMaterial:
+	if not _fx_shaders.has(add):
+		var sh = Shader.new()
+		sh.code = FX_SHADER.replace("BLEND", "blend_add" if add else "blend_mix")
+		_fx_shaders[add] = sh
+	var m = ShaderMaterial.new()
+	m.shader = _fx_shaders[add]
+	if tx != null:
+		m.set_shader_param("tex", tx)
+		m.set_shader_param("has_tex", 1.0)
+	m.set_shader_param("bright", bright)
+	m.set_shader_param("billboard", 1.0 if billboard else 0.0)
+	if _fog_on:
+		m.set_shader_param("fog_col", Color(_fog_col.r, _fog_col.g, _fog_col.b, 1.0))
+		m.set_shader_param("fog_range", _fog_range)
+		_fog_mats.append(weakref(m))
+	return m
+
 func _emitter_gradient(colseq: Array, trseq: Array) -> Gradient:
 	var times = {}
 	for k in colseq:
@@ -1040,23 +1181,9 @@ func _build_emitter(n, p: Dictionary):
 	e.color_ramp = _emitter_gradient(colseq, trseq)
 	var q = QuadMesh.new()
 	q.size = Vector2(1, 1)
-	var m = SpatialMaterial.new()
-	m.flags_unshaded = true
-	m.flags_transparent = true
-	m.vertex_color_use_as_albedo = true
-	m.params_billboard_mode = SpatialMaterial.BILLBOARD_PARTICLES
-	m.params_cull_mode = SpatialMaterial.CULL_DISABLED
-	if float(p.get("LightEmission", 0.0)) > 0.4:
-		m.params_blend_mode = SpatialMaterial.BLEND_MODE_ADD
-	var t: String = p.get("Texture", "")
-	if t != "":
-		var tx = load(t)
-		if tx != null:
-			m.albedo_texture = tx
 	var br = float(p.get("Brightness", 1.0))
-	m.albedo_color = Color(br, br, br, 1.0) if br <= 1.0 else Color(1, 1, 1, 1)
-	if br > 1.0:
-		m.emission_enabled = false
+	var t: String = p.get("Texture", "")
+	var m = _fx_mat(float(p.get("LightEmission", 0.0)) > 0.4, load(t) if t != "" else null, min(br, 1.0), true)
 	q.material = m
 	e.mesh = q
 	n.emitter = e
@@ -1091,7 +1218,7 @@ func _build_light(n, p: Dictionary):
 	var l: Light
 	if n.rclass == "PointLight":
 		var o = OmniLight.new()
-		o.omni_range = range_ * STUD
+		o.omni_range = range_ * STUD * float(look.get("light_range", 1.0))
 		o.omni_attenuation = 1.0
 		l = o
 	else:
@@ -1104,7 +1231,7 @@ func _build_light(n, p: Dictionary):
 		s.transform = Transform(Basis(), Vector3()).looking_at(dir, up)
 		l = s
 	l.light_color = n.color
-	l.light_energy = clamp(br * 0.5, 0.0, 8.0)
+	l.light_energy = clamp(br * 0.5 * float(look.get("light", 1.0)), 0.0, 16.0)
 	l.shadow_enabled = false
 	l.visible = p.get("Enabled", true)
 	n.enabled = l.visible
@@ -1140,6 +1267,8 @@ func _build_beam(n, p: Dictionary):
 		var pos = a0.origin.linear_interpolate(a1.origin, t)
 		var w: float = lerp(w0, w1, t)
 		var c = Color(_seq_at(colseq, t, 1), _seq_at(colseq, t, 2), _seq_at(colseq, t, 3), clamp(1.0 - _seq_at(trseq, t, 1), 0.0, 1.0))
+		if p.has("_color"):
+			c = Color(p._color.r, p._color.g, p._color.b, c.a)
 		var u = t if mode == 0 else t * length / max(0.01, tl)
 		st.add_color(c)
 		st.add_uv(Vector2(u, 0))
@@ -1155,22 +1284,14 @@ func _build_beam(n, p: Dictionary):
 		st.add_index(b + 2)
 		st.add_index(b + 1)
 		st.add_index(b + 3)
+	if n.beam != null:
+		# (a new colour: only the shape is made again)
+		n.beam.mesh = st.commit()
+		return
 	var mi = MeshInstance.new()
 	mi.mesh = st.commit()
-	var m = SpatialMaterial.new()
-	m.flags_unshaded = true
-	m.flags_transparent = true
-	m.vertex_color_use_as_albedo = true
-	m.params_cull_mode = SpatialMaterial.CULL_DISABLED
-	if float(p.get("LightEmission", 0.0)) > 0.4:
-		m.params_blend_mode = SpatialMaterial.BLEND_MODE_ADD
 	var t2: String = p.get("Texture", "")
-	if t2 != "":
-		var tx = load(t2)
-		if tx != null:
-			m.albedo_texture = tx
-	var br = float(p.get("Brightness", 1.0))
-	m.albedo_color = Color(min(br, 2.0), min(br, 2.0), min(br, 2.0))
+	var m = _fx_mat(float(p.get("LightEmission", 0.0)) > 0.4, load(t2) if t2 != "" else null, min(float(p.get("Brightness", 1.0)), 2.0), false)
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
 	n.beam = mi
@@ -1181,10 +1302,38 @@ func _build_beam(n, p: Dictionary):
 func set_beam_color(n, c: Color):
 	if n.beam == null:
 		return
-	var m: SpatialMaterial = n.beam.material_override
-	m.albedo_color = c
+	# Beam.Color = ColorSequence.new(c): the whole beam takes the colour
+	# (it used to be multiplied into the beam's own, a yellow beam told to be
+	# cyan came out green)
+	var p: Dictionary = n.data.get("p", {}).duplicate()
+	if p.get("_color") == c:
+		return
+	p["_color"] = c
+	n.data = n.data.duplicate()
+	n.data["p"] = p
+	_build_beam(n, p)
 
-# ------------------------------------------------------------------ lighting
+func _setup_bloom():
+	if env == null or Rhythia.glow > 0:
+		return
+	if Rhythia.vr or Rhythia.get("dev") == "mobile":
+		return
+	env.glow_enabled = true
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	env.glow_hdr_threshold = 1.0
+	env.glow_hdr_scale = 2.0
+	env.glow_bloom = 0.0
+	env.glow_intensity = 0.3
+	env.glow_strength = 1.0
+	env.set("glow_levels/1", true)
+	env.set("glow_levels/2", true)
+	env.set("glow_levels/3", true)
+	env.set("glow_levels/4", true)
+	env.set("glow_levels/5", false)
+	env.set("glow_levels/6", false)
+	env.set("glow_levels/7", false)
+	env.glow_bicubic_upscale = true
+
 func _setup_environment():
 	var L: Dictionary = D.get("lighting", {})
 	env.background_mode = Environment.BG_COLOR
@@ -1199,15 +1348,26 @@ func _setup_environment():
 			env.background_mode = Environment.BG_SKY
 			env.background_sky = ps
 			var rot: Array = D.get("sky_rot", [0, 0, 0])
-			env.background_sky_rotation_degrees = Vector3(-rot[2], rot[1], rot[0])
-	else:
-		env.background_color = fog_col
+			# (the middle of the picture is what the player faces in Roblox)
+			env.background_sky_rotation_degrees = Vector3(-rot[2], rot[1] + 180.0, rot[0])
+			env.background_energy = float(look.get("sky", 1.0))
+	# (no sky picture: Roblox's sky stays black behind the fog; only the
+	# things in the space take the fog's colour)
+	if look.get("bg") is Color:
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = look.bg
 	var amb = _col(L.get("Ambient", [0.5, 0.5, 0.5]))
 	var outdoor = _col(L.get("OutdoorAmbient", [0.5, 0.5, 0.5]))
 	env.ambient_light_color = Color(clamp(amb.r + outdoor.r * 0.3, 0, 1), clamp(amb.g + outdoor.g * 0.3, 0, 1), clamp(amb.b + outdoor.b * 0.3, 0, 1))
+	if look.get("ambient") is Color:
+		env.ambient_light_color = look.ambient
 	env.ambient_light_energy = 1.0
 	env.ambient_light_sky_contribution = 0.0
 	var fog_end = num(L.get("FogEnd"), 100000.0)
+	if look.get("fog") is Vector2:
+		L = L.duplicate()
+		L["FogStart"] = look.fog.x
+		fog_end = look.fog.y
 	if fog_end < 20000.0:
 		env.fog_enabled = true
 		env.fog_color = fog_col
@@ -1217,6 +1377,9 @@ func _setup_environment():
 		env.fog_depth_end = max(env.fog_depth_begin + 1.0, fog_end * STUD)
 		env.fog_depth_curve = 1.0
 		env.fog_height_enabled = false
+		_fog_on = true
+		_fog_col = fog_col
+		_fog_range = Vector2(env.fog_depth_begin, env.fog_depth_end)
 	if D.has("atmosphere"):
 		var at: Dictionary = D.atmosphere
 		var dens = float(at.get("Density", 0.3))
@@ -1243,6 +1406,8 @@ func _setup_environment():
 	var up = Vector3.UP if abs(dir.y) < 0.95 else Vector3.BACK
 	sun.transform = Transform(Basis(), Vector3()).looking_at(dir, up)
 	sun.light_energy = clamp(bright * 0.35, 0.0, 2.0) if sin(a) > -0.1 else clamp(bright * 0.1, 0.0, 0.5)
+	if look.has("sun"):
+		sun.light_energy = float(look.sun)
 	sun.shadow_enabled = false
 	rbx_root.add_child(sun)
 	# water

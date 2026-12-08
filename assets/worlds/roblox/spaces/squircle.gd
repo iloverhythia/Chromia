@@ -11,6 +11,7 @@ var last_time = 0.0
 
 func _init():
 	slug = "squircle"
+	calm = true
 
 func space_init():
 	squircle = space_obj.child("Squircle")

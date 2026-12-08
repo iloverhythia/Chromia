@@ -7,6 +7,7 @@ var sizes = []
 
 func _init():
 	slug = "cubic"
+	calm = true
 
 func space_init():
 	var c = space_obj.child("Cubes")

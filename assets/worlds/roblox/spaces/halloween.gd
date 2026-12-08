@@ -9,6 +9,7 @@ var good = true
 
 func _init():
 	slug = "halloween"
+	calm = true
 
 func space_update(dt):
 	var holder = space_obj.child("Particles")
@@ -33,7 +34,8 @@ func space_update(dt):
 	timer += dt
 	if timer >= 0.5:
 		timer -= 0.5
-		_spawn_ghost()
+		if hit_react: # (the ghosts belong to the effects)
+			_spawn_ghost()
 
 func space_hit(col):
 	_spawn_bat(Color(col.r / 2, col.g / 2, col.b / 2))

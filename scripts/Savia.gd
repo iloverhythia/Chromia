@@ -4827,6 +4827,10 @@ func _set_music_volume(v: float):
 
 
 var disable_bg_effects: bool = false
+# the worlds from Roblox Rhythia: off, they keep their own colours and stay still
+# on a hit or a miss (how Roblox shows them); on, they take the notes' colours
+# and flash
+var rbx_hit_react: bool = false
 var show_warnings: bool = true
 var auto_maximize: bool = false
 
@@ -5507,6 +5511,8 @@ func load_saved_settings(saveFile: String = Globals.p("user://settings.json")):
 		_load_update_channel() # (this device's choice wins over a profile's copy)
 		if data.has("disable_bg_effects"):
 			disable_bg_effects = data.disable_bg_effects
+		if data.has("rbx_hit_react"):
+			rbx_hit_react = bool(data.rbx_hit_react)
 		if data.has("vsync_enabled"):
 			_desk_vsync = bool(data.vsync_enabled)
 			if not vr:
@@ -6632,6 +6638,7 @@ func _write_settings_file(saveFile: String):
 			play_miss_snd = play_miss_snd,
 			auto_preview_song = auto_preview_song,
 			disable_bg_effects = disable_bg_effects,
+			rbx_hit_react = rbx_hit_react,
 			update_channel = update_channel,
 			tried_test_builds = tried_test_builds or update_channel == "test",
 			tester_channel = tester_channel,

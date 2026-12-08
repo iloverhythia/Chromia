@@ -7,6 +7,9 @@ var stars = []
 
 func _init():
 	slug = "shooting_stars"
+	calm = true
+	# (a dark violet night)
+	look = {"sky": 0.06, "ambient": Color(0.3, 0.12, 0.35), "sun": 0.0}
 
 func space_update(dt):
 	var t = now()

@@ -10,6 +10,7 @@ var particles
 
 func _init():
 	slug = "torii"
+	calm = true
 
 func space_init():
 	for f in ["DangerSigns", "Words"]:

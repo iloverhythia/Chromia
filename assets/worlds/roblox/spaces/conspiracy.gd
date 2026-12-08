@@ -15,6 +15,7 @@ var rot_base = []
 
 func _init():
 	slug = "conspiracy"
+	calm = true
 
 func _base_col() -> Color:
 	return Color(0, 0, 0) if inverted else Color(0.15, 0.15, 0.15)

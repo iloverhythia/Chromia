@@ -10,6 +10,10 @@ var t = 0.0
 
 func _init():
 	slug = "beyond_reality"
+	calm = true
+	# (a dark cave: the ring is the only bright thing)
+	look = {"ambient": Color(0.3, 0.3, 0.3), "sun": 0.05, "sky": 0.3, "light": 0.0}
+	own_color = Color(1, 0, 0.95) # (the specks' own colour)
 
 func space_init():
 	var c = space_obj.at("Dynamic/Crystals")

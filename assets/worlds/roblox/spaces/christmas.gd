@@ -13,6 +13,9 @@ var lamps = []
 
 func _init():
 	slug = "christmas"
+	calm = true
+	# (a winter night: only the lamps light the snow)
+	look = {"ambient": Color(0.15, 0.15, 0.16), "sun": 0.0, "light": 3.0, "light_range": 1.8}
 
 func space_init():
 	var lf = space_obj.child("LightFixes")

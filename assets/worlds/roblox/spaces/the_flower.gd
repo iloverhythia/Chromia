@@ -8,6 +8,7 @@ var flower
 
 func _init():
 	slug = "the_flower"
+	calm = true
 
 func space_init():
 	bottom = space_obj.at("Dynamic/Bottom")

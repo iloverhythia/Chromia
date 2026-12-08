@@ -47,7 +47,7 @@ const VIEW_KEYS := [
 	"cursor_glow_custom_color", "cursor_glow_color",
 	"sound_space_mode",
 	"enable_grid", "enable_border", "border_color", "rainbow_grid", "custombg_color",
-	"disable_bg_effects",
+	"disable_bg_effects", "rbx_hit_react",
 	"show_hp_bar", "show_timer", "show_left_panel", "show_right_panel", "attach_hp_to_grid",
 	"attach_timer_to_grid", "rainbow_hud", "colorset_hud", "simple_hud", "show_accuracy_bar",
 	"show_letter_grade", "show_fc_grade", "expand_hud_onhr", "score_popup", "billboard_score",

@@ -6,6 +6,7 @@ var tunnel
 
 func _init():
 	slug = "tri_tunnel"
+	calm = true
 
 func space_init():
 	tunnel = space_obj.at("Dynamic/Tunnel")

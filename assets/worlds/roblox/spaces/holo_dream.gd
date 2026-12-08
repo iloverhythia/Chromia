@@ -7,6 +7,7 @@ var c2 = Color8(4, 175, 236)
 
 func _init():
 	slug = "holo_dream"
+	calm = true
 
 func space_hit(col):
 	c2 = c1
