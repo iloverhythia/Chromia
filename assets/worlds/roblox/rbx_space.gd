@@ -155,9 +155,56 @@ func _exit_tree():
 	if _cam != null and is_instance_valid(_cam) and _cam_far > 0:
 		_cam.far = _cam_far
 
+# A space's own work (its script, tweens, timers, particles) used to run once
+# per picture drawn. At 1000 pictures a second that is 1000 times a second for
+# a background the screen can only show 144 or 240 times: Hell's 4000 sparks
+# alone took over a millisecond of each frame. When the game runs far faster
+# than the screen, the space steps at twice the screen's rate instead (at
+# least 240 times a second) and its particles likewise; below that nothing
+# changes.
+const PACE_MIN := 240.0
+var _pace := 0.0 # steps per second while pacing, 0 = every frame
+var _pace_wait := 0.0
+var _pace_acc := 0.0
+var _emitters = []
+
+func _update_pace():
+	var rate := PACE_MIN
+	if OS.has_method("get_screen_refresh_rate"):
+		rate = max(rate, float(OS.call("get_screen_refresh_rate")) * 2.0)
+	var fps := float(Engine.get_frames_per_second())
+	var want := _pace
+	if fps > rate * 1.3:
+		want = rate
+	elif fps < rate * 1.1:
+		want = 0.0
+	_set_pace(want)
+
+func _set_pace(want: float):
+	if want == _pace:
+		return
+	_pace = want
+	var live = []
+	for w in _emitters:
+		var e = w.get_ref()
+		if e != null:
+			e.fixed_fps = int(want)
+			live.append(w)
+	_emitters = live
+
 func _tick(dt):
 	if not _ready_done:
 		return
+	_pace_wait -= dt
+	if _pace_wait <= 0.0:
+		_pace_wait = 0.5
+		_update_pace()
+	if _pace > 0.0:
+		_pace_acc += dt
+		if _pace_acc < 1.0 / _pace:
+			return
+		dt = _pace_acc
+		_pace_acc = 0.0
 	_run_timers(dt)
 	_run_tweens(dt)
 	_detect_beat(dt)
@@ -607,6 +654,7 @@ func _run_tweens(dt: float):
 	if _tweens.empty():
 		return
 	var live = []
+	var count: int = _tweens.size()
 	for tw in _tweens.duplicate():
 		if not tw.alive:
 			continue
@@ -648,9 +696,10 @@ func _run_tweens(dt: float):
 			_finish(tw)
 		elif tw.alive:
 			live.append(tw)
-	for tw in _tweens:
-		if tw.alive and not live.has(tw) and tw.t == 0.0:
-			live.append(tw)
+	# (tweens started while the others ran, by a tween's end or a property it set)
+	for i in range(count, _tweens.size()):
+		if _tweens[i].alive:
+			live.append(_tweens[i])
 	_tweens = live
 
 func _mix(a, b, t: float):
@@ -1407,6 +1456,8 @@ func _build_emitter(n, p: Dictionary):
 	e.mesh = q
 	n.emitter = e
 	n.enabled = e.emitting
+	e.fixed_fps = int(_pace)
+	_emitters.append(weakref(e))
 	n.add_child(e)
 	if not env_effects and false:
 		e.emitting = false
