@@ -7080,12 +7080,12 @@ func register_worlds():
 	registry_world.add_item(BackgroundWorld.new(
 		"ssp_reality_dismissed", "Reality Dismissed",
 		"res://assets/worlds/reality_dismissed/reality_dismissed.tscn", "pyrule",
-		"res://assets/worlds/custom/custom.png"
+		"res://assets/worlds/reality_dismissed/reality_dismissed.png"
 	))
 	registry_world.add_item(BackgroundWorld.new(
 		"ssp_reality_dismissed_dark", "Reality Dismissed (Dark)",
 		"res://assets/worlds/reality_dismissed/reality_dismissed_dark.tscn", "pyrule",
-		"res://assets/worlds/custom/custom.png"
+		"res://assets/worlds/reality_dismissed/reality_dismissed_dark.png"
 	))
 	registry_world.add_item(BackgroundWorld.new(
 		"ssp_vaporwave", "v a p o r w a v e",
@@ -7095,7 +7095,7 @@ func register_worlds():
 	registry_world.add_item(BackgroundWorld.new(
 		"ssp_grid", "The Grid",
 		"res://assets/worlds/soundspace/tunnel.tscn", "hi", # the Sound Space room (same as Sound Space Mode)
-		"res://assets/worlds/grid/grid.png"
+		"res://assets/worlds/soundspace/tunnel.png"
 	))
 	# Chromia's own (assets/worlds/chromia: script-built, light enough for headsets)
 	for w in [["chromia_deep_sea", "Deep Sea", "deep_sea"], ["chromia_molten_core", "Molten Core", "molten_core"],

@@ -104,3 +104,4 @@ in scripts/Savia.gd and empties this list.
 - Credits page: now like the website's. A box per role (Developers, Admin, Moderators, Ranked Team, Supporters, Contributors, Testers) in the role's colour with its badge, and everyone in it with their picture and name, always the same people as on the website. Click someone to open their profile on the website. The memorial and special thanks stay
 - Sound Space (Roblox Rhythia) worlds no longer slide around with Camera Parallax: the world stays still and only the grid and notes shift with your cursor
 - Tronic: the little squares drifting under the lamps had a black frame and looked black as they faded; they are a soft glow now
+- World picker: new thumbnails for all the Sound Space (Roblox Rhythia) worlds, showing how they look now; Reality Dismissed, Reality Dismissed (Dark) and The Grid got real pictures too (they were blank or showed the old room)
