@@ -1,6 +1,29 @@
 extends Control
 
+# the hand-written lists the website's roles replace (kept, and shown again,
+# when the server can't be reached)
+const OLD_LISTS = ["DevTeam", "Label", "ContribTitle", "C5", "C3", "C1", "C2", "C6", "PatronTitle", "T3", "T2", "T1"]
+
+# the website's credits (CreditsWeb.gd): the roles and everyone in them, under
+# the logo and the memorial
+func _add_web_credits():
+	var web = load("res://scripts/ui/menu/CreditsWeb.gd").new()
+	web.name = "Web"
+	$S/L.add_child(web)
+	var after = $S/L.get_node_or_null("InLovingMemory")
+	$S/L.move_child(web, after.get_index() + 1 if after != null else 1)
+	web.connect("loaded", self, "_on_web_credits")
+
+func _on_web_credits(ok: bool):
+	if not ok:
+		return
+	for n in OLD_LISTS:
+		var c = $S/L.get_node_or_null(n)
+		if c != null:
+			c.visible = false
+
 func _ready():
+	_add_web_credits()
 	var file:File = File.new()
 	
 	var p3:Array = []
