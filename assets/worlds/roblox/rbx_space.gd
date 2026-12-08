@@ -94,6 +94,7 @@ func _build():
 	geo_file = File.new()
 	if geo_file.open_compressed(DIR + slug + "/space.rgeo", File.READ, File.COMPRESSION_DEFLATE) != OK:
 		geo_file = null
+	_open_lods()
 	for g in D.get("groups", {}).keys():
 		var gd: Dictionary = D.groups[g]
 		groups[g] = {"kind": gd.get("kind", "part"), "s": gd.get("s", 1.0), "v": gd.get("v", 1.0), "mats": [], "color": null,
@@ -122,6 +123,7 @@ func _build():
 	space_init()
 	space_load()
 	_hide_edge_sheets()
+	_update_lods(true)
 	_root_rest = rbx_root.transform.origin
 	if not VisualServer.is_connected("frame_pre_draw", self, "_follow_camera"):
 		VisualServer.connect("frame_pre_draw", self, "_follow_camera")
@@ -161,6 +163,10 @@ func _tick(dt):
 	_detect_beat(dt)
 	space_update(dt)
 	_update_trails(dt)
+	_lod_wait -= dt
+	if _lod_wait <= 0.0:
+		_lod_wait = 0.05
+		_update_lods()
 
 # ------------------------------------------------------------------ edge-on sheets
 # Some spaces have a huge sheet as thin as paper lying exactly at the camera's
@@ -737,14 +743,19 @@ func _detect_beat(dt: float):
 func _read_mesh(off: int) -> ArrayMesh:
 	if _meshes.has(off):
 		return _meshes[off]
+	var m = _mesh_from(geo_file, off)
+	_meshes[off] = m
+	return m
+
+func _mesh_from(file: File, off: int) -> ArrayMesh:
 	var m = ArrayMesh.new()
-	if geo_file != null:
-		geo_file.seek(off)
-		var pos = geo_file.get_var()
-		var nrm = geo_file.get_var()
-		var uv = geo_file.get_var()
-		var col = geo_file.get_var()
-		var idx = geo_file.get_var()
+	if file != null:
+		file.seek(off)
+		var pos = file.get_var()
+		var nrm = file.get_var()
+		var uv = file.get_var()
+		var col = file.get_var()
+		var idx = file.get_var()
 		if pos is PoolVector3Array and pos.size() > 0:
 			var arr = []
 			arr.resize(Mesh.ARRAY_MAX)
@@ -756,7 +767,6 @@ func _read_mesh(off: int) -> ArrayMesh:
 				arr[Mesh.ARRAY_COLOR] = col
 			arr[Mesh.ARRAY_INDEX] = idx
 			m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	_meshes[off] = m
 	return m
 
 func _read_multimesh(gi: int, off: int) -> MultiMesh:
@@ -803,7 +813,8 @@ func _read_pieces(gi: int, off: int, mi: int) -> Array:
 	# (see-through copies stay one object: the engine sorts those by object,
 	# and pieces could end up drawn in another order. Copies made while the
 	# space runs share the whole set as before.)
-	if _cloning or geo_file == null or D.mats[mi].get("blend", "opaque") != "opaque":
+	var whole: bool = D.mats[mi].get("blend", "opaque") != "opaque"
+	if _cloning or geo_file == null or (whole and not _lods.has(gi)):
 		return [_read_multimesh(gi, off)]
 	var key = "%d:%d" % [gi, off]
 	if _pieces.has(key):
@@ -814,10 +825,10 @@ func _read_pieces(gi: int, off: int, mi: int) -> Array:
 	var xf = geo_file.get_var()
 	var cols = geo_file.get_var()
 	var n: int = xf.size() / 4
-	if n < 2 or per * n < PIECE_MIN_INDICES:
+	if n < 1 or ((n < 2 or per * n < PIECE_MIN_INDICES) and not _lods.has(gi)):
 		_pieces[key] = [_read_multimesh(gi, off)]
 		return _pieces[key]
-	var want := int(clamp(ceil(float(per) * n / PIECE_INDICES), 2, min(PIECE_MAX, n)))
+	var want := 1 if whole else int(clamp(ceil(float(per) * n / PIECE_INDICES), 1, min(PIECE_MAX, n)))
 	var sets = [range(n)]
 	while sets.size() < want:
 		# the fullest group is cut in two across its longest side
@@ -861,9 +872,95 @@ func _read_pieces(gi: int, off: int, mi: int) -> Array:
 			var i: int = ids[k]
 			mm.set_instance_transform(k, Transform(xf[i * 4], xf[i * 4 + 1], xf[i * 4 + 2], xf[i * 4 + 3]))
 			mm.set_instance_color(k, cols[i] if has_cols else Color(1, 1, 1))
+		if _lods.has(gi):
+			# where the group is and how big its copies are, for _update_lods
+			var lo: Vector3 = xf[ids[0] * 4 + 3]
+			var hi := lo
+			var big := 0.0
+			for i in ids:
+				var o: Vector3 = xf[i * 4 + 3]
+				lo = Vector3(min(lo.x, o.x), min(lo.y, o.y), min(lo.z, o.z))
+				hi = Vector3(max(hi.x, o.x), max(hi.y, o.y), max(hi.z, o.z))
+				big = max(big, max(xf[i * 4].length(), max(xf[i * 4 + 1].length(), xf[i * 4 + 2].length())))
+			mm.set_meta("lod", [gi, (lo + hi) / 2.0, (hi - lo).length() / 2.0 + mesh.get_aabb().size.length() / 2.0 * big, big])
 		out.append(mm)
 	_pieces[key] = out
 	return out
+
+# ------------------------------------------------------------------ far copies
+# Many spaces repeat a very detailed shape dozens or hundreds of times (Hell has
+# 252 balls of 1152 triangles, Halloween 800 of 320) and most copies are a few
+# pixels big on screen. lod.rgeo holds lighter versions of such shapes, each
+# with how far its surface strays from the real one (lod.json; made by the
+# converter). A group of copies takes the lightest version whose difference
+# stays under LOD_PX pixels on screen from where the camera is; near copies
+# keep the full shape. Checked a few groups at a time, as things move.
+const LOD_PX := 1.0
+const LOD_PX_HANDHELD := 2.0 # phones and standalone headsets: weaker, and sharper screens
+var _lods = {} # shape number -> [[place in lod.rgeo, difference, indices], ...] lightest last
+var _lod_file: File = null
+var _lod_meshes = {}
+var _lod_items = [] # [MultiMeshInstance, MultiMesh, shape number, middle, radius, biggest copy, version in use]
+var _lod_at = 0
+var _lod_wait = 0.0
+
+func _open_lods():
+	var f = File.new()
+	if f.open(DIR + slug + "/lod.json", File.READ) != OK:
+		return
+	var r = parse_json(f.get_as_text())
+	f.close()
+	if typeof(r) != TYPE_DICTIONARY:
+		return
+	_lod_file = File.new()
+	if _lod_file.open_compressed(DIR + slug + "/lod.rgeo", File.READ, File.COMPRESSION_DEFLATE) != OK:
+		_lod_file = null
+		return
+	for k in r.keys():
+		_lods[int(k)] = r[k]
+
+func _lod_mesh(gi: int, level: int) -> Mesh:
+	if level <= 0:
+		return _read_mesh(int(D.geoms[gi]))
+	var key = gi * 16 + level
+	if not _lod_meshes.has(key):
+		_lod_meshes[key] = _mesh_from(_lod_file, int(_lods[gi][level - 1][0]))
+	return _lod_meshes[key]
+
+func _update_lods(all := false):
+	var total: int = _lod_items.size()
+	if total == 0:
+		return
+	if _cam == null or not is_instance_valid(_cam):
+		_cam = get_viewport().get_camera() if is_inside_tree() else null
+	if _cam == null or not _cam.is_inside_tree():
+		return
+	var fov := 90.0 if _cam is ARVRCamera else _cam.fov
+	var height: float = 1800.0 if _cam is ARVRCamera else max(240.0, get_viewport().size.y)
+	var handheld: bool = Rhythia.get("dev") == "mobile" or OS.get_name() in ["Android", "iOS"]
+	# how big one pixel is at distance 1, times the pixels a version may be off by
+	var per_dist: float = 2.0 * tan(deg2rad(fov) * 0.5) / height * (LOD_PX_HANDHELD if handheld else LOD_PX)
+	var eye: Vector3 = _cam.global_transform.origin
+	for _i in range(total if all else int(min(total, 16))):
+		_lod_at = (_lod_at + 1) % total
+		var it: Array = _lod_items[_lod_at]
+		var mmi = it[0]
+		if not is_instance_valid(mmi) or not mmi.is_inside_tree():
+			continue
+		var gt: Transform = mmi.global_transform
+		var gs: float = max(gt.basis.x.length(), max(gt.basis.y.length(), gt.basis.z.length()))
+		var allow: float = max(0.0, gt.xform(it[3]).distance_to(eye) - it[4] * gs) * per_dist
+		var levels: Array = _lods[it[2]]
+		var lv := 0
+		for k in range(levels.size()):
+			# (a little slack before going lighter, so a group at the edge doesn't flip back and forth)
+			if float(levels[k][1]) * it[5] * gs <= allow * (1.0 if k < it[6] else 0.85):
+				lv = k + 1
+			else:
+				break
+		if lv != it[6]:
+			it[6] = lv
+			it[1].mesh = _lod_mesh(it[2], lv)
 
 static func _piece_order(a, b) -> bool:
 	return a[0] < b[0]
@@ -1117,6 +1214,9 @@ func build_node(d: Dictionary, parent: Node):
 			mmi.material_override = mat3
 			mmi.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
 			n.geo.add_child(mmi)
+			if mm.has_meta("lod"):
+				var info: Array = mm.get_meta("lod")
+				_lod_items.append([mmi, mm, info[0], info[1], info[2], info[3], 0])
 	match n.rclass:
 		"ParticleEmitter":
 			_build_emitter(n, p)
