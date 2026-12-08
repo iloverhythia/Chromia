@@ -113,3 +113,4 @@ in scripts/Savia.gd and empties this list.
 - Map editor: exporting a map (.sspm, .chrm, .rhm) names it the way the original editor (SSQE) does. The Map ID is now made from the mapper(s) and the song name, like kemoth_-_yoasobi_-_idol, and updates as you type them in the export window. It used to be the audio file's name
 - Sound Space backgrounds no longer hitch when you hit notes: the things a background makes on a hit (waves, stars, console lines, invaders, flashes) are prepared while the map loads and used again instead of being made new each time.
 - Shooting Stars: the star trails are much lighter to draw and look the same.
+- Holo Dream background: the words on the wall now say BRECKEN, SAVVY, CHRO and MIA, in the same lettering as before.
