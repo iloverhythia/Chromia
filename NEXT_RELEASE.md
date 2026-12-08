@@ -3,6 +3,7 @@
 Add one line per change, starting with "- " (players read these in the
 update log). Publishing to production turns them into the new version's notes
 in scripts/Savia.gd and empties this list.
+- Map editor: the Create New Map screen keeps its old layout but now uses Chromia's buttons and colours
 - VR: the menu starts on Void, the plain dark background from before the Menu Customizer, and with Seasonal Themes off, so it runs smoothly for everyone. The moving backgrounds and the Christmas menu are still there to pick (Settings > Menu Customizer, Settings > Replays & Misc > Seasonal Themes), and what you picked before stays picked. Seasonal Themes is its own switch in VR.
 - VR: the Spectate window (the player list) and the Map Browser are much lighter. Each card is now one picture that is only made again when something on it changes, instead of fifteen to twenty separate things drawn every time the menu is drawn.
 - Quest: the picture frames round profile pictures in lists hold still. Working one out again took most of a frame on a headset, and with the Spectate window open one was worked out in every frame: that was most of why the player list lagged.

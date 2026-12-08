@@ -283,6 +283,8 @@ func _ensure_legacy():
 func _show_home():
 	if home == null:
 		return
+	if create_home != null:
+		create_home.visible = false
 	if _legacy_on():
 		_close_home_settings()
 		home.visible = false
@@ -535,10 +537,157 @@ func _on_song_converted(ok: bool, text: String, method: String, pre: Array):
 var new_chromia := false
 func _on_new_map():
 	_ensure_legacy()
-	legacy.from_home = not _legacy_on()
-	if legacy.from_home and home != null:
-		home.visible = false
-	legacy.show_screen("create")
+	if _legacy_on():
+		legacy.from_home = false
+		legacy.show_screen("create")
+		return
+	# the normal look: its own Create New Map screen (the legacy screen's
+	# create logic does the work: Roblox Audio IDs, Chromia maps)
+	legacy.visible = false
+	if create_home == null:
+		_build_create_home()
+	_new_game = legacy.create_game
+	_new_audio = ""
+	_new_id_box.text = ""
+	_refresh_create_home()
+	home.visible = false
+	create_home.visible = true
+	_layout_create_home()
+
+# ================================================================== create new map
+# Same look as the start screen: the game on the left, the song and the big
+# buttons on the right.
+
+var create_home: Control
+var _new_game := 0
+var _new_audio := ""
+var _new_game_btns := []
+var _new_id_box: LineEdit
+var _new_id_row: Control
+var _new_file_lbl: Label
+
+func _build_create_home():
+	var G = load("res://scripts/editor/ssqe/SSQELegacyScreens.gd").GAMES_CREATE
+	create_home = Control.new()
+	create_home.anchor_right = 1
+	create_home.anchor_bottom = 1
+	create_home.margin_left = 4
+	create_home.visible = false
+	add_child(create_home)
+	_new_game_btns = []
+	for i in G.size():
+		var c = CheckBox.new()
+		c.theme = load("res://uitheme.tres")
+		c.text = G[i]
+		c.focus_mode = FOCUS_NONE
+		c.add_font_override("font", f_title)
+		c.add_color_override("font_color", TEXT)
+		c.connect("pressed", self, "_on_new_game", [i])
+		create_home.add_child(c)
+		_new_game_btns.append(c)
+	_new_id_row = VBoxContainer.new()
+	_new_id_row.add_constant_override("separation", 6)
+	create_home.add_child(_new_id_row)
+	_new_id_row.add_child(_label("Audio ID", f_title, TEXT))
+	_new_id_box = LineEdit.new()
+	_new_id_box.placeholder_text = "Roblox audio number"
+	_new_id_box.add_font_override("font", f_val)
+	_new_id_box.add_color_override("font_color", TEXT)
+	_new_id_box.add_stylebox_override("normal", _flat(Color(0.06, 0.055, 0.08, 0.85), 4, ACCENT.darkened(0.35), 1))
+	_new_id_box.add_stylebox_override("focus", _flat(Color(0.06, 0.055, 0.08, 0.85), 4, ACCENT, 1))
+	_new_id_box.connect("text_entered", self, "_on_new_create_entered")
+	_new_id_row.add_child(_new_id_box)
+	var fb = VBoxContainer.new()
+	fb.name = "File"
+	fb.add_constant_override("separation", 6)
+	create_home.add_child(fb)
+	fb.add_child(_label("Import Audio", f_title, TEXT))
+	var fr = HBoxContainer.new()
+	fr.add_constant_override("separation", 8)
+	fb.add_child(fr)
+	var cb = _btn("CHOOSE", "_on_new_choose")
+	cb.rect_min_size.x = 110
+	fr.add_child(cb)
+	var fp = PanelContainer.new()
+	fp.size_flags_horizontal = SIZE_EXPAND_FILL
+	fp.add_stylebox_override("panel", _flat(Color(0.06, 0.055, 0.08, 0.85), 4))
+	fr.add_child(fp)
+	_new_file_lbl = _label("", f_val, TEXT)
+	_new_file_lbl.clip_text = true
+	fp.add_child(_new_file_lbl)
+	for it in [["CREATE MAP", "_on_new_create", "Create"], ["BACK TO MENU", "_on_new_back", "Back"]]:
+		var bb = _btn(it[0], it[1])
+		bb.name = it[2]
+		bb.add_font_override("font", f_title)
+		create_home.add_child(bb)
+	create_home.connect("resized", self, "_layout_create_home")
+
+# the legacy screen's places (1920x1080), scaled to the window
+func _layout_create_home():
+	if create_home == null or not create_home.visible:
+		return
+	var sz := create_home.rect_size
+	var k: float = min(sz.x / 1920.0, sz.y / 1080.0)
+	var o := (sz - Vector2(1920, 1080) * k) / 2
+	f_title.size = int(clamp(28 * k, 11, 44))
+	f_val.size = int(clamp(26 * k, 11, 40))
+	f_btn.size = int(clamp(26 * k, 11, 40))
+	for i in _new_game_btns.size():
+		_new_game_btns[i].rect_position = o + Vector2(320, 345 + i * 100) * k
+		_new_game_btns[i].rect_size = Vector2(355, 50) * k
+	var gx := 690.0
+	var gy := 415.0
+	_new_id_row.rect_position = o + Vector2(gx, gy - 45) * k
+	_new_id_row.rect_size = Vector2(540, 110) * k
+	var fb = create_home.get_node("File")
+	fb.rect_position = o + Vector2(gx, (gy + 90) if _new_id_row.visible else (gy - 45)) * k
+	fb.rect_size = Vector2(540, 110) * k
+	var c = create_home.get_node("Create")
+	c.rect_position = o + Vector2(750, 705) * k
+	c.rect_size = Vector2(420, 55) * k
+	var bk = create_home.get_node("Back")
+	bk.rect_position = o + Vector2(690, 920) * k
+	bk.rect_size = Vector2(540, 75) * k
+
+func _refresh_create_home():
+	var G = load("res://scripts/editor/ssqe/SSQELegacyScreens.gd").GAMES_CREATE
+	for i in _new_game_btns.size():
+		_new_game_btns[i].pressed = i == _new_game
+	_new_id_row.visible = G[_new_game] == "Sound Space"
+	_new_file_lbl.text = _new_audio.get_file() if _new_audio != "" else "No file chosen"
+	_new_file_lbl.add_color_override("font_color", TEXT if _new_audio != "" else DIM)
+	_layout_create_home()
+
+func _on_new_game(i: int):
+	_new_game = i
+	_refresh_create_home()
+
+func _on_new_choose():
+	if Globals.file_sel == null:
+		return
+	Globals.file_sel.open_file(self, "_on_new_audio_chosen", SONG_FILTERS, false, OS.get_system_dir(OS.SYSTEM_DIR_MUSIC))
+
+func _on_new_audio_chosen(files):
+	_new_audio = _first(files)
+	_refresh_create_home()
+
+func _on_new_create_entered(_t):
+	_on_new_create()
+
+func _on_new_create():
+	_ensure_legacy()
+	legacy.visible = false
+	legacy.from_home = true
+	legacy._set_create_game(_new_game)
+	legacy._id_box.text = _new_id_box.text if _new_id_row.visible else ""
+	legacy.audio_file = _new_audio
+	legacy._on_create()
+	legacy.visible = false
+
+func _on_new_back():
+	create_home.visible = false
+	_show_home()
+	_layout_home() # (the fonts are shared with the start screen)
 
 func _on_new_song_picked(files, title := ""):
 	var path := _first(files)
@@ -877,6 +1026,8 @@ func _open(pr):
 	if ed.s != null and settings_host != null:
 		ed.s = settings_host.s if settings_host.s is Dictionary and not settings_host.s.empty() else ed.s
 	home.visible = false
+	if create_home != null:
+		create_home.visible = false
 	if legacy != null:
 		legacy.visible = false
 	ed.visible = true
