@@ -28,7 +28,12 @@ concurrency:
 permissions:
   contents: write
 
+# Where releases (and the browser version's gh-pages) are published: the
+# public repository players' games update from. The code itself can live in
+# another, private repository: it then publishes there with the
+# RELEASE_TOKEN secret (a token that can write to RELEASE_REPO's contents).
 env:
+  RELEASE_REPO: iloverhythia/Chromia
   GODOT_VERSION: 3.5.3
   TEST_SERVER_HOST: ${{ vars.TEST_SERVER_HOST || 'savia-test.savvyscripterpc.workers.dev' }}
 
@@ -59,7 +64,7 @@ jobs:
       - name: Read version
         id: version
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.repository == 'iloverhythia/Chromia' && github.token || secrets.RELEASE_TOKEN }}
         run: |
           version=$(sed -n 's/^config\/version="\(.*\)"$/\1/p' project.godot | head -n1)
           test -n "$version"
@@ -71,8 +76,12 @@ jobs:
             echo "channel=stable" >> "$GITHUB_OUTPUT"
           fi
           echo "tag=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REPOSITORY" != "$RELEASE_REPO" ] && [ -z "$GH_TOKEN" ]; then
+            echo "::error::Add the RELEASE_TOKEN secret (a token that can write to $RELEASE_REPO) to publish releases from here."
+            exit 1
+          fi
           # (a draft left by a run whose upload failed doesn't count: it's finished this time)
-          if [ "$(gh release view "$version" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null)" = "false" ]; then
+          if [ "$(gh release view "$version" --repo "$RELEASE_REPO" --json isDraft -q .isDraft 2>/dev/null)" = "false" ]; then
             echo "Release $version already exists; nothing to do."
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
@@ -276,11 +285,11 @@ jobs:
         if: steps.version.outputs.exists == 'false' && steps.ios.outcome == 'success'
         continue-on-error: true
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.repository == 'iloverhythia/Chromia' && github.token || secrets.RELEASE_TOKEN }}
         run: |
           mkdir -p base-ipa
-          for t in $(gh release list --repo "$GITHUB_REPOSITORY" --limit 40 --json tagName -q '.[].tagName'); do
-            if gh release download "$t" --repo "$GITHUB_REPOSITORY" --pattern chromia-ios.ipa --dir base-ipa 2>/dev/null; then
+          for t in $(gh release list --repo "$RELEASE_REPO" --limit 40 --json tagName -q '.[].tagName'); do
+            if gh release download "$t" --repo "$RELEASE_REPO" --pattern chromia-ios.ipa --dir base-ipa 2>/dev/null; then
               echo "starting from the $t app"
               break
             fi
@@ -399,7 +408,7 @@ jobs:
         if: steps.version.outputs.exists == 'false' && steps.version.outputs.channel != 'test'
         continue-on-error: true
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.repository == 'iloverhythia/Chromia' && github.token || secrets.RELEASE_TOKEN }}
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           cd web-dist
@@ -408,25 +417,26 @@ jobs:
           git checkout -q -b gh-pages
           git add -A
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Chromia $TAG (web)"
-          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${RELEASE_REPO}.git" gh-pages
 
       - name: Create release
         if: steps.version.outputs.exists == 'false'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.repository == 'iloverhythia/Chromia' && github.token || secrets.RELEASE_TOKEN }}
           TAG: ${{ steps.version.outputs.tag }}
           NOTES: ${{ inputs.notes }}
           CHANNEL: ${{ steps.version.outputs.channel }}
+          OWN_TOKEN: ${{ github.token }}
         run: |
           notes="$NOTES"
           pre=()
           if [ "$CHANNEL" = "test" ]; then
             pre=(--prerelease)
             # what changed since the last test build
-            prev=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 60 --json tagName,isPrerelease,isDraft -q '[.[] | select(.isPrerelease and (.isDraft | not))][0].tagName' || true)
+            prev=$(gh release list --repo "$RELEASE_REPO" --limit 60 --json tagName,isPrerelease,isDraft -q '[.[] | select(.isPrerelease and (.isDraft | not))][0].tagName' || true)
             changes=""
             if [ -n "$prev" ]; then
-              changes=$(gh api "repos/$GITHUB_REPOSITORY/compare/$prev...$GITHUB_SHA" --jq '.commits[].commit.message | split("\n")[0] | "- " + .' 2>/dev/null | tail -n 40 || true)
+              changes=$(GH_TOKEN="$OWN_TOKEN" gh api "repos/$GITHUB_REPOSITORY/compare/$prev...$GITHUB_SHA" --jq '.commits[].commit.message | split("\n")[0] | "- " + .' 2>/dev/null | tail -n 40 || true)
             fi
             notes="Test build $TAG (test server: https://$TEST_SERVER_HOST). Get it in Chromia: Settings > Update channel > Test.
 
@@ -462,15 +472,22 @@ jobs:
             done
             return 1
           }
-          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            retry gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft "${pre[@]}" \
-              --target "$GITHUB_SHA" --title "Chromia $TAG" --notes "$notes" \
-              || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null
+          # (the commit is only in this repository when the code is here too)
+          target=()
+          if [ "$GITHUB_REPOSITORY" = "$RELEASE_REPO" ]; then target=(--target "$GITHUB_SHA"); fi
+          if ! gh release view "$TAG" --repo "$RELEASE_REPO" > /dev/null 2>&1; then
+            retry gh release create "$TAG" --repo "$RELEASE_REPO" --draft "${pre[@]}" \
+              "${target[@]}" --title "Chromia $TAG" --notes "$notes" \
+              || gh release view "$TAG" --repo "$RELEASE_REPO" > /dev/null
           fi
           for f in "${files[@]}"; do
-            retry gh release upload "$TAG" "$f" --repo "$GITHUB_REPOSITORY" --clobber
+            retry gh release upload "$TAG" "$f" --repo "$RELEASE_REPO" --clobber
           done
-          retry gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          retry gh release edit "$TAG" --repo "$RELEASE_REPO" --draft=false
+          # (code in another repository: the tag there too, for the next test build's "changes since")
+          if [ "$GITHUB_REPOSITORY" != "$RELEASE_REPO" ]; then
+            git tag -f "$TAG" "$GITHUB_SHA" && git push -q -f origin "refs/tags/$TAG" || echo "::warning::couldn't tag $TAG here"
+          fi
 
       # The release is published without the Quest files when their build
       # fails (so the other platforms still update), but the run turns red so
