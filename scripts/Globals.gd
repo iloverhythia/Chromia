@@ -497,10 +497,10 @@ const official_map_difficulties: Dictionary = {
 }
 
 var errornum: int = 0
-# Discord application used for Rich Presence. The name Discord shows
-# ("Playing ...") and the "icon-bg" image come from this application in the
-# Discord developer portal, so to show "Chromia" put a Chromia application's ID here.
-const DISCORD_APP_ID := 1561141690084106250
+# Discord application used for Rich Presence: the Chromia application in the
+# Discord developer portal. Its App Icon is what voice channels and Ask to
+# Stream show next to the name.
+const DISCORD_APP_ID := 1507913571055702117
 # Discord status icon. Discord shows images from links, so this is the Chromia
 # logo hosted in the game's GitHub repo (not the app's uploaded "icon-bg").
 const DISCORD_ICON := "https://raw.githubusercontent.com/iloverhythia/Chromia/main/.github/branding/discord_icon.png"
