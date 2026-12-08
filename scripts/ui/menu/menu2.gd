@@ -1138,7 +1138,10 @@ func _ask_ranker_status():
 func _on_ranker_status_received(is_ranker: bool):
 	_ranker_status_answered = true
 	if not is_ranker:
-		return
+		# (a "no" from before the sign-in: the permissions already here say yes)
+		var lm = _get_lobby_manager()
+		if lm == null or not lm.has_perm("ranking"):
+			return
 	_build_ranker_ui()
 	var lobby_manager = _get_lobby_manager()
 	if lobby_manager != null and not lobby_manager.is_connected("map_rank_info_received", self, "_on_map_rank_info_received"):
@@ -1343,6 +1346,12 @@ func _set_action_key(action: String, event: InputEventKey):
 # (staff tools in the game: the MOTD button; the admin panel is on the website)
 func _on_perms_changed():
 	_update_motd_button()
+	# The ranker check can be answered before the game has signed in (the
+	# server then says no, and it isn't asked again): the ranking permission
+	# coming with the sign-in builds Rank Map too.
+	var lm = _get_lobby_manager()
+	if ranker_canvas == null and lm != null and lm.has_perm("ranking"):
+		_on_ranker_status_received(true)
 
 func _update_lobby_ui(_code = null): # lobby_joined passes the lobby code
 	var lobby_manager = _get_lobby_manager()
