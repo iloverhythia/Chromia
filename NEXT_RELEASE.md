@@ -115,3 +115,4 @@ in scripts/Savia.gd and empties this list.
 - Shooting Stars: the star trails are much lighter to draw and look the same.
 - Holo Dream background: the words on the wall now say BRECKEN, SAVVY, CHRO and MIA, in the same lettering as before.
 - Staff: Rank Map shows again in the RST menu for rankers (it could go missing when the game checked before it had signed in)
+- Credits page: opens instantly, even offline. The list of people, their pictures and the role badges are now part of the game (it still checks quietly for people added since), and the page looks like the game's other pages instead of the website.

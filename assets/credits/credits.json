@@ -1,0 +1,617 @@
+{
+ "players": [
+  {
+   "number": 2,
+   "name": "Atomix",
+   "avatar_url": "/savia-avatar/768662945353170965.png",
+   "tag": {
+    "text": "Lead Tester",
+    "color": "#dfd87e"
+   }
+  },
+  {
+   "number": 3,
+   "name": "Brecken",
+   "avatar_url": "/savia-avatar/custom/p3-5333916a33.png?d=697113209051545640",
+   "tag": {
+    "text": "Developer",
+    "color": "#989afb"
+   }
+  },
+  {
+   "number": 5,
+   "name": "daikirai",
+   "avatar_url": "/savia-avatar/1275277763544088588.png",
+   "tag": {
+    "text": "Contributor",
+    "color": "#f0be86"
+   }
+  },
+  {
+   "number": 6,
+   "name": "Halfy",
+   "avatar_url": "/savia-avatar/1150980755414057061.png",
+   "tag": {
+    "text": "Admin",
+    "color": "#ba84f2"
+   }
+  },
+  {
+   "number": 7,
+   "name": "smtn abt it js feels off",
+   "avatar_url": "/savia-avatar/custom/p7-0ae6b72b9b.png?d=701888431667544255",
+   "tag": {
+    "text": "DJ Role",
+    "color": "#992224"
+   }
+  },
+  {
+   "number": 11,
+   "name": "Demon_Yuki",
+   "avatar_url": "/savia-avatar/937108223771697162.png",
+   "tag": {
+    "text": "Tester",
+    "color": "#b3f181"
+   }
+  },
+  {
+   "number": 31,
+   "name": "Lood",
+   "avatar_url": "/savia-avatar/1030956279679701033.png",
+   "tag": {
+    "text": "Tester",
+    "color": "#57b866"
+   }
+  },
+  {
+   "number": 58,
+   "name": "deathfeeling",
+   "avatar_url": "/savia-avatar/custom/p58-2b8c5ba0e9.png?d=1544352016841572492",
+   "tag": {
+    "text": "Tester",
+    "color": "#b3f181"
+   }
+  },
+  {
+   "number": 75,
+   "name": "TupyGD",
+   "avatar_url": "/savia-avatar/1415884175470235679.png",
+   "tag": {
+    "text": "Tester",
+    "color": "#b3f181"
+   }
+  },
+  {
+   "number": 89,
+   "name": "govector",
+   "avatar_url": "/savia-avatar/custom/p89-9de71a827e.png?d=232978094980333568",
+   "tag": {
+    "text": "Ranked Team",
+    "color": "#f99e9c"
+   }
+  },
+  {
+   "number": 102,
+   "name": "beerboy",
+   "avatar_url": "/savia-avatar/1210864434566926378.png",
+   "tag": {
+    "text": "Tester",
+    "color": "#b3f181"
+   }
+  },
+  {
+   "number": 117,
+   "name": "Nullight",
+   "avatar_url": "/savia-avatar/custom/p117-584b0a8ec1.png?d=1104383729998233650",
+   "tag": {
+    "text": "Admin",
+    "color": "#ba84f2"
+   }
+  },
+  {
+   "number": 152,
+   "name": "vroom",
+   "avatar_url": "/savia-avatar/1356328388188438721.png",
+   "tag": {
+    "text": "Tester",
+    "color": "#b3f181"
+   }
+  },
+  {
+   "number": 154,
+   "name": "lostindeftones",
+   "avatar_url": "/savia-avatar/1087609190543020093.png",
+   "tag": {
+    "text": "Moderator",
+    "color": "#d87fe2"
+   }
+  },
+  {
+   "number": 186,
+   "name": "h4z",
+   "avatar_url": "/savia-avatar/1391894618936709243.png",
+   "tag": {
+    "text": "Tester",
+    "color": "#b3f181"
+   }
+  },
+  {
+   "number": 196,
+   "name": "sepia",
+   "avatar_url": "/savia-avatar/custom/p196-c2a1e3d5c5.png?d=1492634858613248020",
+   "tag": {
+    "text": "Tester",
+    "color": "#b3f181"
+   }
+  },
+  {
+   "number": 274,
+   "name": "8bhv",
+   "avatar_url": "/savia-avatar/379101334172991488.png",
+   "tag": {
+    "text": "Tester",
+    "color": "#b3f181"
+   }
+  },
+  {
+   "number": 278,
+   "name": "eee",
+   "avatar_url": "/savia-avatar/1018313024551006271.png",
+   "tag": {
+    "text": "Tester",
+    "color": "#b3f181"
+   }
+  },
+  {
+   "number": 284,
+   "name": "remi",
+   "avatar_url": "/savia-avatar/custom/p284-7a26d2d004.png?d=690563022032338975",
+   "tag": {
+    "text": "Tester",
+    "color": "#b3f181"
+   }
+  },
+  {
+   "number": 447,
+   "name": "kaz",
+   "avatar_url": "/savia-avatar/custom/p447-8b9d3c6a61.png?d=1535438296841199687",
+   "tag": {
+    "text": "Tester",
+    "color": "#b3f181"
+   }
+  },
+  {
+   "number": 534,
+   "name": "Jingo Da Composer",
+   "avatar_url": "/savia-avatar/1085356944690253845.png",
+   "tag": {
+    "text": "Tester",
+    "color": "#b3f181"
+   }
+  },
+  {
+   "number": 541,
+   "name": "fulse",
+   "avatar_url": "/savia-avatar/944136924929589258.png",
+   "tag": {
+    "text": "Tester",
+    "color": "#b3f181"
+   }
+  },
+  {
+   "number": 567,
+   "name": "zyris",
+   "avatar_url": "/savia-avatar/1373193935564050432.png",
+   "tag": {
+    "text": "Tester",
+    "color": "#b3f181"
+   }
+  },
+  {
+   "number": 586,
+   "name": "VT Cocopuff \u7518\u96f2",
+   "avatar_url": "/savia-avatar/801143263255724052.png",
+   "tag": {
+    "text": "Tester",
+    "color": "#b3f181"
+   }
+  },
+  {
+   "number": 590,
+   "name": "dingbat",
+   "avatar_url": "/savia-avatar/custom/p590-1e0c77cdd8.png?d=1121656208886079559",
+   "tag": {
+    "text": "Tester",
+    "color": "#b3f181"
+   }
+  },
+  {
+   "number": 621,
+   "name": "deff",
+   "avatar_url": "/savia-avatar/custom/p621-b5bc87782a.png?d=1554690622047260694",
+   "tag": {
+    "text": "Tester",
+    "color": "#b3f181"
+   }
+  },
+  {
+   "number": 640,
+   "name": "Kemoth",
+   "avatar_url": "/savia-avatar/680442425218826247.png",
+   "tag": {
+    "text": "Ranked Team",
+    "color": "#f99e9c"
+   }
+  },
+  {
+   "number": 752,
+   "name": "cami",
+   "avatar_url": "/savia-avatar/1534517531291816129.png",
+   "tag": {
+    "text": "Tester",
+    "color": "#b3f181"
+   }
+  },
+  {
+   "number": 944,
+   "name": "Bobo\u1cbc\u1cbc",
+   "avatar_url": "/savia-avatar/1404965742398668881.png",
+   "tag": {
+    "text": "Moderator",
+    "color": "#d87fe2"
+   }
+  }
+ ],
+ "role_badges": [
+  {
+   "number": 3,
+   "name": "Brecken",
+   "avatar_url": "/savia-avatar/custom/p3-5333916a33.png?d=697113209051545640",
+   "roles": [
+    "Developer",
+    "Admin",
+    "Moderator",
+    "Ranked Team",
+    "Tester",
+    "Supporter"
+   ]
+  },
+  {
+   "number": 4,
+   "name": "htorez",
+   "avatar_url": "https://cdn.discordapp.com/avatars/665347128989712386/8c68b1adb2bea1d70ca0377ba0a148f0.png",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 5,
+   "name": "daikirai",
+   "avatar_url": "/savia-avatar/1275277763544088588.png",
+   "roles": [
+    "Contributor",
+    "Tester"
+   ]
+  },
+  {
+   "number": 6,
+   "name": "Halfy",
+   "avatar_url": "/savia-avatar/1150980755414057061.png",
+   "roles": [
+    "Moderator",
+    "Ranked Team",
+    "Tester"
+   ]
+  },
+  {
+   "number": 7,
+   "name": "smtn abt it js feels off",
+   "avatar_url": "/savia-avatar/custom/p7-0ae6b72b9b.png?d=701888431667544255",
+   "roles": [
+    "Tester",
+    "DJ"
+   ]
+  },
+  {
+   "number": 8,
+   "name": "China",
+   "avatar_url": "/savia-avatar/800124741142446150.png",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 24,
+   "name": "y",
+   "avatar_url": "/savia-avatar/1511831847678771252.png",
+   "roles": [
+    "Developer",
+    "Ranked Team",
+    "Tester"
+   ]
+  },
+  {
+   "number": 31,
+   "name": "Lood",
+   "avatar_url": "/savia-avatar/1030956279679701033.png",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 117,
+   "name": "Nullight",
+   "avatar_url": "/savia-avatar/custom/p117-584b0a8ec1.png?d=1104383729998233650",
+   "roles": [
+    "Tester",
+    "Lead Tester",
+    "Ranked Team",
+    "Moderator"
+   ]
+  },
+  {
+   "number": 447,
+   "name": "kaz",
+   "avatar_url": "/savia-avatar/custom/p447-8b9d3c6a61.png?d=1535438296841199687",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 1,
+   "name": "Savvy",
+   "avatar_url": "/savia-avatar/998599880324952114.png",
+   "roles": [
+    "Owner",
+    "Contributor",
+    "Tester",
+    "Admin",
+    "Developer",
+    "Moderator",
+    "Ranked Team",
+    "Supporter"
+   ]
+  },
+  {
+   "number": 2,
+   "name": "Atomix",
+   "avatar_url": "/savia-avatar/768662945353170965.png",
+   "roles": [
+    "Tester",
+    "Lead Tester",
+    "Admin",
+    "Moderator",
+    "Ranked Team"
+   ]
+  },
+  {
+   "number": 590,
+   "name": "dingbat",
+   "avatar_url": "/savia-avatar/custom/p590-1e0c77cdd8.png?d=1121656208886079559",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 607,
+   "name": "G1ngyyy",
+   "avatar_url": "/savia-avatar/827891017520250910.png",
+   "roles": [
+    "Ranked Team"
+   ]
+  },
+  {
+   "number": 284,
+   "name": "remi",
+   "avatar_url": "/savia-avatar/custom/p284-7a26d2d004.png?d=690563022032338975",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 541,
+   "name": "fulse",
+   "avatar_url": "/savia-avatar/944136924929589258.png",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 274,
+   "name": "8bhv",
+   "avatar_url": "/savia-avatar/379101334172991488.png",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 152,
+   "name": "vroom",
+   "avatar_url": "/savia-avatar/1356328388188438721.png",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 278,
+   "name": "eee",
+   "avatar_url": "/savia-avatar/1018313024551006271.png",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 186,
+   "name": "h4z",
+   "avatar_url": "/savia-avatar/1391894618936709243.png",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 534,
+   "name": "Jingo Da Composer",
+   "avatar_url": "/savia-avatar/1085356944690253845.png",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 102,
+   "name": "beerboy",
+   "avatar_url": "/savia-avatar/1210864434566926378.png",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 11,
+   "name": "Demon_Yuki",
+   "avatar_url": "/savia-avatar/937108223771697162.png",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 154,
+   "name": "lostindeftones",
+   "avatar_url": "/savia-avatar/1087609190543020093.png",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 58,
+   "name": "deathfeeling",
+   "avatar_url": "/savia-avatar/custom/p58-2b8c5ba0e9.png?d=1544352016841572492",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 196,
+   "name": "sepia",
+   "avatar_url": "/savia-avatar/custom/p196-c2a1e3d5c5.png?d=1492634858613248020",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 586,
+   "name": "VT Cocopuff \u7518\u96f2",
+   "avatar_url": "/savia-avatar/801143263255724052.png",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 567,
+   "name": "zyris",
+   "avatar_url": "/savia-avatar/1373193935564050432.png",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 89,
+   "name": "govector",
+   "avatar_url": "/savia-avatar/custom/p89-9de71a827e.png?d=232978094980333568",
+   "roles": [
+    "Ranked Team"
+   ]
+  },
+  {
+   "number": 640,
+   "name": "Kemoth",
+   "avatar_url": "/savia-avatar/680442425218826247.png",
+   "roles": [
+    "Supporter",
+    "Ranked Team"
+   ]
+  },
+  {
+   "number": 127,
+   "name": "justskinbeaver",
+   "avatar_url": "/savia-avatar/1195421580357013614.png",
+   "roles": [
+    "Supporter"
+   ]
+  },
+  {
+   "number": 9,
+   "name": "mello",
+   "avatar_url": "/savia-avatar/704116224006815807.png",
+   "roles": [
+    "Supporter"
+   ]
+  },
+  {
+   "number": 944,
+   "name": "Bobo\u1cbc\u1cbc",
+   "avatar_url": "/savia-avatar/1404965742398668881.png",
+   "roles": [
+    "Moderator",
+    "Tester"
+   ]
+  },
+  {
+   "number": 75,
+   "name": "TupyGD",
+   "avatar_url": "/savia-avatar/1415884175470235679.png",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 639,
+   "name": "Garbage",
+   "avatar_url": "/savia-avatar/469287628613877781.png",
+   "roles": [
+    "Supporter"
+   ]
+  },
+  {
+   "number": 621,
+   "name": "deff",
+   "avatar_url": "/savia-avatar/custom/p621-b5bc87782a.png?d=1554690622047260694",
+   "roles": [
+    "Tester"
+   ]
+  },
+  {
+   "number": 752,
+   "name": "cami",
+   "avatar_url": "/savia-avatar/1534517531291816129.png",
+   "roles": [
+    "Tester"
+   ]
+  }
+ ],
+ "supporters": [
+  {
+   "number": 127,
+   "name": "justskinbeaver",
+   "avatar_url": "/savia-avatar/1195421580357013614.png"
+  },
+  {
+   "number": 1,
+   "name": "Savvy",
+   "avatar_url": "/savia-avatar/998599880324952114.png"
+  },
+  {
+   "number": 3,
+   "name": "Brecken",
+   "avatar_url": "/savia-avatar/custom/p3-5333916a33.png?d=697113209051545640"
+  },
+  {
+   "number": 9,
+   "name": "mello",
+   "avatar_url": "/savia-avatar/704116224006815807.png"
+  },
+  {
+   "number": 639,
+   "name": "Garbage",
+   "avatar_url": "/savia-avatar/469287628613877781.png"
+  }
+ ]
+}

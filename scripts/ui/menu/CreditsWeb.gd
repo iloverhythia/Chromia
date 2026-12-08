@@ -1,31 +1,35 @@
 extends VBoxContainer
 
-# The Credits page's people, the same as the website's credits page
-# (savia_web website/credits.html): a box per role in the role's colour, with
-# its badge's drawing, and everyone in it with their picture and name. Nobody
-# is listed by hand: the roles are given in the website's admin panel and the
-# server tells who has them (/savia-public/api/tagged), so this page and the
-# website always agree. PatreonCredits.gd puts it on the page and keeps the
-# old hand-written lists for when the server can't be reached.
+# The Credits page's people: a heading per role (its badge and name) and
+# everyone in it, in the same look as the game's other pages (Stats, Online).
+# The list is part of the game (assets/credits: credits.json, everyone's
+# picture and each role's badge, made by docs/credits/update_credits.py), so
+# the page is there the moment it is opened, with or without the internet.
+# Once shown it asks the server quietly whether anyone was added since
+# (/savia-public/api/tagged, the roles given in the website's admin panel);
+# a newer list is kept in the user folder and replaces the one on the page.
+# PatreonCredits.gd puts it on the page.
 
 signal loaded(ok)
 
 const SITE := "https://chromia.lol"
+const BUILT_IN := "res://assets/credits/credits.json"
+const SAVED := "user://credits_list.json"
+const PICS := "res://assets/credits/avatars/%s.png"
+const BADGES := "res://assets/credits/badges/%s.png"
 const MAX_W := 1000.0
-const RAINBOW := ["#a6ef7b", "#f6c98b", "#f58fb4", "#b98cf6", "#88b6fa"]
 
-# website/assets/roles.js (and the Supporters box credits.html adds above the
-# contributors). "tags": a player with that tag is in the role too.
+# the roles, highest first ("tags": a player with that tag is in the role too)
 const ROLES := [
-	{"title": "Developers", "badge": "Developer", "wide": true, "color": "#989afb", "tags": ["developer", "dev", "lead developer", "lead dev", "website developer", "website dev", "web dev"]},
-	{"title": "Admin", "badge": "Admin", "wide": true, "color": "#ba84f2", "tags": ["admin", "administrator"]},
-	{"title": "Moderators", "badge": "Moderator", "wide": false, "color": "#d87fe2", "tags": ["moderator", "mod"]},
-	{"title": "Ranked Team", "badge": "Ranked Team", "wide": true, "color": "#f99e9c", "tags": ["ranked team", "rst", "ranked savvy team"]},
-	{"title": "Supporters", "badge": "Supporter", "wide": true, "color": "#f472b6", "tags": []},
-	{"title": "Contributors", "badge": "Contributor", "wide": true, "color": "#f0be86", "tags": ["contributor"]},
-	{"title": "Lead Tester", "badge": "Lead Tester", "wide": true, "color": "#dfd87e", "tags": ["lead tester"]},
-	{"title": "Testers", "badge": "Tester", "wide": true, "color": "#b3f181", "tags": ["tester"]},
-	{"title": "DJ", "badge": "DJ", "wide": false, "color": "#f0686b", "tags": ["dj", "dj role"]},
+	{"title": "Developers", "badge": "Developer", "tags": ["developer", "dev", "lead developer", "lead dev", "website developer", "website dev", "web dev"]},
+	{"title": "Admin", "badge": "Admin", "tags": ["admin", "administrator"]},
+	{"title": "Moderators", "badge": "Moderator", "tags": ["moderator", "mod"]},
+	{"title": "Ranked Team", "badge": "Ranked Team", "tags": ["ranked team", "rst", "ranked savvy team"]},
+	{"title": "Supporters", "badge": "Supporter", "tags": []},
+	{"title": "Contributors", "badge": "Contributor", "tags": ["contributor"]},
+	{"title": "Lead Tester", "badge": "Lead Tester", "tags": ["lead tester"]},
+	{"title": "Testers", "badge": "Tester", "tags": ["tester"]},
+	{"title": "DJ", "badge": "DJ", "tags": ["dj", "dj role"]},
 ]
 # each person once in the staff roles, highest first; developers left out of
 # the tester and contributor lists; the DJ badge isn't listed
@@ -36,19 +40,13 @@ const HIDDEN := ["dj"]
 var _os = load("res://scripts/ui/menu/OnlineStyle.gd").new()
 var _people := {} # player number -> {name, avatar_url}
 var _lists := {} # role (its badge, lower case) -> [player numbers]
-var _started := false
-var _pics := [] # pictures still to ask for: [holder, name, url]
-var _icons # a BadgeRow, only for its badge pictures (downloaded once, then kept)
-var _icon_slots := {} # role -> TextureRect
-var _t := 0.0
+var _shown_key := "" # what the page shows now (to tell whether a newer list differs)
+var _built := false
+var _asked := false
 
 func _ready():
-	add_constant_override("separation", 14)
+	add_constant_override("separation", 22)
 	size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	set_process(false)
-	_icons = load("res://scripts/ui/BadgeRow.gd").new()
-	_icons.visible = false
-	add_child(_icons)
 	connect("visibility_changed", self, "_on_shown")
 	if get_parent() is Control:
 		get_parent().connect("resized", self, "_fit")
@@ -59,39 +57,77 @@ func _fit():
 	var w: float = get_parent().rect_size.x if get_parent() is Control else MAX_W
 	rect_min_size.x = clamp(w - 48.0, 640.0, MAX_W)
 
-# asked for the first time the page is opened
+# built the first time the page is opened, from the list in the game (or the
+# newer one kept from an earlier check); then the server is asked once
 func _on_shown():
-	if _started or not is_inside_tree():
+	if _built or not is_inside_tree():
 		return
 	var p = get_parent()
 	if p == null or not p.is_visible_in_tree():
 		return
-	_started = true
-	_load()
+	_built = true
+	var data = _read_file(SAVED)
+	if data == null or not _read(data):
+		data = _read_file(BUILT_IN)
+		if data == null or not _read(data):
+			emit_signal("loaded", false)
+			_check()
+			return
+	_shown_key = _key()
+	_build()
+	emit_signal("loaded", true)
+	_check()
 
-func _load():
+static func _read_file(path: String):
+	var f := File.new()
+	if f.open(path, File.READ) != OK:
+		return null
+	var parsed := JSON.parse(f.get_as_text())
+	f.close()
+	if parsed.error != OK or not (parsed.result is Dictionary):
+		return null
+	return parsed.result
+
+# a quiet look at the server for a newer list (the page never waits for it)
+func _check():
+	if _asked:
+		return
+	_asked = true
 	var r := HTTPRequest.new()
 	r.timeout = 20
 	r.use_threads = OS.can_use_threads()
 	add_child(r)
 	if r.request(SITE + "/savia-public/api/tagged") != OK:
 		r.queue_free()
-		emit_signal("loaded", false)
 		return
 	var res = yield(r, "request_completed")
 	r.queue_free()
-	var data = null
-	if res[0] == HTTPRequest.RESULT_SUCCESS and res[1] == 200:
-		var parsed := JSON.parse(res[3].get_string_from_utf8())
-		if parsed.error == OK and parsed.result is Dictionary:
-			data = parsed.result
-	if data == null or not _read(data):
-		emit_signal("loaded", false)
+	if res[0] != HTTPRequest.RESULT_SUCCESS or res[1] != 200:
 		return
+	var parsed := JSON.parse(res[3].get_string_from_utf8())
+	if parsed.error != OK or not (parsed.result is Dictionary) or not _read(parsed.result):
+		return
+	var f := File.new()
+	if f.open(SAVED, File.WRITE) == OK:
+		f.store_string(res[3].get_string_from_utf8())
+		f.close()
+	if _key() == _shown_key:
+		return
+	_shown_key = _key()
+	for c in get_children():
+		remove_child(c)
+		c.queue_free()
 	_build()
-	set_process(true)
 	emit_signal("loaded", true)
-	_load_icons()
+
+func _key() -> String:
+	var parts := []
+	for def in ROLES:
+		var names := []
+		for n in _lists.get(_role(def), []):
+			names.append(n + ":" + String(_people.get(n, {}).get("name", "")))
+		parts.append(PoolStringArray(names).join(","))
+	return PoolStringArray(parts).join("|")
 
 static func _num(v) -> String:
 	if v == null:
@@ -115,8 +151,9 @@ func _know(e: Dictionary) -> String:
 func _role(def: Dictionary) -> String:
 	return String(def.badge).to_lower()
 
-# who is in which role (credits.html: tags, then the role badges, then the supporters)
+# who is in which role (tags, then the role badges, then the supporters)
 func _read(data: Dictionary) -> bool:
+	_lists = {}
 	for def in ROLES:
 		_lists[_role(def)] = []
 	var players = data.get("players")
@@ -159,7 +196,6 @@ func _read(data: Dictionary) -> bool:
 				var n := _know(s)
 				if n != "" and not n in _lists["supporter"]:
 					_lists["supporter"].append(n)
-	# each person once in the staff roles; developers not again below
 	var seen := {}
 	var devs := {}
 	for r in STAFF:
@@ -178,15 +214,12 @@ func _read(data: Dictionary) -> bool:
 			if not devs.has(n):
 				keep.append(n)
 		_lists[r] = keep
-	for def in ROLES:
-		if not _role(def) in HIDDEN and _lists[_role(def)].size() > 0:
-			return true
-	return false
+	return not _shown().empty()
 
 func _shown() -> Array:
 	var out := []
 	for def in ROLES:
-		if not _role(def) in HIDDEN and _lists[_role(def)].size() > 0:
+		if not _role(def) in HIDDEN and _lists.get(_role(def), []).size() > 0:
 			out.append(def)
 	return out
 
@@ -198,235 +231,111 @@ func _build():
 	for def in list:
 		for n in _lists[_role(def)]:
 			everyone[n] = true
-	add_child(_header(everyone.size()))
-	# roles stay in order; a one-person box is half as wide, and a half box
-	# left alone on its row stretches across (credits.html render())
-	var half := []
+	# the title and a line under it, like Stats ("Tracking since ...")
+	var head := VBoxContainer.new()
+	head.add_constant_override("separation", 2)
+	add_child(head)
+	head.add_child(_os.title("Credits"))
+	var count := everyone.size()
+	head.add_child(_os.label("Thanks to the %d %s who made Chromia possible." % [count, "person" if count == 1 else "people"], _os.f_regular, _os.DIM))
 	for def in list:
-		half.append(not def.wide or _lists[_role(def)].size() == 1)
-	var row: HBoxContainer = null
-	for i in range(list.size()):
-		var full: bool
-		if not half[i]:
-			full = true
-			row = null
-		elif row != null:
-			full = false
-		else:
-			full = i + 1 >= list.size() or not half[i + 1]
-		var box := _section(list[i], full)
-		if full:
-			add_child(box)
-			row = null
-		elif row == null:
-			row = HBoxContainer.new()
-			row.add_constant_override("separation", 14)
-			add_child(row)
-			row.add_child(box)
-		else:
-			row.add_child(box)
-			row = null
+		add_child(_section(def))
 	var foot: Label = _os.label("Emoji graphics in the game's chat: Twemoji (github.com/jdecked/twemoji), licensed under CC-BY 4.0.", _os.f_small, _os.DIM)
-	foot.align = Label.ALIGN_CENTER
 	foot.autowrap = true
 	add_child(foot)
 
-func _panel(pad_h: float, pad_v: float) -> PanelContainer:
-	var p := PanelContainer.new()
-	p.add_stylebox_override("panel", _os.flat(_os.WINDOW_BG, 8, Color(1, 1, 1, 0.08), 1, pad_h, pad_v))
-	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	return p
-
-func _header(count: int) -> Control:
-	var p := _panel(24, 26)
+func _section(def: Dictionary) -> Control:
+	var role := _role(def)
+	var people: Array = _lists[role]
 	var v := VBoxContainer.new()
 	v.add_constant_override("separation", 10)
-	p.add_child(v)
-	var heart := Heart.new()
-	heart.rect_min_size = Vector2(56, 56)
-	heart.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	v.add_child(heart)
-	var title: Label = _os.title("Credits")
-	title.align = Label.ALIGN_CENTER
-	v.add_child(title)
-	var line := HBoxContainer.new()
-	line.add_constant_override("separation", 0)
-	line.alignment = BoxContainer.ALIGN_CENTER
-	v.add_child(line)
-	line.add_child(_os.label("Thanks to ", _os.f_regular, _os.DIM))
-	line.add_child(_os.label("%d wonderful %s" % [count, "person" if count == 1 else "people"], _os.f_bold, _os.TEXT))
-	line.add_child(_os.label(", ", _os.f_regular, _os.DIM))
-	# (the website writes the name in its rainbow)
-	var name := "Chromia"
-	for i in range(name.length()):
-		var at: float = float(i) / float(name.length() - 1) * float(RAINBOW.size() - 1)
-		var c: Color = Color(RAINBOW[int(floor(at))]).linear_interpolate(Color(RAINBOW[int(min(floor(at) + 1, RAINBOW.size() - 1))]), at - floor(at))
-		line.add_child(_os.label(name.substr(i, 1), _os.f_bold, c))
-	line.add_child(_os.label(" was made possible.", _os.f_regular, _os.DIM))
-	return p
-
-func _section(def: Dictionary, full: bool) -> Control:
-	var col := Color(String(def.color))
-	var people: Array = _lists[_role(def)]
-	var solo := people.size() == 1
-	var p := _panel(18, 16)
-	# a thin strip of the role's colour at the left edge, like the website's
-	p.connect("draw", self, "_strip", [p, col])
-	var v := VBoxContainer.new()
-	v.add_constant_override("separation", 14)
-	p.add_child(v)
+	# the heading: the role's badge, its name in the menu's heading colour, how many
 	var head := HBoxContainer.new()
-	head.add_constant_override("separation", 12)
+	head.add_constant_override("separation", 8)
 	v.add_child(head)
-	var tile := PanelContainer.new()
-	tile.add_stylebox_override("panel", _os.flat(Color(col.r, col.g, col.b, 0.1), 9, Color(col.r, col.g, col.b, 0.45), 2))
-	tile.rect_min_size = Vector2(38, 38)
-	tile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	head.add_child(tile)
-	var cc := CenterContainer.new()
-	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tile.add_child(cc)
-	var icon := TextureRect.new()
-	icon.expand = true
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.rect_min_size = Vector2(26, 26)
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cc.add_child(icon)
-	_icon_slots[_role(def)] = icon
-	var names := VBoxContainer.new()
-	names.add_constant_override("separation", 0)
-	names.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	head.add_child(names)
-	names.add_child(_os.label(String(def.title), _os.f_head, col))
-	names.add_child(_os.label("%d %s" % [people.size(), "person" if solo else "people"], _os.f_small, _os.DIM))
+	var path := BADGES % role.replace(" ", "_")
+	if ResourceLoader.exists(path):
+		var icon := TextureRect.new()
+		icon.texture = load(path)
+		icon.expand = true
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.rect_min_size = Vector2(22, 22)
+		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		head.add_child(icon)
+	head.add_child(_os.heading(String(def.title)))
+	var n_lbl: Label = _os.label(String(people.size()), _os.f_small, _os.DIM)
+	n_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(n_lbl)
 	var grid := GridContainer.new()
-	grid.columns = 1 if solo else (2 if not full or people.size() <= 2 else (4 if people.size() == 4 else 3))
+	grid.columns = 4
 	grid.add_constant_override("hseparation", 8)
 	grid.add_constant_override("vseparation", 8)
 	v.add_child(grid)
 	for n in people:
-		grid.add_child(_person(n, col, solo))
-	return p
+		grid.add_child(_person(n))
+	# (a short list still fills its row's width evenly)
+	for _i in range((4 - people.size() % 4) % 4):
+		var gap := Control.new()
+		gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		grid.add_child(gap)
+	return v
 
-func _strip(p: Control, col: Color):
-	p.draw_rect(Rect2(0, 18, 3, 38), col)
-
-func _person(n: String, col: Color, big: bool) -> Control:
+# a person: a card like the Stats tiles, their picture and name
+func _person(n: String) -> Control:
 	var who: Dictionary = _people.get(n, {})
 	var name := String(who.get("name", "Player " + n))
 	var card := PanelContainer.new()
-	var normal: StyleBoxFlat = _os.flat(_os.CARD_BG, 6, Color(1, 1, 1, 0.06), 1, 12 if not big else 14, 9 if not big else 11)
-	var hover: StyleBoxFlat = _os.flat(_os.CARD_BG.linear_interpolate(Color(col.r, col.g, col.b, 1), 0.08), 6, Color(col.r, col.g, col.b, 0.45), 1, 12 if not big else 14, 9 if not big else 11)
+	var normal: StyleBoxFlat = _os.flat(_os.CARD_BG, 4, Color(1, 1, 1, 0.04), 1, 10, 8)
+	var hover: StyleBoxFlat = _os.flat(_os.CARD_HOVER, 4, Color(1, 1, 1, 0.08), 1, 10, 8)
 	card.add_stylebox_override("panel", normal)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
-	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	card.hint_tooltip = "Open %s's profile on the website" % name
+	if not Rhythia.device("vr"):
+		card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		card.hint_tooltip = "Open %s's profile on the website" % name
 	card.connect("mouse_entered", card, "add_stylebox_override", ["panel", hover])
 	card.connect("mouse_exited", card, "add_stylebox_override", ["panel", normal])
 	card.connect("gui_input", self, "_on_card_input", [n])
 	var h := HBoxContainer.new()
-	h.add_constant_override("separation", 12)
+	h.add_constant_override("separation", 10)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(h)
-	var px := 44.0 if big else 40.0
-	var holder := CenterContainer.new()
-	holder.rect_min_size = Vector2(px, px)
-	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h.add_child(holder)
-	var url := String(who.get("avatar_url", ""))
-	if url == "":
-		holder.add_child(_round(_os.initial(name), px))
-	else:
-		_pics.append([holder, name, url, px])
-	var l: Label = _os.label(name, _os.f_bold, _os.TEXT)
-	l.clip_text = true
+	h.add_child(_picture(n, name))
+	var l: Label = _os.fit_label(name, _os.f_bold, _os.TEXT)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(l)
 	return card
 
-func _round(c: Control, px: float) -> Control:
+# their picture from the game (already round); someone added since the game
+# was built gets theirs from the server, their initial until then
+func _picture(n: String, name: String) -> Control:
+	var px := 32.0
+	var path := PICS % n
+	var c: Control
+	if ResourceLoader.exists(path):
+		var t := TextureRect.new()
+		t.texture = load(path)
+		t.expand = true
+		t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		c = t
+	else:
+		var url := String(_people.get(n, {}).get("avatar_url", ""))
+		if url != "":
+			url = load("res://scripts/ui/menu/ProfilePage.gd")._small_png_avatar(url)
+		c = _os.avatar(name, url, self) if url != "" else _os.initial(name)
+		var sb = c.get_stylebox("panel")
+		if sb is StyleBoxFlat:
+			sb.set_corner_radius_all(int(ceil(px / 2.0)))
 	c.rect_min_size = Vector2(px, px)
-	var sb = c.get_stylebox("panel")
-	if sb is StyleBoxFlat:
-		sb.set_corner_radius_all(int(ceil(px / 2.0)))
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return c
-
-# the pictures are asked for a few at a time, in the order they show
-func _process(delta):
-	_t += delta
-	var n := 0
-	while not _pics.empty() and _os._waiting.size() < 6 and n < 3:
-		var e: Array = _pics.pop_front()
-		n += 1
-		if not is_instance_valid(e[0]):
-			continue
-		var url: String = load("res://scripts/ui/menu/ProfilePage.gd")._small_png_avatar(e[2])
-		e[0].add_child(_round(_os.avatar(e[1], url, self), e[3]))
 
 func _on_card_input(ev: InputEvent, n: String):
 	if ev is InputEventMouseButton and ev.button_index == BUTTON_LEFT and not ev.pressed:
 		if not Rhythia.device("vr"):
 			OS.shell_open(SITE + "/profile/" + n)
-
-# each role's drawing is its badge's: asked from one of its people's profiles
-# (the server draws the website's badges for the game: BadgeRow.gd)
-func _load_icons():
-	for def in _shown():
-		var role := _role(def)
-		var slot = _icon_slots.get(role)
-		if slot == null or _lists[role].empty():
-			continue
-		var r := HTTPRequest.new()
-		r.timeout = 15
-		r.use_threads = OS.can_use_threads()
-		add_child(r)
-		if r.request(SITE + "/savia-public/api/player/" + String(_lists[role][0]).http_escape()) != OK:
-			r.queue_free()
-			continue
-		var res = yield(r, "request_completed")
-		r.queue_free()
-		if res[0] != HTTPRequest.RESULT_SUCCESS or res[1] != 200:
-			continue
-		var parsed := JSON.parse(res[3].get_string_from_utf8())
-		if parsed.error != OK or not (parsed.result is Dictionary) or not (parsed.result.get("badge_list") is Array):
-			continue
-		for b in parsed.result.badge_list:
-			if not (b is Dictionary):
-				continue
-			# (a supporter's badge says which supporter they are: "Supporter #3")
-			var bn := String(b.get("name", "")).to_lower()
-			if (bn == role or bn.begins_with(role + " #")) and is_instance_valid(slot):
-				_icons._icon(String(b.get("icon", "")), slot)
-				break
-
-# the website's heart, filled with its rainbow
-class Heart extends Control:
-	const RAINBOW := ["#a6ef7b", "#f6c98b", "#f58fb4", "#b98cf6", "#88b6fa"]
-
-	func _ready():
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _draw():
-		# the heart's outline from two round tops and a point, in a 24-unit box
-		var pts := PoolVector2Array()
-		var cols := PoolColorArray()
-		var k := rect_size.x / 24.0
-		var raw := []
-		for i in range(0, 17):
-			var a := PI + PI * float(i) / 16.0
-			raw.append(Vector2(7.2 + cos(a) * 5.2, 9.2 + sin(a) * 4.9))
-		for i in range(0, 17):
-			var a := PI + PI * float(i) / 16.0
-			raw.append(Vector2(16.8 + cos(a) * 5.2, 9.2 + sin(a) * 4.9))
-		raw.append(Vector2(21.6, 11.4))
-		raw.append(Vector2(12.0, 21.0))
-		raw.append(Vector2(2.4, 11.4))
-		for q in raw:
-			pts.append(q * k)
-			var at: float = clamp((q.x + q.y - 8.0) / 30.0, 0.0, 1.0) * 4.0
-			cols.append(Color(RAINBOW[int(floor(at))]).linear_interpolate(Color(RAINBOW[int(min(floor(at) + 1, 4))]), at - floor(at)))
-		draw_polygon(pts, cols, PoolVector2Array(), null, null, true)
