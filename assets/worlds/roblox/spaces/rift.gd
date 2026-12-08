@@ -7,6 +7,14 @@ func _init():
 	calm = true
 	look = {"ambient": Color(0.45, 0.52, 0.58), "sun": 0.4, "sky": 0.6}
 
+var _glass: ShaderMaterial = null
+var _eye_rest := Vector3()
+
+# (the triangle the city shows in goes with the space)
+func space_moved(off: Vector3):
+	if _glass != null:
+		_glass.set_shader_param("eye", _eye_rest + off)
+
 func space_init():
 	_portal_view()
 	_set_color(Color8(0, 255, 255), false)
@@ -47,6 +55,8 @@ func _portal_view():
 	var we: Vector3 = gx.xform(eye)
 	var mid: Vector3 = gx.xform((pts[0] + pts[1] + pts[2]) / 3.0) - we
 	glass.set_shader_param("eye", we)
+	_glass = glass
+	_eye_rest = we
 	for i in range(3):
 		var nrm: Vector3 = (gx.xform(pts[i]) - we).cross(gx.xform(pts[(i + 1) % 3]) - we).normalized()
 		if nrm.dot(mid) < 0.0:

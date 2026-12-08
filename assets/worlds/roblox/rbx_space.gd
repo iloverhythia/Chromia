@@ -122,9 +122,34 @@ func _build():
 	space_init()
 	space_load()
 	_hide_edge_sheets()
+	_root_rest = rbx_root.transform.origin
+	if not VisualServer.is_connected("frame_pre_draw", self, "_follow_camera"):
+		VisualServer.connect("frame_pre_draw", self, "_follow_camera")
 	_ready_done = true
 
+# Parallax slides Chromia's camera sideways with the cursor, which made the
+# whole space slide across the screen. The space goes with the camera instead:
+# it stays still on screen and only the grid and notes shift. Done right
+# before each picture is drawn, once the camera has its place for the frame.
+# (Not in VR: there the camera is your head, and the space must stay around you.)
+var _root_rest := Vector3()
+var _cam_off := Vector3()
+func _follow_camera():
+	if rbx_root == null or not is_inside_tree() or _cam == null or not is_instance_valid(_cam) or not _cam.is_inside_tree():
+		return
+	var off := Vector3()
+	if not (Rhythia.vr or _cam is ARVRCamera):
+		var p: Vector3 = global_transform.affine_inverse().xform(_cam.global_transform.origin)
+		off = Vector3(p.x, p.y, 0)
+	if off.is_equal_approx(_cam_off):
+		return
+	_cam_off = off
+	rbx_root.transform.origin = _root_rest + off
+	space_moved(global_transform.basis.xform(off))
+
 func _exit_tree():
+	if VisualServer.is_connected("frame_pre_draw", self, "_follow_camera"):
+		VisualServer.disconnect("frame_pre_draw", self, "_follow_camera")
 	if _cam != null and is_instance_valid(_cam) and _cam_far > 0:
 		_cam.far = _cam_far
 
@@ -332,6 +357,9 @@ func space_init():
 func space_load():
 	pass
 func space_update(_dt: float):
+	pass
+# the space was moved to follow the camera: by `_off` from where it rests
+func space_moved(_off: Vector3):
 	pass
 func space_hit(_col: Color):
 	pass
