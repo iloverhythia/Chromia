@@ -116,3 +116,6 @@ in scripts/Savia.gd and empties this list.
 - Holo Dream background: the words on the wall now say BRECKEN, SAVVY, CHRO and MIA, in the same lettering as before.
 - Staff: Rank Map shows again in the RST menu for rankers (it could go missing when the game checked before it had signed in)
 - Credits page: opens instantly, even offline. The list of people, their pictures and the role badges are now part of the game (it still checks quietly for people added since), and the page looks like the game's other pages instead of the website.
+- Song screen, gear menu: "Replace audio" (under Edit in Map Editor) swaps a map's song for another file (mp3 and ogg go straight in; FLAC, WAV, M4A and others are converted first). The map keeps its notes, cover, lyrics and details.
+- Song screen, gear menu: "Permanently delete" (under Delete map) erases the map's file and also takes it out of your favorites and map folders.
+- Song screen, gear menu: "Export as..." (under Export audio data) saves the map as a .sspm, .chrm, .rhm, .phxm or .qemz file.

@@ -790,7 +790,13 @@ func set_pb_if_better(pb_str: String, pb: Dictionary, played_now: bool = false):
 		return true
 	else: return false
 
+# a new song for this map, waiting to be written into its file (the gear
+# menu's Replace audio: MapActions.gd, then convert_to_sspm(true))
+var replace_music := PoolByteArray()
+
 func get_music_buffer():
+	if replace_music.size() > 0:
+		return replace_music
 	var file2: File = File.new()
 	if songType == Globals.MAP_SSPM:
 		print("[sspm] %s: reading audio buffer" % id)
