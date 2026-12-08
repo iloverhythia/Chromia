@@ -1602,7 +1602,9 @@ func _setup_bloom():
 	env.set("glow_levels/5", false)
 	env.set("glow_levels/6", false)
 	env.set("glow_levels/7", false)
-	env.glow_bicubic_upscale = true
+	# the plain upscale: the four blurred levels are smooth already, so the
+	# picture is the same (within 1/255 on a halo) for a quarter of the reads
+	env.glow_bicubic_upscale = false
 
 func _setup_environment():
 	var L: Dictionary = D.get("lighting", {})
