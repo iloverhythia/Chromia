@@ -101,6 +101,9 @@ static func festive() -> bool:
 static func season() -> String:
 	if not Rhythia.get("seasonal_themes"):
 		return ""
+	# (a phone whose last start ended while the menu was opening: MenuGuard.gd)
+	if load("res://scripts/MenuGuard.gd").level() >= 1:
+		return ""
 	for a in OS.get_cmdline_args():
 		if String(a).begins_with("--season="):
 			return String(a).trim_prefix("--season=").to_lower()

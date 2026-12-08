@@ -37,7 +37,7 @@ var _alive_unix := 0
 var _exe := ""
 
 static func supported() -> bool:
-	return OS.get_name() == "Windows"
+	return OS.get_name() == "Windows" or OS.get_name() == "Android"
 
 func look(alive_unix: int):
 	_alive_unix = alive_unix
@@ -48,6 +48,9 @@ func look(alive_unix: int):
 		_finish("")
 
 func _work(_u):
+	if OS.get_name() == "Android":
+		call_deferred("_finish", _android())
+		return
 	var out := []
 	var code: int = OS.execute("wevtutil", ["qe", "Application", "/c:40", "/rd:true", "/f:xml",
 		"/q:*[System[Provider[@Name='Application Error'] or Provider[@Name='Application Hang']]]"], true, out)
@@ -113,3 +116,110 @@ static func parse(xml: String, exe: String, alive_unix: int, now_unix: int) -> S
 	return "Windows recorded a crash of the game %d s after it was last seen running: in %s%s%s." % [after, module,
 		(", %s (0x%s)" % [CODES[code], code]) if CODES.has(code) else ((", fault 0x%s" % code) if code != "" else ""),
 		(", offset %s" % offset) if offset != "" else ""]
+
+# --- Android (phones, tablets, headsets) ------------------------------------------------
+# The system keeps a log an app may read its own lines of (logcat), and the
+# lines of the game's last run are still in it for a while. Three things in it
+# say how that run ended, none of which the game can write down itself:
+#   - "Fatal signal 11 (SIGSEGV) ... in tid 4350 (GLThread 512)": a crash, and
+#     on which thread;
+#   - the system's backtrace of it (which library: the engine, the graphics
+#     driver, the sound system);
+#   - what the graphics driver and the engine complained about just before
+#     (out of memory, a shader it couldn't build).
+# No crash line although the log goes back that far: the system ended the game
+# from outside (out of memory, most often).
+# Only library file names and offsets are kept from a backtrace, no folders.
+const LOGCAT_LINES := 4000
+const LAST_WORDS := 10
+
+func _android() -> String:
+	var text := ""
+	for buf in ["main", "crash"]:
+		var out := []
+		if OS.execute("logcat", ["-d", "-b", buf, "-v", "threadtime", "-t", String(LOGCAT_LINES)], true, out) == 0:
+			text += PoolStringArray(out).join("") + "\n"
+	if text.strip_edges() == "":
+		return ""
+	var bias: int = int(OS.get_time_zone_info().get("bias", 0))
+	return parse_logcat(text, OS.get_process_id(), _alive_unix, OS.get_unix_time(), bias)
+
+# text: logcat -v threadtime ("12-07 13:30:51.123  4321  4350 F libc    : Fatal signal 11 ...").
+# own_pid: this run of the game (its lines aren't the last run's). bias: minutes the
+# device's clock is ahead of UTC (the log's times are the device's).
+static func parse_logcat(text: String, own_pid: int, alive_unix: int, now_unix: int, bias: int) -> String:
+	var re := RegEx.new()
+	re.compile("^(\\d\\d)-(\\d\\d)\\s+(\\d\\d):(\\d\\d):(\\d\\d)\\.\\d+\\s+(\\d+)\\s+(\\d+)\\s+([VDIWEF])\\s+(.*?)\\s*: ?(.*)$")
+	var year: int = int(OS.get_datetime_from_unix_time(now_unix + bias * 60).year)
+	var from: int = alive_unix - WINDOW_BEFORE
+	var to: int = int(min(now_unix, alive_unix + WINDOW_AFTER))
+	var oldest := -1
+	var head := {}      # the crash line: {at, text}
+	var frames := []    # the backtrace's lines, as they come
+	var frames_at := -1
+	var words := []     # warnings and errors of the last run, as they come: [at, text]
+	for l in text.split("\n", false):
+		var m := re.search(l.strip_edges())
+		if m == null:
+			continue
+		var at: int = OS.get_unix_time_from_datetime({year = year, month = int(m.get_string(1)), day = int(m.get_string(2)),
+			hour = int(m.get_string(3)), minute = int(m.get_string(4)), second = int(m.get_string(5))}) - bias * 60
+		if at > now_unix + 86400:
+			at -= 365 * 86400 # (a line of last December, read in January)
+		if oldest < 0 or at < oldest:
+			oldest = at
+		var pid := int(m.get_string(6))
+		var lvl := m.get_string(8)
+		var tag := m.get_string(9).strip_edges()
+		var msg := m.get_string(10).strip_edges()
+		if pid == own_pid or at < from or at > to:
+			continue
+		if tag == "DEBUG":
+			# (the system's crash dump: written by a helper, right after the crash line)
+			if msg.find(" pc ") != -1 and msg.begins_with("#"):
+				if frames_at < 0 or at > frames_at + 15:
+					frames = []
+				frames_at = at
+				if frames.size() < 12:
+					frames.append(_frame(msg))
+			elif head.empty() and (msg.begins_with("signal ") or msg.begins_with("Abort message")):
+				head = {"at": at, "text": msg}
+			continue
+		if msg.find("Fatal signal") != -1:
+			head = {"at": at, "text": msg}
+			continue
+		if lvl in ["W", "E", "F"]:
+			words.append([at, "%s: %s" % [tag, msg.substr(0, 220)]])
+	var said := []
+	for w in words:
+		# (what was said from a little before the game was last seen up to its end)
+		if head.empty() or int(w[0]) <= int(head.at) + 1:
+			said.append(String(w[1]))
+	while said.size() > LAST_WORDS:
+		said.pop_front()
+	var out := ""
+	if not head.empty():
+		out = "Android recorded a crash of the game %d s after it was last seen running: %s" % [int(max(0, int(head.at) - alive_unix)), String(head.text)]
+		if not frames.empty():
+			out += "\n  " + PoolStringArray(frames).join("\n  ")
+	elif oldest >= 0 and oldest <= alive_unix - 5:
+		out = "Android's log goes back past that moment and has no crash line from the game: most likely the system ended it from outside (out of memory, most often), or it was closed."
+	else:
+		return "" # (the log has moved on: nothing to say)
+	if not said.empty():
+		out += "\nThe last warnings and errors in Android's log before it ended:\n  " + PoolStringArray(said).join("\n  ")
+	return out
+
+# "#00 pc 00000000001234ab  /vendor/lib64/egl/libGLESv2_adreno.so (glDrawArrays+123) (BuildId: ...)"
+# -> "#00 libGLESv2_adreno.so +1234ab (glDrawArrays+123)"
+static func _frame(msg: String) -> String:
+	var re := RegEx.new()
+	re.compile("^(#\\d+)\\s+pc\\s+([0-9a-fA-F]+)\\s+(\\S+)(?:\\s+\\(([^)]*)\\))?")
+	var m := re.search(msg)
+	if m == null:
+		return msg.substr(0, 120)
+	var off := m.get_string(2).lstrip("0")
+	var fn := m.get_string(4)
+	if fn.begins_with("BuildId") or fn.begins_with("offset"):
+		fn = ""
+	return "%s %s +%s%s" % [m.get_string(1), m.get_string(3).get_file(), off if off != "" else "0", (" (%s)" % fn.substr(0, 80)) if fn != "" else ""]

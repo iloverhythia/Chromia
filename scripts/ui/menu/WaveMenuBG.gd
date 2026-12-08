@@ -79,6 +79,12 @@ var _lr_frame := 0
 
 func _set_mat(m: ShaderMaterial):
 	_cur_mat = m
+	# (a phone whose menu didn't stay up, twice: a plain colour, MenuGuard.gd)
+	if load("res://scripts/MenuGuard.gd").level() >= 2:
+		material = null
+		if _lr_rect != null:
+			_lr_rect.material = null
+		return
 	if _lr_rect != null:
 		_lr_rect.material = m
 		material = null

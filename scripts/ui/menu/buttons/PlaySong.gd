@@ -207,6 +207,9 @@ func _ready():
 	# order, one after another (Savia.gd: next_menu_track). Read on a thread:
 	# reading an MP3 goes through the whole file (it held up the menu opening)
 	_ready_ms = OS.get_ticks_msec()
+	# (a phone whose menu didn't stay up, three starts in a row: no menu music, MenuGuard.gd)
+	if load("res://scripts/MenuGuard.gd").level() >= 3:
+		return
 	# Which song it will be is settled here, on the main thread: choosing the
 	# next menu song looks in the scene tree and changes the playlist, and the
 	# thread used to do that while this menu was still being put into the

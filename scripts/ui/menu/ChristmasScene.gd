@@ -199,6 +199,8 @@ func _bake():
 		_vp_night = _bake_viewport(bake, 0.0, Color(1, 1, 1))
 		_vp_masks = _bake_viewport(bake, 1.0, Color(0, 0, 0)) # (the scenery in black: no sky, ice or stars where it stands)
 	var twice: float = 1.0 if _light else min(2.0, min(MAX_BAKE / sz.x, MAX_BAKE / sz.y))
+	# (in the trail: a start that ends here says how far the painting got)
+	Rhythia.trail("christmas menu: painting the scenery for %d x %d%s" % [int(sz.x), int(sz.y), " (light)" if _light else ""])
 	_size_viewport(_vp_night, (sz * max(1.0, twice)).floor())
 	_size_viewport(_vp_masks, sz)
 	_use(_vp_night.get_texture(), _vp_masks.get_texture())
@@ -214,6 +216,7 @@ func _use(night: Texture, masks: Texture):
 func _keep():
 	if _vp_night == null:
 		return
+	Rhythia.trail("christmas menu: scenery painted, taking the pictures out")
 	var night_img: Image = _vp_night.get_texture().get_data()
 	var masks_img: Image = _vp_masks.get_texture().get_data()
 	if night_img == null or masks_img == null or night_img.is_empty() or masks_img.is_empty():
@@ -231,6 +234,7 @@ func _keep():
 	_vp_masks.queue_free()
 	_vp_night = null
 	_vp_masks = null
+	Rhythia.trail("christmas menu: pictures kept")
 
 func _size_viewport(vp: Viewport, sz: Vector2):
 	vp.size = sz

@@ -2894,6 +2894,8 @@ func idle_status():
 	Discord.activity_manager.update_activity(activity)
 
 func _ready():
+	# phones: without the heavy extras when the last start ended while this was opening
+	load("res://scripts/MenuGuard.gd").begin(get_tree())
 	# the browser version opened as the website's game view of a replay
 	load("res://scripts/WebReplay.gd").menu_opened(get_tree())
 	# DLLs / Cheat Engine, for the scores of the songs that follow (on a thread;

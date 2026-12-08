@@ -2117,7 +2117,7 @@ func _set_session_state(state: String):
 #    which module it happened in, or that there is none.
 const ALIVE_FILE := "user://logs/alive.txt"
 var last_session_alive := {} # {t: seconds into that session, unix, what}; {} not known
-var last_session_fault := "" # Windows' record, one line ("" none looked up)
+var last_session_fault := "" # Windows' record (Android: its log's crash line and what led up to it); "" none looked up
 var last_session_fault_known := true # false while it is being looked up
 signal last_session_fault_ready
 
@@ -2212,7 +2212,7 @@ func how_it_ended(now_unix: int = -1) -> Array:
 	if last_session_fault != "":
 		out.append(last_session_fault)
 	elif not last_session_fault_known:
-		out.append("(Windows' record of it is being looked up.)")
+		out.append("(%s record of it is being looked up.)" % ("Android's" if OS.get_name() == "Android" else "Windows'"))
 	return out
 
 var _started_unix := 0
@@ -2457,7 +2457,7 @@ func session_report(lines: int = 400) -> String:
 	var out := "Chromia session log (%s, %s %s)\n%s" % [
 		ProjectSettings.get_setting("application/config/version"), OS.get_name(), OS.get_model_name(),
 		PoolStringArray(tail).join("\n")]
-	var eng := _engine_log_tail(Globals.p("user://logs/godot.log"), 80)
+	var eng := _engine_log_tail(_engine_log_dir().plus_file("godot.log"), 80)
 	if eng != "":
 		out += "\n--- engine log (last lines) ---\n" + eng
 	# (the Performance Logger's own file, when it's on: PerfLog.gd)
@@ -2473,7 +2473,7 @@ func session_report(lines: int = 400) -> String:
 var last_session_engine_log: String = ""
 func _previous_engine_log(lines: int) -> String:
 	var d := Directory.new()
-	var logs := Globals.p("user://logs")
+	var logs := _engine_log_dir()
 	if d.open(logs) != OK:
 		return ""
 	var newest := ""
@@ -2487,6 +2487,13 @@ func _previous_engine_log(lines: int) -> String:
 	if newest == "":
 		return ""
 	return _engine_log_tail(logs.plus_file(newest), lines)
+
+# Where the engine writes its log. On a phone or a headset that is the app's
+# own storage, not the shared folder the game's other files are in
+# (Globals.p): looking there, no Android crash report ever had the engine's
+# errors in it.
+func _engine_log_dir() -> String:
+	return "user://logs" if OS.has_feature("Android") else Globals.p("user://logs")
 
 # the last lines of an engine log, without the lines every offline start has
 func _engine_log_tail(path: String, lines: int) -> String:
