@@ -78,3 +78,8 @@ func _spawn_bat(col: Color):
 	b.set_color(col)
 	b.set_parent_obj(space_obj.child("Bats"))
 	on_done(tween(b, {"CFrame": cf(Vector3(16, y, z)) * rot, "Transparency": 0.0}, 1.25, "Quint", "Out"), b, "destroy")
+
+func space_copies():
+	ready_copies(assets_obj.child("Bat"), 24)
+	for n in ["ghost_nice", "ghost_mad"]:
+		ready_copies(assets_obj.child(n), 6)

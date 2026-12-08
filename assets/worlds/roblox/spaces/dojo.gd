@@ -54,3 +54,7 @@ func _show_frame(i: int, at: Vector3, up: Vector3):
 	var hold = 0.14 if i == 0 else 0.04
 	after(hold, f, "destroy")
 	after(hold, self, "_show_frame", [i + 1, at + (up * 10 if i == 0 else Vector3()), up])
+
+func space_copies():
+	for f in frames:
+		ready_copies(f, 4)

@@ -16,6 +16,8 @@ var bullets = [] # [mesh, start, invader, side, travelled]
 var particles = []
 var side = 0
 var bullet_mat: SpatialMaterial
+var bullet_mesh: CubeMesh
+var spare_bullets = []
 
 func _init():
 	slug = "sound_invaders"
@@ -86,7 +88,8 @@ func space_update(dt):
 		var mi: MeshInstance = b[0]
 		var inv = b[2]
 		if not is_instance_valid(inv):
-			mi.queue_free()
+			mi.visible = false
+			spare_bullets.append(mi)
 			continue
 		b[4] += dt * BULLET_SPEED
 		var pos: Vector3 = b[1] + Vector3(-b[4], 0, 0)
@@ -97,7 +100,8 @@ func space_update(dt):
 			_explode(target, mi.get_meta("col"))
 			invaders[b[3]].erase(inv)
 			inv.destroy()
-			mi.queue_free()
+			mi.visible = false
+			spare_bullets.append(mi)
 			continue
 		mi.transform.origin = pos
 		live.append(b)
@@ -119,17 +123,27 @@ func space_hit(col):
 		return
 	var target = invaders[s][0]
 	var b = blasters[s]
-	var mi = MeshInstance.new()
-	var cm = CubeMesh.new()
-	cm.size = Vector3(1, 0.2, 0.2)
-	mi.mesh = cm
-	var m: SpatialMaterial = bullet_mat.duplicate()
-	m.albedo_color = col * 1.4
-	mi.material_override = m
+	var mi: MeshInstance = _bullet()
+	mi.material_override.albedo_color = col * 1.4
 	mi.set_meta("col", col)
 	mi.transform.origin = b.get_position()
-	rbx_root.add_child(mi)
+	mi.visible = true
 	bullets.append([mi, b.get_position(), target, s, 0.0])
+
+# a bullet that has landed is hidden and shot again (making a new one on every
+# hit stalled the game now and then)
+func _bullet() -> MeshInstance:
+	if not spare_bullets.empty():
+		return spare_bullets.pop_back()
+	var mi = MeshInstance.new()
+	if bullet_mesh == null:
+		bullet_mesh = CubeMesh.new()
+		bullet_mesh.size = Vector3(1, 0.2, 0.2)
+	mi.mesh = bullet_mesh
+	mi.material_override = bullet_mat.duplicate()
+	mi.visible = false
+	rbx_root.add_child(mi)
+	return mi
 
 func _explode(at: Vector3, col: Color):
 	_explode_frame(0, at, col)
@@ -148,3 +162,11 @@ func _explode_frame(i: int, at: Vector3, col: Color):
 	f.pivot_to(p)
 	after(0.075, f, "destroy")
 	after(0.075, self, "_explode_frame", [i + 1, at, col])
+
+func space_copies():
+	for t in invader_tpls:
+		ready_copies(t, 12)
+	for f in frames:
+		ready_copies(f, 4)
+	for _i in range(16):
+		spare_bullets.append(_bullet())

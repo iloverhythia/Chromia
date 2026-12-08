@@ -122,6 +122,7 @@ func _build():
 		_cam.far = max(_cam.far, CAMERA_FAR * STUD * 1.5)
 	space_init()
 	space_load()
+	space_copies()
 	_hide_edge_sheets()
 	_update_lods(true)
 	_root_rest = rbx_root.transform.origin
@@ -154,6 +155,7 @@ func _exit_tree():
 		VisualServer.disconnect("frame_pre_draw", self, "_follow_camera")
 	if _cam != null and is_instance_valid(_cam) and _cam_far > 0:
 		_cam.far = _cam_far
+	_spare_free()
 
 # A space's own work (its script, tweens, timers, particles) used to run once
 # per picture drawn. At 1000 pictures a second that is 1000 times a second for
@@ -259,86 +261,190 @@ func _hide_edge_sheets():
 					break
 
 # ------------------------------------------------------------------ trails
+# A trail is a ribbon behind a moving object that fades along its length (the
+# tail of a falling star). It used to be built anew on every step, point by
+# point, each corner sent to the drawing thread by itself: 80 stars at once
+# were 30,000 messages a step, more than the engine's mailbox holds, and the
+# game slept until it emptied. Now a trail only moves its newest end and adds
+# a point 60 times a second (the rate Roblox adds them at), every corner
+# remembers when it was made, the ribbon's fading is worked out where it is
+# drawn, and all the trails of one kind go over as one shape.
+const TRAIL_STEP := 1.0 / 60.0
+const TRAIL_SHADER = """shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_opaque, BLEND;
+uniform sampler2D tex : hint_albedo;
+uniform sampler2D fade;
+uniform float now = 0.0;
+uniform float life = 1.0;
+void vertex() {
+	// UV.x is the moment this corner was made: how old it is, 0 to 1
+	UV = vec2(clamp((now - UV.x) / life, 0.0, 1.0), UV.y);
+}
+void fragment() {
+	vec4 t = texture(tex, UV);
+	ALBEDO = COLOR.rgb * t.rgb;
+	ALPHA = COLOR.a * t.a * (1.0 - texture(fade, vec2(UV.x, 0.5)).r);
+}
+"""
 var _trails = []
+var _trail_kinds = {} # how a trail is drawn -> {mi, mesh, mat}
+var _trail_shaders = {}
+var _trail_now = 0.0
 
 func _update_trails(dt: float):
 	if _trails.empty():
 		return
+	_trail_now += dt
+	var now: float = _trail_now
 	var live = []
+	var parts = {} # kind -> the ribbons to draw this step
 	for tr in _trails:
 		var n = tr.node
 		if not is_instance_valid(n) or not n.is_inside_tree():
 			# the object is gone: its trail goes with it
-			if is_instance_valid(tr.ig):
-				tr.ig.queue_free()
 			continue
 		live.append(tr)
 		if not n.is_visible_in_tree():
-			tr.ig.clear()
-			tr.pts.clear()
+			if tr.pos.size() > 0:
+				tr.pos = PoolVector3Array()
+				tr.uv = PoolVector2Array()
+				tr.col = PoolColorArray()
 			continue
 		var part = n.get_parent()
 		if part == null or not part.has_method("get_cframe"):
 			continue
 		var t: Transform = part.get_cframe()
-		var a = t.xform(tr.a0)
-		var b = t.xform(tr.a1)
-		var pts: Array = tr.pts
-		for q in pts:
-			q[2] += dt
-		pts.push_front([a, b, 0.0])
-		while pts.size() > 2 and pts[pts.size() - 1][2] > tr.life:
-			pts.pop_back()
-		var ig: ImmediateGeometry = tr.ig
-		ig.clear()
-		if pts.size() < 2 or not n.enabled:
-			continue
-		ig.begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-		for q in pts:
-			var k: float = clamp(q[2] / tr.life, 0.0, 1.0)
-			var c: Color = tr.color
-			c.a *= clamp(1.0 - _seq_at(tr.trseq, k, 1), 0.0, 1.0)
-			ig.set_color(c)
-			ig.set_uv(Vector2(k, 0))
-			ig.add_vertex(q[0])
-			ig.set_color(c)
-			ig.set_uv(Vector2(k, 1))
-			ig.add_vertex(q[1])
-		ig.end()
+		var a: Vector3 = t.xform(tr.a0)
+		var b: Vector3 = t.xform(tr.a1)
+		var pos: PoolVector3Array = tr.pos
+		var uv: PoolVector2Array = tr.uv
+		var col: PoolColorArray = tr.col
+		var m: int = pos.size()
+		if m == 0:
+			# where the ribbon starts, and its moving end
+			for _i in range(2):
+				pos.append(a)
+				pos.append(b)
+				uv.append(Vector2(now, 0))
+				uv.append(Vector2(now, 1))
+				col.append(tr.color)
+				col.append(tr.color)
+			tr.made = now
+		else:
+			pos.set(m - 2, a)
+			pos.set(m - 1, b)
+			uv.set(m - 2, Vector2(now, 0))
+			uv.set(m - 1, Vector2(now, 1))
+			if now - tr.made >= TRAIL_STEP:
+				tr.made = now
+				pos.append(a)
+				pos.append(b)
+				uv.append(Vector2(now, 0))
+				uv.append(Vector2(now, 1))
+				col.append(tr.color)
+				col.append(tr.color)
+			# the far end: gone once the point after it has faded out too
+			while pos.size() > 4 and now - uv[2].x > tr.life:
+				pos.remove(0)
+				pos.remove(0)
+				uv.remove(0)
+				uv.remove(0)
+				col.remove(0)
+				col.remove(0)
+		tr.pos = pos
+		tr.uv = uv
+		tr.col = col
+		if n.enabled:
+			if not parts.has(tr.kind):
+				parts[tr.kind] = []
+			parts[tr.kind].append(tr)
 	_trails = live
+	for kind in _trail_kinds.keys():
+		var k: Dictionary = _trail_kinds[kind]
+		var mesh: ArrayMesh = k.mesh
+		if mesh.get_surface_count() > 0:
+			mesh.surface_remove(0)
+		if not parts.has(kind):
+			continue
+		# one strip: two repeated corners carry it from one ribbon to the next
+		var vs = PoolVector3Array()
+		var us = PoolVector2Array()
+		var cs = PoolColorArray()
+		for tr in parts[kind]:
+			var pos: PoolVector3Array = tr.pos
+			if vs.size() > 0:
+				var last: int = vs.size() - 1
+				vs.append(vs[last])
+				us.append(us[last])
+				cs.append(cs[last])
+				vs.append(pos[0])
+				us.append(tr.uv[0])
+				cs.append(tr.col[0])
+			vs.append_array(pos)
+			us.append_array(tr.uv)
+			cs.append_array(tr.col)
+		var arr = []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = vs
+		arr[Mesh.ARRAY_TEX_UV] = us
+		arr[Mesh.ARRAY_COLOR] = cs
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLE_STRIP, arr)
+		k.mat.set_shader_param("now", now)
 
 func _build_trail(n, p: Dictionary):
 	if not (p.has("a0") and p.has("a1")):
 		return
-	var ig = ImmediateGeometry.new()
-	ig.name = "_trail"
-	var m = SpatialMaterial.new()
-	m.flags_unshaded = true
-	m.flags_transparent = true
-	m.vertex_color_use_as_albedo = true
-	m.params_cull_mode = SpatialMaterial.CULL_DISABLED
-	if float(p.get("LightEmission", 0.0)) > 0.4:
-		m.params_blend_mode = SpatialMaterial.BLEND_MODE_ADD
 	var t: String = p.get("Texture", "")
-	if t != "":
-		var tx = load(t)
-		if tx != null:
-			m.albedo_texture = tx
-	ig.material_override = m
-	ig.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
-	rbx_root.add_child(ig)
+	var add: bool = float(p.get("LightEmission", 0.0)) > 0.4
+	var life: float = max(0.05, float(p.get("Lifetime", 1.0)))
+	var trseq: Array = p.get("Transparency", [[0, 0, 0], [1, 1, 0]])
+	var kind = "%d|%s|%s|%s" % [int(add), t, str(life), str(trseq)]
+	if not _trail_kinds.has(kind):
+		if not _trail_shaders.has(add):
+			var sh = Shader.new()
+			sh.code = TRAIL_SHADER.replace("BLEND", "blend_add" if add else "blend_mix")
+			_trail_shaders[add] = sh
+		var m = ShaderMaterial.new()
+		m.shader = _trail_shaders[add]
+		if t != "":
+			var tx = load(t)
+			if tx != null:
+				m.set_shader_param("tex", tx)
+		# how see-through the ribbon is along its length, as a strip of 64 dots
+		var im = Image.new()
+		im.create(64, 1, false, Image.FORMAT_RF)
+		im.lock()
+		for i in range(64):
+			im.set_pixel(i, 0, Color(clamp(_seq_at(trseq, i / 63.0, 1), 0.0, 1.0), 0, 0))
+		im.unlock()
+		var ft = ImageTexture.new()
+		ft.create_from_image(im, Texture.FLAG_FILTER)
+		m.set_shader_param("fade", ft)
+		m.set_shader_param("life", life)
+		var mi = MeshInstance.new()
+		mi.name = "_trails"
+		mi.mesh = ArrayMesh.new()
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
+		rbx_root.add_child(mi)
+		_trail_kinds[kind] = {"mi": mi, "mesh": mi.mesh, "mat": m}
 	var colseq: Array = p.get("Color", [[0, 1, 1, 1, 0]])
 	var a0 = _x12(p.a0)
 	var a1 = _x12(p.a1)
-	_trails.append({"node": n, "ig": ig, "a0": a0.origin, "a1": a1.origin, "pts": [], "life": max(0.05, float(p.get("Lifetime", 1.0))),
-		"color": Color(_seq_at(colseq, 0.0, 1), _seq_at(colseq, 0.0, 2), _seq_at(colseq, 0.0, 3)), "trseq": p.get("Transparency", [[0, 0, 0], [1, 1, 0]])})
+	_trails.append({"node": n, "kind": kind, "a0": a0.origin, "a1": a1.origin, "life": life, "made": 0.0,
+		"pos": PoolVector3Array(), "uv": PoolVector2Array(), "col": PoolColorArray(),
+		"color": Color(_seq_at(colseq, 0.0, 1), _seq_at(colseq, 0.0, 2), _seq_at(colseq, 0.0, 3))})
 	n.enabled = p.get("Enabled", true)
-	n.extra["trail_ig"] = ig
 
 func set_trail_color(n, c: Color):
 	for tr in _trails:
 		if tr.node == n:
 			tr.color = c
+			# (the whole ribbon takes the colour, as it did)
+			var col: PoolColorArray = tr.col
+			for i in range(col.size()):
+				col.set(i, c)
+			tr.col = col
 
 # ------------------------------------------------------------------ selection box
 func _build_selbox(n, p: Dictionary):
@@ -383,13 +489,17 @@ func set_selbox_color(n, c: Color):
 func _build_text(n, p: Dictionary):
 	if p.get("tex", "") == "":
 		return
-	var q = QuadMesh.new()
-	q.size = Vector2(float(p.get("aspect", 4.0)), 1.0)
-	var mi = MeshInstance.new()
-	mi.mesh = q
-	var m = _make_mat({"shade": "gui", "blend": "mix", "cull": "none", "tex": p.tex, "texmode": 2})
-	mi.material_override = m
-	n.mats.append(m)
+	var key = "t%s:%s" % [p.tex, p.get("aspect", 4.0)]
+	var mi: MeshInstance = _spare_take(key)
+	if mi == null:
+		var q = QuadMesh.new()
+		q.size = Vector2(float(p.get("aspect", 4.0)), 1.0)
+		mi = MeshInstance.new()
+		mi.mesh = q
+		mi.material_override = _make_mat({"shade": "gui", "blend": "mix", "cull": "none", "tex": p.tex, "texmode": 2})
+		if _cloning:
+			mi.set_meta("spare", key)
+	n.mats.append(mi.material_override)
 	if n.geo == null:
 		n.geo = Spatial.new()
 		n.geo.name = "_geo"
@@ -409,6 +519,11 @@ func space_init():
 	pass
 func space_load():
 	pass
+
+# ready_copies() for what the space copies while a song plays
+func space_copies():
+	pass
+
 func space_update(_dt: float):
 	pass
 # the space was moved to follow the camera: by `_off` from where it rests
@@ -1237,31 +1352,53 @@ func build_node(d: Dictionary, parent: Node):
 		n.geo.name = "_geo"
 		n.add_child(n.geo)
 	if d.has("m"):
-		var mi = MeshInstance.new()
-		mi.mesh = _read_mesh(int(D.geoms[int(d.m[0])]))
+		var key = "m%d:%d" % [int(d.m[0]), int(d.m[1])]
+		var mi: MeshInstance = _spare_take(key)
+		var mat: ShaderMaterial
+		if mi == null:
+			mi = MeshInstance.new()
+			mi.mesh = _read_mesh(int(D.geoms[int(d.m[0])]))
+			mi.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
+			mat = material(int(d.m[1]), true)
+			mi.material_override = mat
+			if _cloning:
+				mi.set_meta("spare", key)
+		else:
+			mat = mi.material_override
+			_fresh_mat(mat)
 		mi.transform = _x12(d.m[2])
-		mi.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
-		var mat = material(int(d.m[1]), true)
-		mi.material_override = mat
 		n.mats.append(mat)
 		n.part_mesh = mi
 		n.geo.add_child(mi)
 	for s in d.get("g", []):
-		var mi2 = MeshInstance.new()
-		mi2.mesh = _read_mesh(int(s[1]))
-		mi2.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
-		var mat2 = material(int(s[0]), own)
+		var key2 = "g%d:%d:%d" % [int(s[0]), int(s[1]), int(own)]
+		var mi2: MeshInstance = _spare_take(key2)
+		if mi2 == null:
+			mi2 = MeshInstance.new()
+			mi2.mesh = _read_mesh(int(s[1]))
+			mi2.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
+			mi2.material_override = material(int(s[0]), own)
+			if _cloning:
+				mi2.set_meta("spare", key2)
+		elif own:
+			_fresh_mat(mi2.material_override)
 		if own:
-			n.mats.append(mat2)
-		mi2.material_override = mat2
+			n.mats.append(mi2.material_override)
 		n.geo.add_child(mi2)
 	for s in d.get("mm", []):
 		var mat3 = material(int(s[1]))
+		var piece := 0
 		for mm in _read_pieces(int(s[0]), int(s[2]), int(s[1])):
-			var mmi = MultiMeshInstance.new()
-			mmi.multimesh = mm
-			mmi.material_override = mat3
-			mmi.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
+			var key3 = "mm%d:%d:%d:%d" % [int(s[0]), int(s[1]), int(s[2]), piece]
+			piece += 1
+			var mmi: MultiMeshInstance = _spare_take(key3)
+			if mmi == null:
+				mmi = MultiMeshInstance.new()
+				mmi.multimesh = mm
+				mmi.material_override = mat3
+				mmi.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
+				if _cloning:
+					mmi.set_meta("spare", key3)
 			n.geo.add_child(mmi)
 			if mm.has_meta("lod"):
 				var info: Array = mm.get_meta("lod")
@@ -1289,6 +1426,79 @@ func build_node(d: Dictionary, parent: Node):
 func _safe_name(s: String) -> String:
 	var o = s.replace("/", "_").replace(":", "_").replace(".", "_").replace("@", "_").replace("\"", "_").replace("%", "_")
 	return o if o != "" else "_"
+
+# ------------------------------------------------------------------ spare pieces
+# A space that makes a copy on every hit (a falling star, a wave, an invader, a
+# flash) used to make each copy's drawn pieces anew. The engine hands those out
+# in batches of 60 and, each time a batch runs out, stops the game until the
+# drawing thread has finished its frame and made the next one: a stall of up to
+# a whole frame every few hits. The drawn pieces of a copy that is destroyed are
+# kept instead and given to the next copy of the same thing. The copy itself is
+# still a new object each time, so a space's script sees no difference.
+const SPARE_MAX := 512 # of one kind
+var _spare = {} # what the piece is -> pieces waiting to be used again
+var _closing = false
+
+func _spare_take(key: String):
+	if not _cloning:
+		return null
+	var a = _spare.get(key)
+	while a != null and not a.empty():
+		var o = a.pop_back()
+		if is_instance_valid(o):
+			o.visible = true
+			return o
+	return null
+
+func _spare_keep(o: Node):
+	var key: String = o.get_meta("spare")
+	var p = o.get_parent()
+	if p != null:
+		p.remove_child(o)
+	if not _spare.has(key):
+		_spare[key] = []
+	if _spare[key].size() >= SPARE_MAX or _closing:
+		o.queue_free()
+	else:
+		_spare[key].append(o)
+
+# an object is being destroyed: its drawn pieces (and its children's) are kept
+func salvage(n):
+	if n.geo != null and is_instance_valid(n.geo):
+		for c in n.geo.get_children():
+			if c.has_meta("spare"):
+				_spare_keep(c)
+	for k in n.kids():
+		salvage(k)
+
+# Makes the drawn pieces for `n` copies of `tpl` while the space loads (from
+# space_copies()), so that the copies made during a song find them ready.
+func ready_copies(tpl, n: int):
+	if tpl == null or not is_instance_valid(tpl):
+		return
+	var made = []
+	for _i in range(n):
+		made.append(clone_node(tpl))
+	for c in made:
+		salvage(c)
+		c.free()
+
+func _spare_free():
+	_closing = true
+	for a in _spare.values():
+		for o in a:
+			if is_instance_valid(o):
+				o.queue_free()
+	_spare.clear()
+
+# a kept piece's own material as a new one is: its first way of being drawn
+# (colour and transparency are set again by the object it goes to)
+func _fresh_mat(m: ShaderMaterial):
+	var def: Dictionary = m.get_meta("def")
+	var blend: String = def.get("blend", "opaque")
+	if m.get_meta("blend") != blend:
+		m.shader = _shader(def.get("shade", "lit"), blend, def.get("cull", "back"))
+		m.set_meta("blend", blend)
 
 func clone_node(src):
 	_cloning = true

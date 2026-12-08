@@ -42,3 +42,7 @@ func space_hit(col):
 	s.set_cframe(at.get_cframe())
 	stars.append(s)
 	after(5.0, s, "destroy")
+
+func space_copies():
+	# (a star lives 5 s: at 16 notes a second that is 80 at once)
+	ready_copies(assets_obj.child("FallingStar"), 80)

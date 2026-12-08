@@ -107,3 +107,8 @@ func _layout():
 		var row = i - start
 		var pos = c - u * w / 2 + u * ww / 2 - v * h / 2 + v * lh * (row + 0.5) + n * 0.01
 		node.transform = Transform(Basis(u * (ww / aspect), -v * lh, n), pos)
+
+func space_copies():
+	# (a console line stays 5 s)
+	for w in words:
+		ready_copies(w, int(ceil(80.0 / max(1, words.size()))) + 1)

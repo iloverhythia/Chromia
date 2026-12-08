@@ -102,3 +102,7 @@ func space_beat():
 			if p.is_part():
 				p.set_color(Color(0.4, 0.4, 0.4))
 				tween(p, {"Color": _base_col()}, 1.5, "Sine", "InOut", -1, true)
+
+func space_copies():
+	for h in hexa:
+		ready_copies(primary(h), 8)

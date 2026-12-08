@@ -46,3 +46,6 @@ func space_hit(col):
 	var size: Vector3 = o.size
 	on_done(tween(o, {"Size": Vector3(size.x + 5, size.y + 5, 0.001)}, 1.2, "Quint", "Out"), o, "destroy")
 	tween(o, {"Transparency": 1.0}, 1.2, "Quint", "Out")
+
+func space_copies():
+	ready_copies(assets_obj.child("Outline"), 24)

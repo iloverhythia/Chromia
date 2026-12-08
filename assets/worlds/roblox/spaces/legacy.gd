@@ -94,3 +94,7 @@ func _spawn_waves(col: Color, mult: float):
 		var p: Vector3 = w.get_position()
 		tween(w, {"Size": tpl.size}, 0.4 / sp, "Sine", "In")
 		on_done(tween(w, {"CFrame": cf(Vector3(-200, p.y, p.z))}, 2.0 / sp, "Linear"), w, "destroy")
+
+func space_copies():
+	for n in ["WaveLeft", "WaveRight"]:
+		ready_copies(assets_obj.child(n), 36)

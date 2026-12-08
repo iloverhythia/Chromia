@@ -49,3 +49,7 @@ func _show_frame(i: int, at: Vector3):
 	f.pivot_to(p)
 	after(0.08, f, "destroy")
 	after(0.08, self, "_show_frame", [i + 1, at])
+
+func space_copies():
+	for f in frames:
+		ready_copies(f, 4)

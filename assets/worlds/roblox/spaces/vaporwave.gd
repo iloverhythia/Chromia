@@ -76,3 +76,7 @@ func _spawn_shape(side: bool, col):
 func _fade_out(s, d: float):
 	if is_instance_valid(s):
 		tween(s, {"Transparency": 1.0}, d, "Linear", "In")
+
+func space_copies():
+	for n in ["Cube", "Sphere", "Tetrahedron"]:
+		ready_copies(assets_obj.child(n), 28)

@@ -51,3 +51,6 @@ func space_update(dt):
 		var pos: Vector3 = f[1] + off
 		m.pivot_to(cf_look(pos, pos + f[2]) * cfa(0, 0, PI / 2) * cfa(t / 2 * 5 * PI * 2, PI / 2, 0))
 	flying = live
+
+func space_copies():
+	ready_copies(hit_model, 36)

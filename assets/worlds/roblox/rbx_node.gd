@@ -212,6 +212,7 @@ func set_parent_obj(p):
 
 func destroy():
 	space.forget(self)
+	space.salvage(self)
 	var p = get_parent()
 	if p != null:
 		p.remove_child(self)

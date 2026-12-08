@@ -57,3 +57,6 @@ func space_hit(col):
 	p.set_color(col)
 	p.set_parent_obj(space_obj.child("Particles"))
 	on_done(tween(p, {"CFrame": cf(Vector3(16, 0, 0)), "Transparency": 0.0}, 0.5, "Quad", "Out"), p, "destroy")
+
+func space_copies():
+	ready_copies(assets_obj.child("Particle"), 12)
