@@ -781,6 +781,93 @@ func _read_multimesh(gi: int, off: int) -> MultiMesh:
 	_multimeshes[key] = mm
 	return mm
 
+# A shape repeated all over a space used to be one object. The engine then
+# drew every copy whenever any of them was on screen (in Halloween two thirds
+# of the drawn triangles were behind or beside the camera) and lit all of them
+# with every lamp near any of them (Summer has 60 lamps). A heavy set is cut
+# into compact groups of neighbours instead: what is out of view is skipped and
+# a group is only lit by the lamps that reach it. The picture is the same.
+const PIECE_MIN_INDICES := 24000 # a set drawing less than this stays whole
+const PIECE_INDICES := 16000 # a piece draws about this much
+const PIECE_MAX := 48
+var _pieces = {}
+var _cloning = false
+
+static func _mesh_indices(m: Mesh) -> int:
+	if m == null or m.get_surface_count() == 0 or not (m is ArrayMesh):
+		return 0
+	var n: int = m.surface_get_array_index_len(0)
+	return n if n > 0 else m.surface_get_array_len(0)
+
+func _read_pieces(gi: int, off: int, mi: int) -> Array:
+	# (see-through copies stay one object: the engine sorts those by object,
+	# and pieces could end up drawn in another order. Copies made while the
+	# space runs share the whole set as before.)
+	if _cloning or geo_file == null or D.mats[mi].get("blend", "opaque") != "opaque":
+		return [_read_multimesh(gi, off)]
+	var key = "%d:%d" % [gi, off]
+	if _pieces.has(key):
+		return _pieces[key]
+	var mesh = _read_mesh(int(D.geoms[gi]))
+	var per := _mesh_indices(mesh)
+	geo_file.seek(off)
+	var xf = geo_file.get_var()
+	var cols = geo_file.get_var()
+	var n: int = xf.size() / 4
+	if n < 2 or per * n < PIECE_MIN_INDICES:
+		_pieces[key] = [_read_multimesh(gi, off)]
+		return _pieces[key]
+	var want := int(clamp(ceil(float(per) * n / PIECE_INDICES), 2, min(PIECE_MAX, n)))
+	var sets = [range(n)]
+	while sets.size() < want:
+		# the fullest group is cut in two across its longest side
+		var big := 0
+		for i in range(1, sets.size()):
+			if sets[i].size() > sets[big].size():
+				big = i
+		var ids: Array = sets[big]
+		if ids.size() < 2:
+			break
+		var lo: Vector3 = xf[ids[0] * 4 + 3]
+		var hi := lo
+		for i in ids:
+			var o: Vector3 = xf[i * 4 + 3]
+			lo = Vector3(min(lo.x, o.x), min(lo.y, o.y), min(lo.z, o.z))
+			hi = Vector3(max(hi.x, o.x), max(hi.y, o.y), max(hi.z, o.z))
+		var axis: int = (hi - lo).max_axis()
+		var keyed = []
+		for i in ids:
+			keyed.append([xf[i * 4 + 3][axis], i])
+		keyed.sort_custom(self, "_piece_order")
+		var half: int = keyed.size() / 2
+		var a = []
+		var b = []
+		for k in range(keyed.size()):
+			if k < half:
+				a.append(keyed[k][1])
+			else:
+				b.append(keyed[k][1])
+		sets[big] = a
+		sets.append(b)
+	var has_cols: bool = cols is PoolColorArray and cols.size() == n
+	var out = []
+	for ids in sets:
+		var mm = MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.color_format = MultiMesh.COLOR_FLOAT
+		mm.mesh = mesh
+		mm.instance_count = ids.size()
+		for k in range(ids.size()):
+			var i: int = ids[k]
+			mm.set_instance_transform(k, Transform(xf[i * 4], xf[i * 4 + 1], xf[i * 4 + 2], xf[i * 4 + 3]))
+			mm.set_instance_color(k, cols[i] if has_cols else Color(1, 1, 1))
+		out.append(mm)
+	_pieces[key] = out
+	return out
+
+static func _piece_order(a, b) -> bool:
+	return a[0] < b[0]
+
 static func _x12(a: Array) -> Transform:
 	return Transform(Vector3(a[0], a[1], a[2]), Vector3(a[3], a[4], a[5]), Vector3(a[6], a[7], a[8]), Vector3(a[9], a[10], a[11]))
 
@@ -1023,11 +1110,13 @@ func build_node(d: Dictionary, parent: Node):
 		mi2.material_override = mat2
 		n.geo.add_child(mi2)
 	for s in d.get("mm", []):
-		var mmi = MultiMeshInstance.new()
-		mmi.multimesh = _read_multimesh(int(s[0]), int(s[2]))
-		mmi.material_override = material(int(s[1]))
-		mmi.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
-		n.geo.add_child(mmi)
+		var mat3 = material(int(s[1]))
+		for mm in _read_pieces(int(s[0]), int(s[2]), int(s[1])):
+			var mmi = MultiMeshInstance.new()
+			mmi.multimesh = mm
+			mmi.material_override = mat3
+			mmi.cast_shadow = GeometryInstance.SHADOW_CASTING_SETTING_OFF
+			n.geo.add_child(mmi)
 	match n.rclass:
 		"ParticleEmitter":
 			_build_emitter(n, p)
@@ -1053,7 +1142,9 @@ func _safe_name(s: String) -> String:
 	return o if o != "" else "_"
 
 func clone_node(src):
+	_cloning = true
 	var c = build_node(src.data, null)
+	_cloning = false
 	c.transform = src.get_cframe()
 	c.size = src.size
 	if src.size != src.base_size:
